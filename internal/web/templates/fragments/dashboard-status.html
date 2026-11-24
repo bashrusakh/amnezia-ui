@@ -1,0 +1,56 @@
+{{define "dashboard-status"}}
+<div class="grid grid-stats">
+  <div class="card stat">
+    <span class="stat-label">{{t "dash.status"}}</span>
+    <span class="stat-value">{{if .Server.InterfaceUp}}<span class="badge badge-ok">{{t "awg.up"}}</span>{{else}}<span class="badge badge-err">{{t "awg.down"}}</span>{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "awg.version"}}</span>
+    <span class="stat-value mono">{{if .Server.Version}}{{.Server.Version}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "awg.uptime"}}</span>
+    <span class="stat-value mono">{{uptime .Server.Uptime}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "awg.interface"}}</span>
+    <span class="stat-value mono">{{if .Server.Interface}}{{.Server.Interface}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "awg.endpoint"}}</span>
+    <span class="stat-value mono">{{if .Server.Endpoint}}{{.Server.Endpoint}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "awg.port"}}</span>
+    <span class="stat-value mono">{{if .Server.Port}}{{.Server.Port}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "dash.clients"}}</span>
+    <span class="stat-value">{{t "dash.clients_summary" .Clients.Total .Clients.Active}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "dash.rx"}}</span>
+    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{bytes .Traffic.RXBytes}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "dash.tx"}}</span>
+    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{bytes .Traffic.TXBytes}}{{else}}—{{end}}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">{{t "dash.speed"}}</span>
+    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{speed .Traffic.RxBps}} ↑ · {{speed .Traffic.TxBps}} ↓{{else}}—{{end}}</span>
+  </div>
+</div>
+<section class="card">
+  <h2 class="card-title">{{t "dash.events"}}</h2>
+{{if .Events}}
+  <ul class="events">
+{{range .Events}}
+    <li class="event event-{{.Severity}}"><time class="event-time mono">{{.Ts.Format "02.01 15:04"}}</time><span class="event-msg">{{.Message}}</span></li>
+{{end}}
+  </ul>
+{{else}}
+  <p class="empty">{{t "dash.events_empty"}}</p>
+{{end}}
+</section>
+{{end}}

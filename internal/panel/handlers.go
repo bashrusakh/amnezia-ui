@@ -1,0 +1,220 @@
+package panel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"amnezia-ui/internal/awg"
+	"amnezia-ui/internal/i18n"
+	"amnezia-ui/internal/store"
+	"amnezia-ui/internal/web"
+)
+
+// Маршруты backup/restore (контракт §15).
+const (
+	pathBackup  = "/settings/backup"  // GET — скачивание ZIP (только чтение)
+	pathRestore = "/settings/restore" // POST — восстановление (деструктивное)
+)
+
+// handleRoot — контракт §3: 303 → /dashboard (авторизация уже проверена).
+func (a *App) handleRoot(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// handleDashboard — реальные факты: проба awg (present/listen_port/peers),
+// версия AWG, uptime процесса, счётчики клиентов и события из store.
+func (a *App) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	data, err := a.dashboardData(r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	if err := a.site.RenderPage(w, http.StatusOK, web.PageDashboard, a.lang(r), data); err != nil {
+		a.internalError(w, r, err)
+	}
+}
+
+// handleDashboardStatus — HTMX-фрагмент (GET только читает, ТЗ §7.3).
+func (a *App) handleDashboardStatus(w http.ResponseWriter, r *http.Request) {
+	data, err := a.dashboardData(r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	if err := a.site.RenderFragment(w, "dashboard-status", a.lang(r), data); err != nil {
+		a.internalError(w, r, err)
+	}
+}
+
+// dashboardData собирает данные фрагмента и страницы. Скорость/RX/TX берутся
+// из снимка последнего тика учёта (Этап 5: CountersOK=false до первого
+// успешного опроса — §3.4); события переводятся по ev.Type через каталог
+// i18n (eventMessage; ТЗ §9.3/критерий 15, контракт §7).
+func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
+	defer cancel()
+
+	st := awg.Probe(ctx, awg.DefaultInterface, a.log)
+
+	clients, err := a.st.ListClients()
+	if err != nil {
+		return web.DashboardData{}, err
+	}
+	counts := web.ClientCounts{Total: len(clients)}
+	for _, c := range clients {
+		if c.Enabled {
+			counts.Active++
+		}
+	}
+
+	events, err := a.st.ListEvents(10)
+	if err != nil {
+		return web.DashboardData{}, err
+	}
+	items := make([]web.EventItem, 0, len(events))
+	lang := a.lang(r)
+	for _, ev := range events {
+		items = append(items, web.EventItem{
+			Ts:       ev.Ts,
+			Severity: ev.Severity,
+			Message:  eventMessage(lang, ev),
+		})
+	}
+
+	server := web.ServerState{
+		InterfaceUp: st.Present,
+		Version:     a.awgVersion,
+		Uptime:      time.Since(a.startedAt),
+		Port:        st.ListenPort,
+	}
+	if st.Present {
+		server.Interface = awg.DefaultInterface
+	}
+
+	// Трафик/скорость — снимок последнего тика учёта (Этап 5, §9.1): без
+	// успешного опроса CountersOK=false и нули не выдаются за факту (§3.4).
+	rates := a.traffic.Rates()
+
+	return web.DashboardData{
+		Base:    a.baseFor(r, web.PageDashboard),
+		Server:  server,
+		Traffic: a.trafficStats(rates),
+		Clients: counts,
+		Events:  items,
+	}, nil
+}
+
+// handleSettings — версии панели/AWG + формы (ошибки приходят из POST);
+// форма настроек мониторинга предзаполняется действующими значениями (§10).
+func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
+	a.renderSettings(w, r, nil, web.RestoreForm{}, a.monitoringFormValues())
+}
+
+// renderSettings — страница /settings: errs — карта ошибок формы смены пароля
+// (существующая форма §5), restore — форма восстановления из бэкапа (своя
+// карта Errors, контракт §15), mon — состояние формы настроек мониторинга
+// (своя карта ошибок, контракт §14). BackupInfo.DownloadPath заполняется
+// всегда — ссылка скачивания видна и без ошибок.
+func (a *App) renderSettings(w http.ResponseWriter, r *http.Request, errs map[string]string, restore web.RestoreForm, mon web.SettingsMonitoringForm) {
+	meta, err := a.st.Meta()
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	data := web.SettingsData{
+		Base:         a.baseFor(r, web.PageSettings),
+		PanelVersion: meta.PanelVersion,
+		AWGVersion:   a.awgVersion,
+		Errors:       errs,
+		Monitoring:   mon,
+		Backup: web.BackupInfo{
+			DownloadPath: pathBackup,
+			Restore:      restore,
+		},
+	}
+	if err := a.site.RenderPage(w, http.StatusOK, web.PageSettings, a.lang(r), data); err != nil {
+		a.internalError(w, r, err)
+	}
+}
+
+// handleTheme — POST /settings/theme: валидация значения, cookie (не HttpOnly,
+// Secure по схеме), 303 → /settings (контракт §3).
+func (a *App) handleTheme(w http.ResponseWriter, r *http.Request) {
+	lang := a.lang(r)
+	_ = r.ParseForm()
+	value := r.PostForm.Get("theme")
+	switch value {
+	case web.ThemeLight, web.ThemeDark, web.ThemeSystem:
+		a.setPrefCookie(w, r, CookieTheme, value, false)
+	default:
+		a.setFlash(r, "error", tText(lang, "flash.error"))
+	}
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
+
+// handleLang — POST /settings/lang: cookie языка + 303 → /settings.
+func (a *App) handleLang(w http.ResponseWriter, r *http.Request) {
+	lang := a.lang(r)
+	_ = r.ParseForm()
+	value := r.PostForm.Get("lang")
+	switch value {
+	case "ru", "en":
+		a.setPrefCookie(w, r, CookieLang, value, true)
+	default:
+		a.setFlash(r, "error", tText(lang, "flash.error"))
+	}
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
+
+// statusJSON — статусный endpoint Этапа 1 (поведение сохраняется: JSON без
+// авторизации; только состояние/порт/количество peer, без ключей).
+func (a *App) statusJSON(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
+	defer cancel()
+
+	st := awg.Probe(ctx, awg.DefaultInterface, a.log)
+	w.Header().Set("Content-Type", "application/json")
+	if err := writeJSON(w, st); err != nil {
+		a.log.Error("status response write failed",
+			"component", "panel", "operation", "status", "result", "error",
+			"error", err.Error())
+		return
+	}
+	a.log.Debug("status request served",
+		"component", "panel", "operation", "status", "result", "ok",
+		"present", st.Present, "peers", st.Peers)
+}
+
+// adminRecord — admin из store с обработкой "нет записи" (за gate такого не
+// бывает: bootstrapped означает наличие admin).
+func (a *App) adminRecord(r *http.Request) (store.Admin, error) {
+	admin, found, err := a.st.GetAdmin()
+	if err != nil {
+		return store.Admin{}, err
+	}
+	if !found {
+		return store.Admin{}, errAdminMissing
+	}
+	return admin, nil
+}
+
+// probeBudget — предел одной серии проб AWG на запрос (ip/awg/awg --version).
+const probeBudget = 3 * time.Second
+
+// tText — перевод строки каталога (ускоряющий вызов i18n.T).
+func tText(lang, key string, args ...any) string { return i18n.T(lang, key, args...) }
+
+// eventMessage — перевод события по стабильному Type через каталог (контракт
+// §7: Message переводит вызывающая сторона через i18n.T). Detail содержит
+// только нейтральные параметры события и подставляется в шаблон ключа
+// event.<type>.
+func eventMessage(lang string, ev store.Event) string {
+	return tText(lang, "event."+ev.Type, ev.Detail)
+}
+
+func writeJSON(w http.ResponseWriter, v any) error { return json.NewEncoder(w).Encode(v) }
+
+var errAdminMissing = errors.New("panel: admin record missing")

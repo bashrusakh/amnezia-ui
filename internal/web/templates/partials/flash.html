@@ -1,0 +1,5 @@
+{{define "flash"}}{{range .Flashes}}
+<div class="flash flash-{{.Level}}" {{if eq .Level "error"}}role="alert"{{else}}role="status"{{end}}>
+  <span class="flash-msg">{{.Message}}</span>
+  <button type="button" class="flash-close" data-dismiss aria-label="{{t "action.dismiss"}}">&times;</button>
+</div>{{end}}{{end}}

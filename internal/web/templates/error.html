@@ -1,0 +1,19 @@
+{{define "content"}}
+<div class="auth">
+  <div class="auth-card card error-card">
+    <div class="brand brand-center">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand-name">{{t "app.name"}}</span>
+    </div>
+    <p class="error-code mono" aria-hidden="true">{{.Status}}</p>
+    {{if eq .Status 404}}
+    <h1 class="auth-title">{{t "error.404.title"}}</h1>
+    <p class="sub">{{t "error.404.text"}}</p>
+    {{else}}
+    <h1 class="auth-title">{{t "error.500.title"}}</h1>
+    <p class="sub">{{t "error.500.text"}}</p>
+    {{end}}
+    <a class="btn btn-primary btn-block" href="/dashboard">{{t "error.back"}}</a>
+  </div>
+</div>
+{{end}}

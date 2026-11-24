@@ -1,0 +1,706 @@
+package panel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"amnezia-ui/internal/awg/awgtest"
+	"amnezia-ui/internal/i18n"
+	"amnezia-ui/internal/server"
+	"amnezia-ui/internal/store"
+	"amnezia-ui/internal/web"
+)
+
+// advancedForm — значения формы Advanced из действующего состояния (поля формы
+// обязаны совпадать с контрактом §12.2).
+func advancedForm(a server.Advanced) url.Values {
+	return url.Values{
+		"Jc": {a.Jc}, "Jmin": {a.Jmin}, "Jmax": {a.Jmax},
+		"S1": {a.S1}, "S2": {a.S2}, "S3": {a.S3}, "S4": {a.S4},
+		"H1": {a.H1}, "H2": {a.H2}, "H3": {a.H3}, "H4": {a.H4},
+		"I1": {a.I1}, "I2": {a.I2}, "I3": {a.I3}, "I4": {a.I4}, "I5": {a.I5},
+		"ContentPaddingAddition": {a.ContentPaddingAddition},
+		"RekeyAfterTime":         {a.RekeyAfterTime},
+		"RekeyTimeout":           {a.RekeyTimeout},
+		"RejectAfterTime":        {a.RejectAfterTime},
+		"KeepaliveTimeout":       {a.KeepaliveTimeout},
+		"MaxHandshakeAttempts":   {a.MaxHandshakeAttempts},
+		"RandomTrailers":         {a.RandomTrailers},
+		"DisableCookies":         {a.DisableCookies},
+	}
+}
+
+func basicForm(b server.Basic) url.Values {
+	return url.Values{
+		"listen_port": {b.ListenPort},
+		"address":     {b.Address},
+		"mtu":         {b.MTU},
+		"dns":         {b.DNS},
+		"endpoint":    {b.Endpoint},
+	}
+}
+
+func (e *env) view(t *testing.T) server.View {
+	t.Helper()
+	v, err := e.srv.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	return v
+}
+
+// TestServerPageGETReadOnly — GET /server отдаёт 200 и ничего не меняет
+// (ни конфиг, ни интерфейс); аноним получает 303 → /login (requireAuth).
+func TestServerPageGETReadOnly(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+
+	if rec := e.do("GET", "/server", nil); rec.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+		t.Errorf("anon GET /server = %d loc %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := e.do("GET", "/server", nil, sess); rec.Code != http.StatusOK {
+		t.Fatalf("GET /server = %d", rec.Code)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("GET /server mutated awg0.conf")
+	}
+	for _, c := range e.fakeAWG.Calls {
+		joined := c.Name + " " + strings.Join(c.Args, " ")
+		if strings.Contains(joined, "syncconf") || c.Name == "awg-quick" {
+			t.Errorf("GET /server touched the interface: %q", joined)
+		}
+	}
+	if len(e.events(t, store.EventServerSettingsApplied)) != 0 {
+		t.Error("GET /server wrote an apply event")
+	}
+}
+
+// TestServerDataMapsDomainToPage — модель данных страницы (контракт §12.1):
+// действующие значения, маски секретов в просмотре, версия AWG.
+func TestServerDataMapsDomainToPage(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	e.completeSetup(testUser, testPass)
+
+	view, err := e.srv.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	data := buildServerData(web.NewBase(web.PageServer, i18n.LangRU, web.ThemeSystem),
+		i18n.LangRU, "awg test", view, nil, nil, nil, nil)
+	if !data.ConfigOK || data.Basic.ListenPort != "55424" ||
+		data.Basic.Address != "10.8.1.0/24" || data.Basic.Endpoint != "vpn.example.test" {
+		t.Errorf("basic = %+v", data.Basic)
+	}
+	if data.Advanced.Jc != "3" || data.Advanced.S1 != "12" ||
+		data.Advanced.RandomTrailers != "on" {
+		t.Errorf("advanced = %+v", data.Advanced)
+	}
+	if !data.HPKSet {
+		t.Error("HPKSet = false for a config with HeaderProtectionKey")
+	}
+	if strings.Contains(data.Config, awgKey(t, 11)) || strings.Contains(data.Config, awgKey(t, 12)) {
+		t.Error("secrets leaked into Config")
+	}
+	if !strings.Contains(data.Config, "PrivateKey = (hidden)") {
+		t.Errorf("Config lacks mask:\n%s", data.Config)
+	}
+	if data.RestartRequired {
+		t.Error("no drift expected on a freshly initialized container")
+	}
+}
+
+// events — события журнала заданного типа (новые первыми).
+func (e *env) events(t *testing.T, typ string) []store.Event {
+	t.Helper()
+	all, err := e.st.ListEvents(50)
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	var out []store.Event
+	for _, ev := range all {
+		if ev.Type == typ {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// awgKey — ключ из тестовой посевной конфигурации (awgtest.SampleConf).
+func awgKey(t *testing.T, seed byte) string {
+	t.Helper()
+	return awgtest.Key(seed)
+}
+
+// TestPostServerBasicValidationClass — валидационные ошибки → 200 (не 303 и
+// не 500), конфиг и интерфейс не тронуты; сообщения переводятся (§11.2, §13).
+func TestPostServerBasicValidationClass(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+
+	form := basicForm(e.view(t).Basic)
+	form.Set("listen_port", "0")
+	form.Set("address", "10.9.9.1/24") // смена подсети — политика §12.3
+
+	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/basic = %d, want 200 (validation class)", rec.Code)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("config mutated despite validation errors")
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 0 {
+		t.Error("syncconf called despite validation errors")
+	}
+	if evs := e.events(t, store.EventServerApplyFailed); len(evs) != 0 {
+		t.Errorf("validation errors must not write apply-failed events: %+v", evs)
+	}
+}
+
+// TestPostServerBasicAppliesWithFlash — успешное применение: 303, конфиг
+// обновлён, событие server_settings_applied, flash показывается после перехода.
+func TestPostServerBasicAppliesWithFlash(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	form := basicForm(e.view(t).Basic)
+	form.Set("listen_port", "60001")
+	form.Set("dns", "9.9.9.9")
+
+	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusSeeOther ||
+		rec.Header().Get("Location") != "/server" {
+		t.Fatalf("POST /server/basic = %d loc %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if !strings.Contains(e.confText(t), "ListenPort = 60001") {
+		t.Error("ListenPort not applied to the config")
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 1 {
+		t.Errorf("syncconf = %d, want 1 (ListenPort — класс (а))", len(e.fakeAWG.SyncConfCalls()))
+	}
+	if v, ok, _ := e.st.GetSetting(store.KeyServerDNS); !ok || v != "9.9.9.9" {
+		t.Errorf("dns setting = %q ok=%v", v, ok)
+	}
+	evs := e.events(t, store.EventServerSettingsApplied)
+	if len(evs) != 1 || !strings.Contains(evs[0].Detail, "ListenPort") ||
+		!strings.Contains(evs[0].Detail, "dns") {
+		t.Errorf("events = %+v", evs)
+	}
+	if body := e.do("GET", "/server", nil, sess).Body.String(); !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_applied")) {
+		t.Errorf("flash.server_applied missing after apply")
+	}
+}
+
+// TestPostServerBasicRestartFlow — параметры класса (б): без подтверждения →
+// 200 (валидация), без изменений; с `restart_ack=1` → контролируемый
+// перезапуск (awg-quick down/up, без firewall) + flash.server_restarted.
+func TestPostServerBasicRestartFlow(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+
+	form := basicForm(e.view(t).Basic)
+	form.Set("mtu", "1400")
+
+	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusOK {
+		t.Fatalf("without ack = %d, want 200", rec.Code)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("config mutated without restart_ack")
+	}
+
+	form.Set("restart_ack", "1")
+	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusSeeOther {
+		t.Fatalf("with ack = %d, want 303", rec.Code)
+	}
+	if !strings.Contains(e.confText(t), "MTU = 1400") {
+		t.Error("MTU not written to the config")
+	}
+	var down, up int
+	for _, c := range e.fakeAWG.Calls {
+		joined := c.Name + " " + strings.Join(c.Args, " ")
+		if strings.Contains(joined, "iptables") || strings.Contains(joined, "start.sh") {
+			t.Errorf("restart must not touch firewall: %q", joined)
+		}
+		if c.Name == "awg-quick" && c.Args[0] == "down" {
+			down++
+		}
+		if c.Name == "awg-quick" && c.Args[0] == "up" {
+			up++
+		}
+	}
+	if down != 1 || up != 1 {
+		t.Errorf("restart calls = down:%d up:%d, want 1/1", down, up)
+	}
+	if evs := e.events(t, store.EventInterfaceRestarted); len(evs) != 1 || evs[0].Detail != "MTU" {
+		t.Errorf("restart events = %+v", evs)
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_restarted")) {
+		t.Error("flash.server_restarted missing after restart")
+	}
+}
+
+// TestPostServerAdvancedLiveApply — Advanced применяется syncconf (класс (а)),
+// перезапуска нет; неизвестные поля формы (protocol_version, «CPS») игнорируются
+// и в конфиг не попадают.
+func TestPostServerAdvancedLiveApply(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	view := e.view(t)
+	form := advancedForm(view.Advanced)
+	form.Set("Jc", "9")
+	form.Set("RandomTrailers", "off")
+	// Не параметры AWG-конфига (контракт §12.2): игнорируются.
+	form.Set("protocol_version", "3.1")
+	form.Set("CPS", "<r 4>")
+
+	if rec := e.do("POST", "/server/advanced", form, sess); rec.Code != http.StatusSeeOther {
+		body := rec.Body.String()
+		t.Fatalf("POST /server/advanced = %d\n%s", rec.Code, body)
+	}
+	conf := e.confText(t)
+	if !strings.Contains(conf, "Jc = 9") || !strings.Contains(conf, "RandomTrailers = off") {
+		t.Errorf("advanced values not applied:\n%s", conf)
+	}
+	if strings.Contains(conf, "protocol_version") || strings.Contains(conf, "\nCPS") {
+		t.Errorf("non-parameter field leaked into the config:\n%s", conf)
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 1 {
+		t.Errorf("syncconf = %d, want 1", len(e.fakeAWG.SyncConfCalls()))
+	}
+	for _, c := range e.fakeAWG.Calls {
+		if c.Name == "awg-quick" {
+			t.Errorf("advanced apply must not restart the interface: %+v", c)
+		}
+	}
+}
+
+// TestPostServerAdvancedRejectsBadToggle — валидационный класс Advanced:
+// booleans строго on/off → 200, конфиг не тронут.
+func TestPostServerAdvancedRejectsBadToggle(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+
+	form := advancedForm(e.view(t).Advanced)
+	form.Set("RandomTrailers", "1")
+
+	if rec := e.do("POST", "/server/advanced", form, sess); rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/advanced = %d, want 200", rec.Code)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("config mutated despite validation error")
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 0 {
+		t.Error("syncconf called despite validation error")
+	}
+}
+
+// TestPostServerAdvancedUnsetTogglesDoNotBlock — незаданные тоглы (опция «—»,
+// value="") не блокируют сохранение Advanced-формы (§5.1/§12.4): POST с
+// пустыми тоглами и изменённым другим параметром → 303, параметр применён,
+// тоглы остаются отсутствовать в конфиге; после перехода форма показывает «—».
+func TestPostServerAdvancedUnsetTogglesDoNotBlock(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	// Конфиг без строк тоглов — состояние «— не задано —» в форме Advanced.
+	confPath := filepath.Join(e.dataRoot, "awg0.conf")
+	raw, err := os.ReadFile(confPath)
+	if err != nil {
+		t.Fatalf("read awg0.conf: %v", err)
+	}
+	var kept []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "RandomTrailers") || strings.HasPrefix(line, "DisableCookies") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if err := os.WriteFile(confPath, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
+		t.Fatalf("rewrite awg0.conf: %v", err)
+	}
+
+	view := e.view(t)
+	if view.Advanced.RandomTrailers != "" || view.Advanced.DisableCookies != "" {
+		t.Fatalf("fixture: toggles must be unset, got %q/%q",
+			view.Advanced.RandomTrailers, view.Advanced.DisableCookies)
+	}
+
+	form := advancedForm(view.Advanced) // пустые тоглы, как рендерит «—»
+	form.Set("Jc", "9")
+
+	rec := e.do("POST", "/server/advanced", form, sess)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /server/advanced with unset toggles = %d, want 303; body: %s",
+			rec.Code, rec.Body.String())
+	}
+	conf := e.confText(t)
+	if !strings.Contains(conf, "Jc = 9") {
+		t.Errorf("changed parameter not applied:\n%s", conf)
+	}
+	if strings.Contains(conf, "RandomTrailers") || strings.Contains(conf, "DisableCookies") {
+		t.Errorf("unset toggles must stay absent in the config:\n%s", conf)
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 1 {
+		t.Errorf("syncconf = %d, want 1", len(e.fakeAWG.SyncConfCalls()))
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "server.select.unset")) {
+		t.Error("toggles must still render as unset after the apply")
+	}
+}
+
+// TestPostServerAdvancedRejectsClearingSetToggle — заданный тогл нельзя потерять
+// молча пустым значением (§12.4): crafted POST → 200 с err.server.required по
+// полю (понятная ошибка, а не тихое удаление), конфиг байт-в-байт не тронут.
+func TestPostServerAdvancedRejectsClearingSetToggle(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t) // SampleConf: оба тогла заданы (on)
+
+	form := advancedForm(e.view(t).Advanced)
+	form.Set("DisableCookies", "")
+
+	rec := e.do("POST", "/server/advanced", form, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/advanced clearing a set toggle = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !bodyContains(body, `id="err-adv-disablecookies"`) {
+		t.Error("field error for the cleared toggle is missing")
+	}
+	if !bodyContains(body, i18n.T(i18n.LangRU, "err.server.required")) {
+		t.Errorf("clearing a set toggle must explain it cannot be cleared; body: %s", body)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("set toggle cleared silently by an empty value")
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 0 {
+		t.Error("syncconf called despite validation error")
+	}
+}
+
+// TestPostServerAdvancedValidationEcho — контракт §12.1: после неудачного POST
+// /server/advanced введённые значения возвращаются в форму Advanced (текстовое
+// поле, очищенное обязательное поле, тогл), ошибка остаётся по полю (§11.2),
+// секреты в ответ не попадают (§13); Basic и действующий конфиг не затронуты.
+func TestPostServerAdvancedValidationEcho(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+
+	form := advancedForm(e.view(t).Advanced)
+	form.Set("Jc", "999")          // вне диапазона 0–128 (§12.4)
+	form.Set("Jmax", "")           // обязательное поле очищено (§12.4)
+	form.Set("DisableCookies", "") // тогл: представимое форме значение
+
+	rec := e.do("POST", "/server/advanced", form, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/advanced = %d, want 200 (validation class)", rec.Code)
+	}
+	body := rec.Body.String()
+
+	// echo: поля показывают введённое значение, а не действующее.
+	for _, want := range []string{
+		`name="Jc" value="999"`,
+		`name="Jmax" value=""`,
+		`<option value="" selected>`, // тогл вернул выбор пользователя
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("entered value %q not echoed into the Advanced form", want)
+		}
+	}
+	// Ошибка по полю на месте: класс §11.2 и a11y-маркеры не изменились.
+	if want := `value="999" autocomplete="off" aria-invalid="true"` +
+		` aria-describedby="err-adv-jc"`; !strings.Contains(body, want) {
+		t.Errorf("field error a11y markers missing for Jc")
+	}
+	if !bodyContains(body, `id="err-adv-jc"`) ||
+		!bodyContains(body, i18n.T(i18n.LangRU, "err.server.jc")) {
+		t.Error("translated field error for Jc is missing")
+	}
+	if !bodyContains(body, `id="err-adv-jmax"`) {
+		t.Error("field error for the cleared Jmax is missing")
+	}
+	// Секреты: ни ключей, ни поля ввода HPK; в просмотре — только маска (§13).
+	for _, seed := range []byte{11, 12} {
+		if strings.Contains(body, awgKey(t, seed)) {
+			t.Errorf("secret Key(%d) leaked into the response", seed)
+		}
+	}
+	if strings.Contains(body, `name="HeaderProtectionKey"`) {
+		t.Error("HPK input field rendered in the response")
+	}
+	if !strings.Contains(body, "HeaderProtectionKey = (hidden)") {
+		t.Error("HPK is not masked in the config view")
+	}
+	// Basic-форма в том же ответе показывает действующие значения.
+	if !strings.Contains(body, `name="listen_port" value="55424"`) {
+		t.Error("Basic form lost its values on an Advanced error")
+	}
+	if e.confText(t) != confBefore || len(e.fakeAWG.SyncConfCalls()) != 0 {
+		t.Error("config/interface touched despite validation errors")
+	}
+	// echo живёт только в ответе: GET отдаёт действующие значения (§12.1).
+	getBody := e.do("GET", "/server", nil, sess).Body.String()
+	if strings.Contains(getBody, `value="999"`) ||
+		!strings.Contains(getBody, `name="Jc" value="3"`) {
+		t.Error("echo leaked into the stored config view")
+	}
+}
+
+// TestPostServerAdvancedOperationalErrorKeepsEcho — классы ошибок §11.2/§12.2
+// сохранены: сбой syncconf → 200 с _form = err.apply_failed на Advanced-форме,
+// введённые значения echo'ятся, сырые детали сбоя не попадают (§13), конфиг
+// откатывается протоколом A7.
+func TestPostServerAdvancedOperationalErrorKeepsEcho(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("awg0 is down")
+
+	form := advancedForm(e.view(t).Advanced)
+	form.Set("Jc", "9")
+
+	rec := e.do("POST", "/server/advanced", form, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/advanced with failed syncconf = %d, want 200; body: %s",
+			rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "err.apply_failed")) {
+		t.Error("translated _form message is missing")
+	}
+	if strings.Contains(body, "awg0 is down") {
+		t.Error("raw runner error leaked into the response")
+	}
+	if !strings.Contains(body, `name="Jc" value="9"`) {
+		t.Error("entered value lost on an operational error")
+	}
+	if e.confText(t) != confBefore {
+		t.Error("conf not rolled back after failed syncconf (A7)")
+	}
+}
+
+// TestPostServerHPK — регенерация только с явным подтверждением; после неё
+// ключ меняется, пишется событие hpk_regenerated и предупреждающий flash
+// (клиенты обязаны перевыпустить конфиги, §12.5).
+func TestPostServerHPK(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+	oldHPK := e.view(t).Advanced.HeaderProtectionKey
+	if oldHPK == "" {
+		t.Fatal("sample config has no HeaderProtectionKey")
+	}
+
+	// Без подтверждения → 200, конфиг не тронут, genkey не вызывался.
+	if rec := e.do("POST", "/server/hpk", url.Values{}, sess); rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/hpk without confirm = %d, want 200", rec.Code)
+	}
+	if e.confText(t) != confBefore {
+		t.Error("HPK changed without confirmation")
+	}
+	for _, c := range e.fakeAWG.Calls {
+		if c.Name == "awg" && len(c.Args) > 0 && c.Args[0] == "genkey" {
+			t.Errorf("genkey called without confirmation: %+v", c)
+		}
+	}
+
+	// Аноним → логин.
+	if rec := e.do("POST", "/server/hpk", url.Values{"confirm": {"regenerate"}}); rec.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+		t.Errorf("anon POST /server/hpk = %d loc %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	if rec := e.do("POST", "/server/hpk", url.Values{"confirm": {"regenerate"}}, sess); rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /server/hpk = %d", rec.Code)
+	}
+	newHPK := e.view(t).Advanced.HeaderProtectionKey
+	if newHPK == "" || newHPK == oldHPK {
+		t.Errorf("HPK did not change: old=%q new=%q", oldHPK, newHPK)
+	}
+	evs := e.events(t, store.EventHPKRegenerated)
+	if len(evs) != 1 || evs[0].Severity != store.SeverityWarning {
+		t.Errorf("hpk events = %+v", evs)
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.hpk_regenerated")) {
+		t.Error("flash.hpk_regenerated missing")
+	}
+	if strings.Contains(e.logs.String(), newHPK) || strings.Contains(e.logs.String(), oldHPK) {
+		t.Error("HeaderProtectionKey leaked into logs")
+	}
+}
+
+// TestPostServerHPKRejectsInvalidPaddingVisibly — пред-валидация регенерации
+// (§5.1) доходит до оператора: конфиг с S1=5 (< 12) → POST /server/hpk отвечает
+// 200 с err.server.s_min в диалоге HPK, а не с общим err.apply_failed; конфиг
+// не тронут (отсутствие изменений на доменном уровне закреплено отдельным
+// тестом internal/server).
+func TestPostServerHPKRejectsInvalidPaddingVisibly(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confPath := filepath.Join(e.dataRoot, "awg0.conf")
+	raw, err := os.ReadFile(confPath)
+	if err != nil {
+		t.Fatalf("read conf: %v", err)
+	}
+	confBefore := strings.Replace(string(raw), "S1 = 12", "S1 = 5", 1)
+	if err := os.WriteFile(confPath, []byte(confBefore), 0o600); err != nil {
+		t.Fatalf("write conf: %v", err)
+	}
+
+	rec := e.do("POST", "/server/hpk", url.Values{"confirm": {"regenerate"}}, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/hpk = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "err.server.s_min")) {
+		t.Errorf("s_min message missing; body:\n%s", body)
+	}
+	if bodyContains(body, i18n.T(i18n.LangRU, "err.apply_failed")) {
+		t.Error("generic err.apply_failed instead of the field validation error")
+	}
+	if e.confText(t) != confBefore {
+		t.Error("config changed despite validation failure")
+	}
+}
+
+// failingSettingsStore — store, у которого падает чтение настроек сервера:
+// класс «неожиданных» ошибок GET → 500 (§11.2/§12.2).
+type failingSettingsStore struct{ store.Store }
+
+func (f failingSettingsStore) GetSetting(key string) (string, bool, error) {
+	if strings.HasPrefix(key, "server.") {
+		return "", false, errors.New("simulated settings read failure")
+	}
+	return f.Store.GetSetting(key)
+}
+
+// TestServerUnexpectedErrorIs500 — сбой чтения store не выдаётся за успех:
+// GET /server → 500 (детали в лог, §13).
+func TestServerUnexpectedErrorIs500(t *testing.T) {
+	e := newEnvWithStore(t, func(inner store.Store) store.Store {
+		return failingSettingsStore{Store: inner}
+	}, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	if rec := e.do("GET", "/server", nil, sess); rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET /server with failing store = %d, want 500", rec.Code)
+	}
+	if !strings.Contains(e.logs.String(), "settings read failure") {
+		t.Error("500 must be logged (§13)")
+	}
+}
+
+// errReadSettingsStore — store, чьи чтения настроек падают с типизированным
+// store.ErrRead (environment-класс пакета 6.1d).
+type errReadSettingsStore struct{ store.Store }
+
+func (f errReadSettingsStore) GetSetting(key string) (string, bool, error) {
+	if strings.HasPrefix(key, "server.") {
+		return "", false, fmt.Errorf("%w: simulated settings read failure", store.ErrRead)
+	}
+	return f.Store.GetSetting(key)
+}
+
+// TestServerStoreReadFailureIsOperational — сбой чтения store, типизированный
+// как store.ErrRead (пакет 6.1d): GET /server отвечает НЕ 500, а 503 с
+// переводимым err.store_read; причина уходит в лог, в ответ — только
+// сообщение (§13). Нетипизированный сбой чтения остаётся 500 —
+// см. TestServerUnexpectedErrorIs500 выше.
+func TestServerStoreReadFailureIsOperational(t *testing.T) {
+	e := newEnvWithStore(t, func(inner store.Store) store.Store {
+		return errReadSettingsStore{Store: inner}
+	}, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	rec := e.do("GET", "/server", nil, sess)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET /server with ErrRead store = %d, want 503; body: %s",
+			rec.Code, rec.Body.String())
+	}
+	if want := i18n.T(i18n.LangRU, "err.store_read"); !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("body lacks translated message %q", want)
+	}
+	if strings.Contains(rec.Body.String(), "simulated settings read failure") {
+		t.Error("failure details leaked into the response (§13)")
+	}
+	if !strings.Contains(e.logs.String(), "settings read failure") {
+		t.Error("cause must be logged (§13)")
+	}
+}
+
+// TestTranslateValidationUsesBothCatalogs — коды валидации переводятся на
+// оба языка и привязываются к полю формы (контракт §5/§12.4).
+func TestTranslateValidationUsesBothCatalogs(t *testing.T) {
+	verrs := server.ValidationErrors{
+		{Field: server.FieldListenPort, Code: server.CodePort},
+		{Field: server.FieldAddress, Code: server.CodeSubnetLock},
+	}
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		basic, adv, hpk := translateValidation(lang, verrs, formBasic)
+		if basic == nil || adv != nil || hpk != nil {
+			t.Fatalf("%s: wrong target form: %v %v %v", lang, basic, adv, hpk)
+		}
+		if basic[server.FieldListenPort] == server.CodePort ||
+			basic[server.FieldAddress] == server.CodeSubnetLock {
+			t.Errorf("%s: message was not translated: %v", lang, basic)
+		}
+		if basic[server.FieldListenPort] == "" || basic[server.FieldAddress] == "" {
+			t.Errorf("%s: missing message: %v", lang, basic)
+		}
+	}
+	// Advanced и HPK получают свою карту.
+	if _, adv, _ := translateValidation(i18n.LangEN, verrs, formAdvanced); adv == nil {
+		t.Error("advanced form did not receive its errors")
+	}
+	if _, _, hpk := translateValidation(i18n.LangEN, verrs, formHPK); hpk == nil {
+		t.Error("hpk form did not receive its errors")
+	}
+}
+
+// TestServerMissingConfigClass — окружение без awg0.conf (первичная
+// инициализация не выполнена): страница рендерится (200), мутация относится к
+// классу известных операционных ошибок (200 с _form = err.no_config), а не к
+// неожиданным (500) — контракт §12.2.
+func TestServerMissingConfigClass(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	if err := os.Remove(filepath.Join(e.dataRoot, "awg0.conf")); err != nil {
+		t.Fatalf("remove conf: %v", err)
+	}
+
+	if rec := e.do("GET", "/server", nil, sess); rec.Code != http.StatusOK {
+		t.Fatalf("GET /server without conf = %d, want 200", rec.Code)
+	}
+	form := url.Values{
+		"listen_port": {"55424"}, "address": {"10.8.1.0/24"},
+		"mtu": {""}, "dns": {""}, "endpoint": {"vpn.example.test"},
+	}
+	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusOK {
+		t.Errorf("POST /server/basic without conf = %d, want 200 (ErrNoConfig class)", rec.Code)
+	}
+	if len(e.fakeAWG.SyncConfCalls()) != 0 {
+		t.Error("syncconf called without a config")
+	}
+}
+
+// bodyContains — подстрока присутствует (с учётом HTML-экранирования шаблоном).
+func bodyContains(body, want string) bool {
+	if strings.Contains(body, want) {
+		return true
+	}
+	return strings.Contains(body, strings.ReplaceAll(want, "\"", "&#34;"))
+}

@@ -1,0 +1,281 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>{{t "server.title"}}</h1>
+  <p class="sub">{{t "server.sub"}}</p>
+</header>
+
+{{if .RestartRequired}}
+<div class="callout" id="restart-banner">{{t "server.restart.banner"}}</div>
+{{end}}
+
+<div class="grid grid-two">
+  <section class="card">
+    <h2 class="card-title">{{t "server.basic"}}</h2>
+    <form class="form" method="post" action="/server/basic">
+      {{with fieldError .Basic.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+      <label class="field">
+        <span class="field-label">{{t "server.field.listen_port"}}</span>
+        <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true" aria-describedby="err-basic-listen_port"{{end}}>
+        <span class="field-hint">{{t "server.hint.listen_port"}}</span>
+        {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
+      </label>
+      <label class="field">
+        <span class="field-label">{{t "server.field.address"}}</span>
+        <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required{{if fieldError .Basic.Errors "address"}} aria-invalid="true" aria-describedby="err-basic-address"{{end}}>
+        <span class="field-hint">{{t "server.hint.address"}}</span>
+        {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
+      </label>
+      <label class="field">
+        <span class="field-label">MTU</span>
+        <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true" aria-describedby="err-basic-mtu"{{end}}>
+        <span class="field-hint">{{t "server.hint.mtu"}}</span>
+        {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
+      </label>
+      <label class="field">
+        <span class="field-label">DNS</span>
+        <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true" aria-describedby="err-basic-dns"{{end}}>
+        <span class="field-hint">{{t "server.hint.dns"}}</span>
+        {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
+      </label>
+      <label class="field">
+        <span class="field-label">{{t "awg.endpoint"}}</span>
+        <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true" aria-describedby="err-basic-endpoint"{{end}}>
+        <span class="field-hint">{{t "server.hint.endpoint"}}</span>
+        {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
+      </label>
+
+      <div class="ack-block">
+        <div class="callout">{{t "server.restart.text"}}</div>
+        <label class="ack-row">
+          <input type="checkbox" name="restart_ack" value="1"{{if fieldError .Basic.Errors "restart_ack"}} aria-invalid="true" aria-describedby="err-basic-restart_ack"{{end}}>
+          <span>{{t "server.restart.ack_label"}}</span>
+        </label>
+        {{with fieldError .Basic.Errors "restart_ack"}}<span class="field-error" id="err-basic-restart_ack">{{.}}</span>{{end}}
+      </div>
+
+      <button class="btn btn-primary" type="submit">{{t "action.apply"}}</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">{{t "server.config_title"}}</h2>
+    <dl class="kv">
+      <dt>{{t "awg.version"}}</dt>
+      <dd class="mono">{{if .AWGVersion}}{{.AWGVersion}}{{else}}—{{end}}</dd>
+    </dl>
+    <details class="config-details">
+      <summary class="btn btn-secondary config-toggle">{{t "server.config_view"}}</summary>
+      {{if .Config}}
+      <pre class="config-pre" tabindex="0">{{.Config}}</pre>
+      <p class="hint">{{t "server.config_hint"}}</p>
+      {{else}}
+      <p class="empty">{{t "server.config.empty"}}</p>
+      {{end}}
+    </details>
+  </section>
+</div>
+
+<details class="card adv-details" id="server-advanced"{{if or .Advanced.Errors .HPK.Errors}} open{{end}}>
+  <summary class="adv-summary">{{t "server.advanced"}}</summary>
+  <p class="hint">{{t "server.advanced_hint"}}</p>
+  <form class="form" method="post" action="/server/advanced">
+    {{with fieldError .Advanced.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+
+    <fieldset class="adv-group">
+      <legend>{{t "server.group.junk"}}</legend>
+      <p class="field-hint">{{t "server.hint.junk"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">Jc</span>
+          <input class="input mono" type="text" inputmode="numeric" name="Jc" value="{{.Advanced.Jc}}" autocomplete="off"{{if fieldError .Advanced.Errors "Jc"}} aria-invalid="true" aria-describedby="err-adv-jc"{{end}}>
+          {{with fieldError .Advanced.Errors "Jc"}}<span class="field-error" id="err-adv-jc">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">Jmin</span>
+          <input class="input mono" type="text" inputmode="numeric" name="Jmin" value="{{.Advanced.Jmin}}" autocomplete="off"{{if fieldError .Advanced.Errors "Jmin"}} aria-invalid="true" aria-describedby="err-adv-jmin"{{end}}>
+          {{with fieldError .Advanced.Errors "Jmin"}}<span class="field-error" id="err-adv-jmin">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">Jmax</span>
+          <input class="input mono" type="text" inputmode="numeric" name="Jmax" value="{{.Advanced.Jmax}}" autocomplete="off"{{if fieldError .Advanced.Errors "Jmax"}} aria-invalid="true" aria-describedby="err-adv-jmax"{{end}}>
+          {{with fieldError .Advanced.Errors "Jmax"}}<span class="field-error" id="err-adv-jmax">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">S1</span>
+          <input class="input mono" type="text" inputmode="numeric" name="S1" value="{{.Advanced.S1}}" autocomplete="off"{{if fieldError .Advanced.Errors "S1"}} aria-invalid="true" aria-describedby="err-adv-s1"{{end}}>
+          {{with fieldError .Advanced.Errors "S1"}}<span class="field-error" id="err-adv-s1">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">S2</span>
+          <input class="input mono" type="text" inputmode="numeric" name="S2" value="{{.Advanced.S2}}" autocomplete="off"{{if fieldError .Advanced.Errors "S2"}} aria-invalid="true" aria-describedby="err-adv-s2"{{end}}>
+          {{with fieldError .Advanced.Errors "S2"}}<span class="field-error" id="err-adv-s2">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">S3</span>
+          <input class="input mono" type="text" inputmode="numeric" name="S3" value="{{.Advanced.S3}}" autocomplete="off"{{if fieldError .Advanced.Errors "S3"}} aria-invalid="true" aria-describedby="err-adv-s3"{{end}}>
+          {{with fieldError .Advanced.Errors "S3"}}<span class="field-error" id="err-adv-s3">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">S4</span>
+          <input class="input mono" type="text" inputmode="numeric" name="S4" value="{{.Advanced.S4}}" autocomplete="off"{{if fieldError .Advanced.Errors "S4"}} aria-invalid="true" aria-describedby="err-adv-s4"{{end}}>
+          {{with fieldError .Advanced.Errors "S4"}}<span class="field-error" id="err-adv-s4">{{.}}</span>{{end}}
+        </label>
+      </div>
+      {{if .HPKSet}}<p class="field-hint">{{t "server.hpk.s_min_hint"}}</p>{{end}}
+    </fieldset>
+
+    <fieldset class="adv-group">
+      <legend>{{t "server.group.headers"}}</legend>
+      <p class="field-hint">{{t "server.hint.headers"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">H1</span>
+          <input class="input mono" type="text" name="H1" value="{{.Advanced.H1}}" autocomplete="off"{{if fieldError .Advanced.Errors "H1"}} aria-invalid="true" aria-describedby="err-adv-h1"{{end}}>
+          {{with fieldError .Advanced.Errors "H1"}}<span class="field-error" id="err-adv-h1">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">H2</span>
+          <input class="input mono" type="text" name="H2" value="{{.Advanced.H2}}" autocomplete="off"{{if fieldError .Advanced.Errors "H2"}} aria-invalid="true" aria-describedby="err-adv-h2"{{end}}>
+          {{with fieldError .Advanced.Errors "H2"}}<span class="field-error" id="err-adv-h2">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">H3</span>
+          <input class="input mono" type="text" name="H3" value="{{.Advanced.H3}}" autocomplete="off"{{if fieldError .Advanced.Errors "H3"}} aria-invalid="true" aria-describedby="err-adv-h3"{{end}}>
+          {{with fieldError .Advanced.Errors "H3"}}<span class="field-error" id="err-adv-h3">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">H4</span>
+          <input class="input mono" type="text" name="H4" value="{{.Advanced.H4}}" autocomplete="off"{{if fieldError .Advanced.Errors "H4"}} aria-invalid="true" aria-describedby="err-adv-h4"{{end}}>
+          {{with fieldError .Advanced.Errors "H4"}}<span class="field-error" id="err-adv-h4">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="adv-group">
+      <legend>{{t "server.group.cps"}}</legend>
+      <p class="field-hint">{{t "server.hint.cps"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">I1</span>
+          <input class="input mono" type="text" name="I1" value="{{.Advanced.I1}}" autocomplete="off" spellcheck="false"{{if fieldError .Advanced.Errors "I1"}} aria-invalid="true" aria-describedby="err-adv-i1"{{end}}>
+          {{with fieldError .Advanced.Errors "I1"}}<span class="field-error" id="err-adv-i1">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">I2</span>
+          <input class="input mono" type="text" name="I2" value="{{.Advanced.I2}}" autocomplete="off" spellcheck="false"{{if fieldError .Advanced.Errors "I2"}} aria-invalid="true" aria-describedby="err-adv-i2"{{end}}>
+          {{with fieldError .Advanced.Errors "I2"}}<span class="field-error" id="err-adv-i2">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">I3</span>
+          <input class="input mono" type="text" name="I3" value="{{.Advanced.I3}}" autocomplete="off" spellcheck="false"{{if fieldError .Advanced.Errors "I3"}} aria-invalid="true" aria-describedby="err-adv-i3"{{end}}>
+          {{with fieldError .Advanced.Errors "I3"}}<span class="field-error" id="err-adv-i3">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">I4</span>
+          <input class="input mono" type="text" name="I4" value="{{.Advanced.I4}}" autocomplete="off" spellcheck="false"{{if fieldError .Advanced.Errors "I4"}} aria-invalid="true" aria-describedby="err-adv-i4"{{end}}>
+          {{with fieldError .Advanced.Errors "I4"}}<span class="field-error" id="err-adv-i4">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">I5</span>
+          <input class="input mono" type="text" name="I5" value="{{.Advanced.I5}}" autocomplete="off" spellcheck="false"{{if fieldError .Advanced.Errors "I5"}} aria-invalid="true" aria-describedby="err-adv-i5"{{end}}>
+          {{with fieldError .Advanced.Errors "I5"}}<span class="field-error" id="err-adv-i5">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="adv-group">
+      <legend>ContentPaddingAddition</legend>
+      <p class="field-hint">{{t "server.hint.range"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">ContentPaddingAddition</span>
+          <input class="input mono" type="text" name="ContentPaddingAddition" value="{{.Advanced.ContentPaddingAddition}}" autocomplete="off"{{if fieldError .Advanced.Errors "ContentPaddingAddition"}} aria-invalid="true" aria-describedby="err-adv-contentpaddingaddition"{{end}}>
+          {{with fieldError .Advanced.Errors "ContentPaddingAddition"}}<span class="field-error" id="err-adv-contentpaddingaddition">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="adv-group">
+      <legend>{{t "server.group.timing"}}</legend>
+      <p class="field-hint">{{t "server.hint.range"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">RekeyAfterTime</span>
+          <input class="input mono" type="text" name="RekeyAfterTime" value="{{.Advanced.RekeyAfterTime}}" autocomplete="off"{{if fieldError .Advanced.Errors "RekeyAfterTime"}} aria-invalid="true" aria-describedby="err-adv-rekeyaftertime"{{end}}>
+          {{with fieldError .Advanced.Errors "RekeyAfterTime"}}<span class="field-error" id="err-adv-rekeyaftertime">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">RekeyTimeout</span>
+          <input class="input mono" type="text" name="RekeyTimeout" value="{{.Advanced.RekeyTimeout}}" autocomplete="off"{{if fieldError .Advanced.Errors "RekeyTimeout"}} aria-invalid="true" aria-describedby="err-adv-rekeytimeout"{{end}}>
+          {{with fieldError .Advanced.Errors "RekeyTimeout"}}<span class="field-error" id="err-adv-rekeytimeout">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">RejectAfterTime</span>
+          <input class="input mono" type="text" name="RejectAfterTime" value="{{.Advanced.RejectAfterTime}}" autocomplete="off"{{if fieldError .Advanced.Errors "RejectAfterTime"}} aria-invalid="true" aria-describedby="err-adv-rejectaftertime"{{end}}>
+          {{with fieldError .Advanced.Errors "RejectAfterTime"}}<span class="field-error" id="err-adv-rejectaftertime">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">KeepaliveTimeout</span>
+          <input class="input mono" type="text" name="KeepaliveTimeout" value="{{.Advanced.KeepaliveTimeout}}" autocomplete="off"{{if fieldError .Advanced.Errors "KeepaliveTimeout"}} aria-invalid="true" aria-describedby="err-adv-keepalivetimeout"{{end}}>
+          {{with fieldError .Advanced.Errors "KeepaliveTimeout"}}<span class="field-error" id="err-adv-keepalivetimeout">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">MaxHandshakeAttempts</span>
+          <input class="input mono" type="text" name="MaxHandshakeAttempts" value="{{.Advanced.MaxHandshakeAttempts}}" autocomplete="off"{{if fieldError .Advanced.Errors "MaxHandshakeAttempts"}} aria-invalid="true" aria-describedby="err-adv-maxhandshakeattempts"{{end}}>
+          {{with fieldError .Advanced.Errors "MaxHandshakeAttempts"}}<span class="field-error" id="err-adv-maxhandshakeattempts">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="adv-group">
+      <legend>{{t "server.group.toggles"}}</legend>
+      <p class="field-hint">{{t "server.hint.toggle"}}</p>
+      <div class="adv-grid">
+        <label class="field">
+          <span class="field-label mono">RandomTrailers</span>
+          <select class="input mono" name="RandomTrailers"{{if fieldError .Advanced.Errors "RandomTrailers"}} aria-invalid="true" aria-describedby="err-adv-randomtrailers"{{end}}>
+            {{if not .Advanced.RandomTrailers}}<option value="" selected>{{t "server.select.unset"}}</option>{{end}}
+            <option value="on"{{if eq .Advanced.RandomTrailers "on"}} selected{{end}}>on</option>
+            <option value="off"{{if eq .Advanced.RandomTrailers "off"}} selected{{end}}>off</option>
+          </select>
+          {{with fieldError .Advanced.Errors "RandomTrailers"}}<span class="field-error" id="err-adv-randomtrailers">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">DisableCookies</span>
+          <select class="input mono" name="DisableCookies"{{if fieldError .Advanced.Errors "DisableCookies"}} aria-invalid="true" aria-describedby="err-adv-disablecookies"{{end}}>
+            {{if not .Advanced.DisableCookies}}<option value="" selected>{{t "server.select.unset"}}</option>{{end}}
+            <option value="on"{{if eq .Advanced.DisableCookies "on"}} selected{{end}}>on</option>
+            <option value="off"{{if eq .Advanced.DisableCookies "off"}} selected{{end}}>off</option>
+          </select>
+          {{with fieldError .Advanced.Errors "DisableCookies"}}<span class="field-error" id="err-adv-disablecookies">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
+
+    <button class="btn btn-primary" type="submit">{{t "action.apply"}}</button>
+  </form>
+
+  <div class="hpk-block">
+    <h3 class="card-title">HeaderProtectionKey</h3>
+    <p><span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span></p>
+    <div class="callout">{{t "server.hpk.warning"}}</div>
+    <p class="field-hint">{{t "server.hpk.input_forbidden"}}</p>
+    {{with fieldError .HPK.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+    <form id="hpk-form" method="post" action="/server/hpk">
+      <input type="hidden" name="confirm" value="regenerate">
+      <button class="btn btn-destructive" type="submit">{{t "server.hpk.regenerate"}}</button>
+    </form>
+  </div>
+</details>
+
+<dialog class="modal hpk-dialog" id="hpk-dialog" aria-labelledby="hpk-dialog-title">
+  <h2 class="card-title" id="hpk-dialog-title">{{t "server.hpk.dialog_title"}}</h2>
+  <p class="callout">{{t "server.hpk.warning"}}</p>
+  <div class="dialog-actions">
+    <form method="dialog"><button class="btn" type="submit">{{t "action.cancel"}}</button></form>
+    <button class="btn btn-destructive" type="submit" form="hpk-form">{{t "server.hpk.confirm"}}</button>
+  </div>
+</dialog>
+
+<script src="/static/js/server.js" defer></script>
+{{end}}
