@@ -1,37 +1,108 @@
-# AmneziaWG web-панель
+<div align="center">
 
-Веб-панель управления VPN-сервером AmneziaWG в одном Docker-образе поверх официального upstream: `dumb-init → start.sh → официальная инициализация AWG + firewall → Go-приложение`.
+<img src="internal/web/static/svg/favicon.svg" width="72" height="72" alt="AmneziaWG Panel">
+
+<h1>AmneziaWG Panel</h1>
+
+<p>Веб-панель управления AmneziaWG: клиенты, конфиги, лимиты и мониторинг — в одном Docker-контейнере.</p>
+
+<p>
+  <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&amp;logoColor=white">
+  <img alt="Docker ready" src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&amp;logoColor=white">
+  <img alt="AmneziaWG 3.x" src="https://img.shields.io/badge/AmneziaWG-3.x-6366f1">
+  <img alt="UI RU / EN" src="https://img.shields.io/badge/UI-RU%20%2F%20EN-8b5cf6">
+</p>
+
+<p>
+  <a href="#быстрый-старт">Быстрый старт</a> ·
+  <a href="#возможности">Возможности</a> ·
+  <a href="#скриншоты">Скриншоты</a> ·
+  <a href="#документация">Документация</a>
+</p>
+
+</div>
+
+![Раздел «Сервер»: параметры AWG 3.x и текущий конфиг](docs/assets/server.jpg)
+
+## Зачем это
+
+AmneziaWG — VPN-протокол на базе WireGuard. Панель закрывает повседневную рутину вокруг сервера: клиенты и ключи, конфиги, лимиты, мониторинг и бэкапы. Работает поверх официального AmneziaWG runtime — отдельная инфраструктура не нужна.
+
+- **Один контейнер.** Панель и VPN-сервер вместе; клиенты, настройки и конфиги переживают пересоздание.
+- **Полный цикл.** Создание клиента → конфиг → лимит → мониторинг → бэкап.
+- **Предсказуемые изменения.** Параметры сервера проверяются до применения и откатываются при сбое.
 
 ## Возможности
 
-- **Клиенты** — список с поиском/фильтром/сортировкой, создание, включение/отключение, удаление с подтверждением, массовые действия.
-- **Экспорт конфигов** — QR-код, файл `.conf`, ссылка `vpn://`, ZIP всех клиентов.
-- **Настройки сервера** — basic и Advanced-параметры AWG 3.x, DNS/endpoint, пред-валидация до применения, откат при сбое.
-- **Лимиты скорости и квоты трафика** — независимые `down`/`up` Мбит/с на клиента (tc + IFB); квота в GB с периодом `daily`/`monthly`/`none` и автоотключением при исчерпании.
-- **Мониторинг** — текущие скорости, суммарный RX/TX, история метрик с retention.
-- **Backup/restore** — ZIP-архив состояния, восстановление на чистый контейнер без ручного переноса.
-- **Авторизация** — bootstrap-настройка, Argon2id-пароли, сессии, защита от перебора.
-- **Интерфейс** — русский/английский, темы Light/Dark/System.
+| Возможность | Что даёт |
+|---|---|
+| **Клиенты** | Поиск, фильтры, сортировка и массовые действия; включение и отключение без перезапуска сервера. |
+| **Конфиги** | QR-код, `.conf`, ссылка `vpn://` и ZIP со всеми клиентами — совместимо с Amnezia Client. |
+| **Лимиты и квоты** | Независимые `down`/`up` в Мбит/с; квота `daily`/`monthly` с автоотключением. |
+| **Сервер** | Basic и Advanced-параметры AWG 3.x, DNS и endpoint, валидация и откат при ошибке. |
+| **Мониторинг** | Текущие скорости, суммарный RX/TX и история метрик. |
+| **Backup/restore** | ZIP состояния и восстановление на чистом контейнере без ручного переноса. |
+
+Плюс: интерфейс на русском и английском, темы Light/Dark/System, bootstrap-настройка, Argon2id-пароли и защита от перебора.
+
+## Скриншоты
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/clients.jpg" alt="Список клиентов" width="100%"><br>
+      <sub><b>Клиенты</b> — список, статусы и массовые действия.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/server-settings.jpg" alt="Настройки сервера" width="100%"><br>
+      <sub><b>Сервер</b> — Basic-параметры и текущий конфиг.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/export.jpg" alt="QR-код конфигурации" width="100%"><br>
+      <sub><b>Экспорт</b> — QR-код, <code>.conf</code> и ссылка <code>vpn://</code>.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/login.jpg" alt="Вход в панель" width="100%"><br>
+      <sub><b>Вход</b> — bootstrap-настройка и сессии.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Быстрый старт
 
-```bash
-# 1. Сборка образа
-docker build -t amnezia-ui:latest .
+**Требуется:** Linux, Docker и доступ к `docker.sock`. Остальное — в разделе требований.
 
-# 2. Запуск (UDP-порт AWG, HTTP-порт панели, volume состояния)
-./scripts/run-container.sh
+1. **Соберите образ:**
 
-# 3. Первичная генерация конфига сервера — нужна только пока awg0.conf ещё нет
-./scripts/init-container.sh
+   ```bash
+   docker build -t amnezia-ui:latest .
+   ```
 
-# 4. Bootstrap-токен (в логи не попадает — печатает CLI-сабкоманда)
-docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
-```
+2. **Запустите контейнер:**
 
-Откройте панель в браузере — `http://127.0.0.1:8080`: при первом заходе сработает редирект на `/setup`, где нужно ввести bootstrap-токен и задать логин/пароль. После настройки `/setup` закрывается, вход — обычный `/login`.
+   ```bash
+   ./scripts/run-container.sh
+   ```
 
-Панель снаружи по умолчанию слушает только loopback; для доступа по сети укажите порт при запуске:
+3. **Сгенерируйте конфиг сервера** — только при первом запуске:
+
+   ```bash
+   ./scripts/init-container.sh
+   ```
+
+4. **Получите bootstrap-токен:**
+
+   ```bash
+   docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
+   ```
+
+Откройте [http://127.0.0.1:8080](http://127.0.0.1:8080) — панель предложит ввести токен и создать администратора.
+
+> **Endpoint.** После входа укажите публичный адрес VPN-сервера в разделе «Сервер» → Endpoint. Без него экспорт конфигов недоступен.
+
+Панель по умолчанию слушает только loopback. Для доступа по сети:
 
 ```bash
 PANEL_HTTP_PORT=0.0.0.0:8080 ./scripts/run-container.sh
@@ -39,19 +110,33 @@ PANEL_HTTP_PORT=0.0.0.0:8080 ./scripts/run-container.sh
 
 ## Требования к хосту
 
-- Linux с установленным Docker, запуск от пользователя с доступом к docker.sock.
-- Контейнеру нужны `--privileged`, `NET_ADMIN`, `SYS_MODULE` и монтирование `/lib/modules` — всё это задаёт `scripts/run-container.sh`.
-- Для лимитов скорости используются модули ядра `ifb`, `sch_htb`, `cls_u32`, `act_mirred` — автозагружаются по запросу при смонтированных `/lib/modules`.
-- Без kernel-модуля AmneziaWG официальный runtime поднимает интерфейс в userspace-режиме (`amneziawg-go`) — панель работает, производительность ниже.
-- Наружу должен быть доступен UDP-порт AWG (`AWG_SERVER_PORT`, default `55424`).
+- Linux и Docker; запуск от пользователя с доступом к `docker.sock`.
+- `--privileged`, `NET_ADMIN`, `SYS_MODULE` и `/lib/modules` — уже в `scripts/run-container.sh`.
+- UDP-порт AWG (`AWG_SERVER_PORT`, по умолчанию `55424`) доступен извне.
+- Без kernel-модуля AmneziaWG интерфейс поднимается в userspace-режиме — панель работает, но медленнее.
+
+## Безопасность
+
+- Bootstrap-токен не попадает в логи: его печатает отдельная CLI-команда.
+- Пароли хранятся как Argon2id-хеши; сессии живут в памяти, есть защита от перебора.
+- Backup содержит приватные ключи и PSK — храните архив как секрет.
 
 ## Документация
 
-- Переменные окружения — в [env.example](env.example).
-- [docs/integration-decisions.md](docs/integration-decisions.md) — решения по интеграции с официальным upstream и отклонения от него.
-- [docs/templates-contract.md](docs/templates-contract.md) — внутренние контракты presentation-слоя, для контрибьюторов; тесты: `go test -race ./...`.
-- [docs/operations.md](docs/operations.md) — эксплуатационные заметки: persistence, backup, ручные peer.
+| Документ | О чём |
+|---|---|
+| [env.example](env.example) | Все переменные окружения с комментариями. |
+| [docs/operations.md](docs/operations.md) | Persistence, backup, endpoint и ручные peer. |
+| [docs/integration-decisions.md](docs/integration-decisions.md) | Как панель интегрирована с официальным upstream. |
+
+## Разработка
+
+```bash
+go test -race ./...
+```
+
+Контракты presentation-слоя — в [docs/templates-contract.md](docs/templates-contract.md).
 
 ---
 
-Локальные ассеты: шрифты Inter и JetBrains Mono — лицензия SIL OFL (файлы `LICENSE-Inter.txt` / `LICENSE-JetBrainsMono.txt` рядом со шрифтами в `internal/web/static/fonts/`). Проект использует официальный AmneziaWG runtime (производный Docker-образ).
+AmneziaWG — проект Amnezia. Панель использует официальный runtime. Шрифты Inter и JetBrains Mono — SIL OFL.
