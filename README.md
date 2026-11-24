@@ -45,21 +45,9 @@ PANEL_HTTP_PORT=0.0.0.0:8080 ./scripts/run-container.sh
 - Без kernel-модуля AmneziaWG официальный runtime поднимает интерфейс в userspace-режиме (`amneziawg-go`) — панель работает, производительность ниже.
 - Наружу должен быть доступен UDP-порт AWG (`AWG_SERVER_PORT`, default `55424`).
 
-## Переменные окружения
-
-| Переменная | Дефолт | Назначение |
-|---|---|---|
-| `PANEL_ADDR` | `127.0.0.1:8080` (`:8080` в контейнере) | HTTP-слушатель панели |
-| `SERVER_ENDPOINT` | — | публичный адрес VPN-сервера `host[:port]`; начальное значение настройки панели `endpoint` (вшивается в экспорт клиентов) |
-| `AWG_SERVER_PORT` | `55424` (из `deploy/awg-defaults.env`) | UDP-порт AWG: и маппинг `-p`, и ListenPort `awg0.conf` (переменная `run-container.sh`) |
-| `SECURE_COOKIE` | `auto` | `auto` — Secure при TLS; `true`/`false` — принудительно |
-| `TRUSTED_PROXY_CIDRS` | — | прокси, которым верить в `X-Forwarded-For` |
-| `TRUSTED_ORIGINS` | — | доверенные `Origin` для cross-origin защиты |
-
-Также `run-container.sh` принимает `IMAGE`, `CONTAINER_NAME`, `PANEL_HTTP_PORT` (`127.0.0.1:8080`), `STATE_VOLUME` (`amnezia-ui-state`). `SERVER_ENDPOINT` скрипт не пробрасывает — задавайте её через `docker run -e` или добавьте флаг в скрипт.
-
 ## Документация
 
+- Переменные окружения — в [env.example](env.example).
 - [docs/integration-decisions.md](docs/integration-decisions.md) — решения по интеграции с официальным upstream и отклонения от него.
 - [docs/templates-contract.md](docs/templates-contract.md) — внутренние контракты presentation-слоя, для контрибьюторов; тесты: `go test -race ./...`.
 - [docs/operations.md](docs/operations.md) — эксплуатационные заметки: persistence, backup, ручные peer.
