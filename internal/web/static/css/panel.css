@@ -360,6 +360,9 @@ select.input { cursor: pointer; }
 /* ---------- Auth-страницы ---------- */
 .auth { width: 100%; max-width: 400px; }
 .auth-card { padding: 26px 24px; display: flex; flex-direction: column; gap: 6px; }
+/* Марка блоком над названием (ориентир DeskForge): название центрируется точно, без сдвига от марки. */
+.auth-card .brand { flex-direction: column; gap: 6px; }
+.auth-card .brand-name { max-width: 100%; }
 .auth-title { text-align: center; }
 .auth-card .sub { text-align: center; margin-bottom: 12px; }
 .error-card { text-align: center; }
