@@ -290,7 +290,7 @@
   var vpnLink = document.getElementById('vpn-link');
   var vpnStatus = document.getElementById('vpn-status');
   var vpnCopy = document.getElementById('vpn-copy');
-  var pendingVPN = null;
+  var pendingVPN = 0;
 
   function vpnMsg(name) { return attr(vpnDialog, 'data-' + name) || ''; }
 
@@ -311,36 +311,46 @@
     setVPNStatus(ok ? vpnMsg('copied') : vpnMsg('manual'), !ok);
   }
 
-  function copyVPN(text) {
+  function copyVPN(text, requestID) {
     if (!text) return;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
+        if (requestID !== undefined && pendingVPN !== requestID) return;
         setVPNStatus(vpnMsg('copied'), false);
-      }, manualCopy);
+      }, function () {
+        if (requestID !== undefined && pendingVPN !== requestID) return;
+        manualCopy();
+      });
       return;
     }
     manualCopy();
   }
 
   function loadVPN(url) {
-    pendingVPN = url;
+    var requestID = ++pendingVPN;
     if (vpnLink) vpnLink.value = '';
     setVPNStatus(vpnMsg('loading'), false);
     fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
         if (!res.ok) {
           return res.text().then(function (text) {
-            if (pendingVPN === url) setVPNStatus(text || vpnMsg('failed'), true);
+            if (pendingVPN === requestID) setVPNStatus(text || vpnMsg('failed'), true);
           });
         }
         return res.text().then(function (text) {
-          if (pendingVPN !== url) return;
+          if (pendingVPN !== requestID) return;
           if (vpnLink) vpnLink.value = text;
-          copyVPN(text);
+          copyVPN(text, requestID);
         });
       })
-      .catch(function () { setVPNStatus(vpnMsg('failed'), true); });
+      .catch(function () {
+        if (pendingVPN === requestID) setVPNStatus(vpnMsg('failed'), true);
+      });
   }
+
+  on(vpnDialog, 'close', function () {
+    pendingVPN += 1;
+  });
 
   document.addEventListener('click', function (ev) {
     var link = ev.target && ev.target.closest ? ev.target.closest('[data-vpn]') : null;
@@ -352,7 +362,7 @@
   });
 
   on(vpnCopy, 'click', function () {
-    if (vpnLink && vpnLink.value) copyVPN(vpnLink.value);
+    if (vpnLink && vpnLink.value) copyVPN(vpnLink.value, pendingVPN);
   });
 
   /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт

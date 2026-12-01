@@ -4448,6 +4448,167 @@ func TestClientsQRDialogCacheBust(t *testing.T) {
 	}
 }
 
+func TestClientsVPNRequestLifecycleGuards(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, want := range []string{
+		"var requestID = ++pendingVPN;",
+		"if (pendingVPN !== requestID) return;",
+		"if (pendingVPN === requestID) setVPNStatus(text || vpnMsg('failed'), true);",
+		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        setVPNStatus(vpnMsg('copied'), false);",
+		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        manualCopy();",
+		"on(vpnDialog, 'close', function () {\n    pendingVPN += 1;",
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store' })",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("VPN request lifecycle lacks guard %q", want)
+		}
+	}
+}
+
+func TestClientsVPNRequestBehavior(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const nodes = {};
+function element(attrs={}) {
+  const classes=new Set();
+  return {value:'', textContent:'', hidden:false, attrs, listeners:{}, classList:{add(v){classes.add(v);},remove(v){classes.delete(v);},contains(v){return classes.has(v);}},
+    getAttribute(k){return this.attrs[k] ?? null;},
+    addEventListener(k,fn){this.listeners[k]=fn;},
+    showModal(){this.open=true;}, close(){this.open=false;this.listeners.close?.();},
+    focus(){}, select(){}, querySelectorAll(){return [];}, querySelector(){return null;}};
+}
+const dialog = nodes['vpn-dialog'] = element({'data-loading':'Loading','data-copied':'Copied','data-manual':'Manual','data-failed':'Failed'});
+const linkField = nodes['vpn-link'] = element();
+const status = nodes['vpn-status'] = element();
+const copyButton = nodes['vpn-copy'] = element();
+const document = {listeners:{}, getElementById(id){return nodes[id] || null;},
+  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}, execCommand(){fallbackCopies++;fallbackValues.push(linkField.value);return true;}};
+let fallbackCopies=0, clipboardCalls=[], requests=[], fallbackValues=[];
+const fakeNavigator={clipboard:{writeText(text){
+  const d=deferred(); clipboardCalls.push({text,...d}); return d.promise;
+}}};
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+function fetch(url,options){
+  if(options.cache!=='no-store'||options.credentials!=='same-origin') throw Error('VPN fetch options changed');
+  const d=deferred();requests.push({url,options,resolve:d.resolve,reject:d.reject});return d.promise;
+}
+new Function('document','window','fetch','navigator',src)(document,{},fetch,fakeNavigator);
+const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+function open(url){const a={getAttribute(k){return k==='data-vpn'?url:null;}};let prevented=false;
+ const event={target:{closest(selector){return selector==='[data-vpn]'?a:null;}},preventDefault(){prevented=true;}};
+ document.listeners.click.forEach(fn=>fn(event));
+ if(!prevented)throw Error('dialog open did not intercept VPN link');
+}
+function response(text){return {ok:true,text:()=>Promise.resolve(text)};}
+function failure(text){return {ok:false,text:()=>Promise.resolve(text)};}
+function check(ok,msg){if(!ok)throw Error(msg);}
+let stage='start';
+(async()=>{
+ // Same client, changed server endpoint, newer response wins; an older late result
+ // must neither replace displayed content nor initiate a clipboard write.
+ stage='same-url'; open('/clients/a/vpn'); open('/clients/a/vpn');
+ check(requests.length===2&&requests.every(r=>r.options.cache==='no-store'),'same-client requests/no-store');
+ requests[1].resolve(response('vpn://new-endpoint')); await flush();
+ check(linkField.value==='vpn://new-endpoint'&&clipboardCalls[0].text==='vpn://new-endpoint','new response not displayed/copied');
+ requests[0].resolve(response('vpn://old-endpoint')); await flush();
+ check(linkField.value==='vpn://new-endpoint'&&clipboardCalls.length===1,'late old success replaced/copied');
+ clipboardCalls[0].resolve(); await flush();
+
+ // Reverse completion order: latest opening remains authoritative even if it
+ // completes first and the earlier request subsequently succeeds/fails.
+  stage='reverse-order'; open('/clients/a/vpn'); open('/clients/a/vpn');
+ check(requests.length===4,'second request pair missing: '+requests.length);
+ requests[3].resolve(response('vpn://latest')); await flush();
+ check(clipboardCalls.length===2,'second accepted response was not copied');
+ requests[2].resolve(response('vpn://earlier')); await flush();
+  check(linkField.value==='vpn://latest'&&clipboardCalls.length===2&&clipboardCalls[1]?.text==='vpn://latest','reverse completion accepted stale response '+JSON.stringify({value:linkField.value,copies:clipboardCalls.map(c=>c.text)}));
+
+ // Closing invalidates pending success/error; opening another client's export
+ // also supersedes the first client's pending request.
+  stage='close-client'; dialog.close(); open('/clients/a/vpn'); dialog.close();
+ requests[4].resolve(response('vpn://closed')); await flush();
+ check(linkField.value===''&&clipboardCalls.length===2,'closed response had UI/clipboard effect');
+  stage='different-client'; open('/clients/a/vpn'); open('/clients/b/vpn');
+ requests[5].resolve(failure('old error')); await flush();
+ check(status.textContent==='Loading','old error replaced current loading status');
+ requests[6].resolve(response('vpn://client-b')); await flush();
+  check(linkField.value==='vpn://client-b'&&clipboardCalls.length===3&&clipboardCalls[2].text==='vpn://client-b','different client response mismatch: '+JSON.stringify({value:linkField.value,copies:clipboardCalls.map(c=>c.text),status:status.textContent}));
+
+ // Clipboard completion/rejection after superseding or close must not update
+ // status or invoke manual copy. Already-issued writeText cannot be recalled.
+  stage='clipboard'; open('/clients/a/vpn'); requests[7].resolve(response('vpn://pending-copy')); await flush();
+  const copiesBefore=clipboardCalls.length;
+ open('/clients/b/vpn'); clipboardCalls[copiesBefore-1].reject(Error('late clipboard rejection')); await flush();
+ check(fallbackCopies===0&&status.textContent==='Loading'&&linkField.value==='','stale clipboard rejection invoked fallback/changed UI');
+ requests[8].resolve(response('vpn://current')); await flush();
+  const currentStatus=status.textContent; clipboardCalls[copiesBefore].reject(Error('current clipboard rejection')); await flush();
+  check(fallbackCopies===1&&status.textContent==='Copied','current clipboard rejection did not use manual fallback');
+  stage='manual-copy';
+  open('/clients/a/vpn'); requests[9].resolve(response('vpn://manual-a')); await flush();
+  copyButton.listeners.click();
+  const manualA=clipboardCalls.length-1;
+  check(clipboardCalls[manualA].text==='vpn://manual-a','manual copy payload did not use active link');
+  dialog.close(); open('/clients/b/vpn'); requests[10].resolve(response('vpn://manual-b')); await flush();
+  const statusBeforeManualResolve=status.textContent;
+  clipboardCalls[manualA].resolve(); await flush();
+  check(status.textContent===statusBeforeManualResolve,'closed manual-copy success changed reopened client status');
+  copyButton.listeners.click();
+  const manualB=clipboardCalls.length-1;
+  check(clipboardCalls[manualB].text==='vpn://manual-b','same-client manual copy payload did not use active link');
+  dialog.close(); open('/clients/b/vpn'); requests[11].resolve(response('vpn://manual-b-reopened')); await flush();
+  const statusBeforeManualReject=status.textContent, fallbackBeforeManualReject=fallbackCopies;
+  clipboardCalls[manualB].reject(Error('closed manual clipboard rejection')); await flush();
+  check(status.textContent===statusBeforeManualReject&&fallbackCopies===fallbackBeforeManualReject,'closed manual-copy rejection changed reopened same-client status or invoked fallback');
+  copyButton.listeners.click();
+  const currentManual=clipboardCalls.length-1;
+  check(clipboardCalls[currentManual].text==='vpn://manual-b-reopened','current manual copy payload mismatch');
+  clipboardCalls[currentManual].resolve(); await flush();
+  check(status.textContent==='Copied','current manual-copy success did not update status');
+  copyButton.listeners.click();
+  const currentManualReject=clipboardCalls.length-1;
+  clipboardCalls[currentManualReject].reject(Error('current manual clipboard rejection')); await flush();
+  check(fallbackCopies===fallbackBeforeManualReject+1&&status.textContent==='Copied'&&fallbackValues[fallbackValues.length-1]==='vpn://manual-b-reopened','current manual-copy rejection did not fallback on active link');
+
+  stage='fetch-rejection';
+  open('/clients/a/vpn'); const staleRejected=requests.length-1;
+  open('/clients/b/vpn'); requests[staleRejected].reject(Error('stale fetch rejection')); await flush();
+  check(status.textContent==='Loading','stale fetch rejection changed current dialog status');
+  requests[requests.length-1].reject(Error('current fetch rejection')); await flush();
+  check(status.textContent==='Failed'&&status.classList.contains('is-error'),'current fetch rejection did not show failure');
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('vpn://close-pending-copy')); await flush();
+  const closeIndex=clipboardCalls.length-1, statusAtClose=status.textContent;
+  dialog.close(); clipboardCalls[closeIndex].resolve(); await flush();
+  check(status.textContent===statusAtClose,'closed clipboard success changed status');
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('vpn://late-reject')); await flush();
+  const rejectIndex=clipboardCalls.length-1;
+  open('/clients/b/vpn'); clipboardCalls[rejectIndex].reject(Error('superseded clipboard rejection')); await flush();
+  requests[requests.length-1].resolve(response('vpn://latest-client')); await flush();
+  const finalIndex=clipboardCalls.length-1, finalStatus=status.textContent;
+  dialog.close(); clipboardCalls[finalIndex].reject(Error('closed clipboard rejection')); await flush();
+ check(fallbackCopies===fallbackBeforeManualReject+1&&status.textContent===finalStatus,'closed clipboard rejection invoked fallback/changed status');
+ check(clipboardCalls.every(c=>c.text.startsWith('vpn://')),'unexpected clipboard payload');
+})().catch(err=>{console.error(stage,err);process.exitCode=1;});
+`
+	input, err := json.Marshal(map[string]string{"src": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", script)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("VPN request behavior: %v\n%s", err, out)
+	}
+}
+
 // TestClientsJSNoInnerHTML — P3: clients.js пишет в DOM только через
 // textContent/созданные узлы; innerHTML с серверными данными запрещён.
 // Ростер, сортировка, выбранные и data-confirm остаются в рабочем наборе.

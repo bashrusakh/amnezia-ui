@@ -450,8 +450,8 @@ button-only оверлея; `manage-*` — 212.19/301.91/504.91px и 3/2/1 ко�
 
 | Ассет | Источник |
 |---|---|
-| `docs/assets/server.jpg` | `server-1440.png` (hero, 1440×900, 15:42; без видимой Endpoint-подсказки) |
-| `docs/assets/clients.jpg` | `clients-1440.png` (1440×900, снимок 15:42 из реального локального Chromium renderer; per-row trash, quota-tone, bulk-popover закрыт; текущая версия визуально сверена по составу и состояниям UI. Снимок предшествует текущему CSS-исправлению и потому служит иллюстрацией, не доказательством геометрии 47px) |
+| `docs/assets/server.jpg` | Обновлённый захват `web.New`/`RenderPage` ниже (1440×900, Endpoint в поле и readiness-чипе) |
+| `docs/assets/clients.jpg` | Обновлённый захват `web.New`/`RenderPage` ниже (1440×900, независимые enabled/runtime статусы; не доказательство геометрии 47px) |
 | `docs/assets/dashboard.jpg` | `dashboard-light-1440.png` (1440×900, light; статусная полоса, полоса ресурсов, события; без карточки трафика) |
 | `docs/assets/monitoring.jpg` | `monitoring-1440.png` (1440×900, исходник 15:19; **добавлен в Candidate diff**, 0 → 76 808 B; удалённого UI нет) |
 | `docs/assets/login.jpg` | compact auth, 1440×900; **входит в Candidate diff** (19 437 → 24 304 B), не прежний spacious-кадр |
@@ -486,12 +486,31 @@ trash и quota `4.2 / 5 GB · 84%` (warn) / `2.24 / 1 MB · 223%` (err), без
 `settings.jpg` — 1440×998. `monitoring.jpg` добавлен в Candidate diff;
 удалённого UI в нём нет.
 
-`clients.jpg` не заменён: это реальный screenshot прежнего локального
-renderer, и видимые Clients-состав/состояния (табличный ростер, per-row
-delete, quota-tone, закрытый bulk-popover) соответствуют текущему виду.
-Однако это не новый снимок текущего исправленного CSS; использовать его для
-подтверждения точной высоты строки нельзя. Независимая текущая геометрия
-подтверждается браузерной сессией, указанной в † §2.2, а не этим JPEG.
+### Обновлённые PR screenshots (2 декабря 2026)
+
+`docs/assets/clients.jpg` и `docs/assets/server.jpg` пересняты локально для
+актуального дерева. Временный harness в `/tmp/opencode/pr-doc-shot/` вызывает
+`web.New`, а маршруты страниц используют `Site.RenderPage`; CSS и прочая
+статика отдаются через `Site.Static()` из текущего embedded `internal/web`
+(включая `panel.css`). Снимки получены локальным Playwright с установленным
+Chromium, viewport 1440×900, RU, light theme, `fullPage: true`; JPEG создан
+из PNG через Pillow (quality 88, optimize, progressive). В production и
+тесты harness не добавлялся.
+
+Фикстуры вымышленные: Clients содержит `lumen`, `orbit`, `spruce`,
+зарезервированные адреса `10.8.1.x` и `203.0.113.7`, и тестовые объёмы;
+строки показывают enabled/runtime независимо (lumen: включён + онлайн,
+spruce: включён + не в сети, orbit: отключён). Server endpoint —
+`vpn.example.org:55424`, остальные поля — локальные примеры. Config содержит
+только `(hidden)` для ключей. Имя пользователя `demo-admin`. Для миниатюр QR
+в harness возвращался QR-код только для `amnezia-demo://fixture`; ни реальные
+данные, ни секреты, ни внешняя сеть/хостинг не использовались.
+
+Оба JPEG визуально осмотрены: статусы Clients различимы и читаемы; на Server
+видны строка `vpn.example.org:55424` и чип экспорта `Endpoint задан`.
+Изображения имеют размер 1440×900 и не содержат персональных данных. Это
+иллюстрации актуального рендера, не подтверждение точных геометрических
+замеров или доступности.
 
 Подписи README сверены с 1440-кадрами: Dashboard («статусная полоса, трафик и
 события»), Clients («компактный ростер, статусы и массовые действия»),
