@@ -24,6 +24,15 @@ func newSite(t *testing.T) *Site {
 	return s
 }
 
+func requireNode(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skipf("skipping JavaScript behavior check; node is unavailable: %v", err)
+	}
+	return node
+}
+
 func mustContain(t *testing.T, name string, html string, subs []string) {
 	t.Helper()
 	for _, sub := range subs {
@@ -1801,10 +1810,7 @@ func renderMonitoringPage(t *testing.T, data MonitoringData) string {
 }
 
 func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the polling behavior check: %v", err)
-	}
+	node := requireNode(t)
 	src, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
 		t.Fatal(err)
@@ -1828,12 +1834,13 @@ func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
 			for _, m := range regexp.MustCompile(`data-([a-z-]+)="([^"]*)"`).FindAllStringSubmatch(strings.SplitN(table, ">", 2)[0], -1) {
 				attrs[m[1]] = html.UnescapeString(m[2])
 			}
-			input, err := json.Marshal(map[string]any{"src": string(src), "attrs": attrs, "want": tc.want})
+			input, err := json.Marshal(map[string]any{"src": string(src), "attrs": attrs, "want": tc.want,
+				"runtimeOff": i18n.T(tc.lang, "monitoring.runtime_off")})
 			if err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(node, "-e", `
-const {src, attrs, want} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const {src, attrs, want, runtimeOff} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const dataset = {};
 for (const [k, v] of Object.entries(attrs))
   dataset[k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
@@ -1865,6 +1872,9 @@ original.parentNode = tbody;
 const chart = { getAttribute() { return null; }, setAttribute() {}, querySelector() { return null; } };
 const nodes = {
   'mon-chart': chart, 'mon-updated': { getAttribute() { return null; } },
+  'mon-runtime-warning': {
+    hidden: true, textContent: '', getAttribute() { return runtimeOff; }
+  },
   'mon-clients': {dataset}, 'mon-rows': tbody,
   'mon-row-template': {content: {firstElementChild: row('')}}
 };
@@ -1891,6 +1901,7 @@ function check(r, state, text) {
   for (const r of rows) check(r, 'degraded', want);
   for (const [runtime, client, state, key] of [
     [false, {enabled: true, peer_present: false}, 'unknown', 'noPoll'],
+    [false, {enabled: false, peer_present: false}, 'disabled', 'disabledLabel'],
     [true, {enabled: false, peer_present: false}, 'disabled', 'disabledLabel'],
     [true, {enabled: true, peer_present: true, online: true}, 'ok', 'onlineLabel'],
     [true, {enabled: true, peer_present: true, online: false}, 'offline', 'offlineLabel']
@@ -1898,6 +1909,10 @@ function check(r, state, text) {
     payload = {runtime_ok: runtime, clients: [{id: 'existing', ...client}]};
     tick(); await flush();
     check(original, state, dataset[key].replace(/^["']|["']$/g, ''));
+    if (nodes['mon-runtime-warning'].hidden !== runtime)
+      throw Error('runtime warning visibility does not match runtime_ok=' + runtime);
+    if (!runtime && nodes['mon-runtime-warning'].textContent !== runtimeOff)
+      throw Error('runtime warning text missing');
   }
 })().catch(err => { console.error(err); process.exitCode = 1; });
 `)
@@ -1992,9 +2007,9 @@ func TestMonitoringPageStates(t *testing.T) {
 		now := extractIDBlock(t, html, "mon-now", "</section>")
 		rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
 		mustContain(t, "monitoring/runtime-off", html, []string{
-			"Опрос AWG недоступен", "Нет опроса", "Нет данных",
+			"Опрос AWG недоступен", "Нет опроса", "Нет данных", `status-disabled">Отключён`,
 		})
-		for _, fabricated := range []string{"онлайн", "не в сети", "Отключён"} {
+		for _, fabricated := range []string{"онлайн", "не в сети"} {
 			if strings.Contains(rows, fabricated) {
 				t.Errorf("runtime-off must not fabricate visible status %q", fabricated)
 			}
@@ -2003,6 +2018,35 @@ func TestMonitoringPageStates(t *testing.T) {
 			if strings.Contains(now, fabricated) {
 				t.Errorf("runtime-off must not fabricate %q in the now panel", fabricated)
 			}
+		}
+	})
+
+	t.Run("runtime-warning-initial-both-languages", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			t.Run(lang, func(t *testing.T) {
+				data := sampleMonitoring(lang)
+				data.RuntimeOK = false
+				html := renderMonitoringPage(t, data)
+				warning := i18n.T(lang, "monitoring.runtime_off")
+				rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+				if !strings.Contains(rows, `class="status status-disabled">`+
+					i18n.T(lang, "clients.status.disabled")) ||
+					!strings.Contains(rows, `class="status status-unknown">`+
+						i18n.T(lang, "monitoring.no_poll")) {
+					t.Errorf("initial runtime-off rows lost known/unknown distinction: %s", lang)
+				}
+				if !strings.Contains(html, `id="mon-runtime-warning"`) ||
+					!strings.Contains(html, `data-runtime-off="`+warning+`"`) ||
+					!strings.Contains(html, `id="mon-runtime-warning" data-runtime-off="`+warning+`">`+warning+`</p>`) {
+					t.Errorf("initial no-JS runtime warning missing or not localized: %s", lang)
+				}
+				data.RuntimeOK = true
+				html = renderMonitoringPage(t, data)
+				if !strings.Contains(html, `id="mon-runtime-warning"`) ||
+					!strings.Contains(html, `id="mon-runtime-warning" data-runtime-off="`+warning+`" hidden></p>`) {
+					t.Errorf("initial successful runtime warning must be hidden: %s", lang)
+				}
+			})
 		}
 	})
 }
@@ -2546,6 +2590,57 @@ func mustRenderClients(t *testing.T, data ClientsData) string {
 	return sb.String()
 }
 
+func TestClientsSortHandshakeFreshestFirst(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "  function sortValue(row, key) {")
+	end := strings.Index(src, "\n  on(sortSel, 'change'")
+	if start < 0 || end < 0 || end <= start {
+		t.Fatal("cannot locate clients sorting implementation")
+	}
+	input, err := json.Marshal(src[start:end])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", `
+const source = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const attrs = {
+  zero: {handshake: '0', created: '1', name: 'Zulu', rx: '0', tx: '0'},
+  fresh: {handshake: '30', created: '4', name: 'Alpha', rx: '1', tx: '2'},
+  old: {handshake: '480', created: '3', name: 'Mike', rx: '3', tx: '4'},
+  unknownA: {handshake: '-1', created: '2', name: 'Bravo', rx: '5', tx: '6'},
+  unknownB: {handshake: '', created: '5', name: 'Charlie', rx: '7', tx: '8'}
+};
+delete attrs.unknownB.handshake;
+const rows = Object.keys(attrs).map(id => ({
+  id, getAttribute(name) { return attrs[id][name.slice(5)] || null; }
+}));
+let ordered = [];
+const roster = {appendChild(row) { ordered.push(row.id); }};
+const attr = (row, name) => row.getAttribute(name);
+const num = value => { const n = parseFloat(value); return isNaN(n) ? 0 : n; };
+const applySort = new Function('attr', 'num', 'rows', 'roster',
+  source + '; return applySort;')(attr, num, rows, roster);
+function check(key, want) {
+  ordered = [];
+  applySort(key);
+  if (ordered.join(',') !== want) throw Error(key + ': ' + ordered + ' != ' + want);
+}
+check('handshake', 'zero,fresh,old,unknownA,unknownB');
+check('created', 'unknownB,fresh,old,unknownA,zero');
+check('name', 'fresh,unknownA,unknownB,old,zero');
+check('traffic', 'unknownB,unknownA,old,fresh,zero');
+`)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sorting behavior: %v\n%s", err, out)
+	}
+}
+
 // TestZeroSecondHandshake — HandshakeOK=true и LastHandshake=0 — это реальное
 // рукопожатие «0 s», а не отсутствие handshake; сентинел сортировки -1 держит
 // строки без handshake после реальных, включая 0 s.
@@ -2640,10 +2735,7 @@ func TestMonitoringJSStaleWordingTruthful(t *testing.T) {
 	// Behavior-level check: extract the real initializer and branch, then run
 	// them with a visible note (hidden=false) for never-polled, stale and
 	// post-success states. The old visibility-based seed fails the first case.
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the countersSeen behavior check: %v", err)
-	}
+	nodePath := requireNode(t)
 	const nodeScript = `
 const fs = require('fs');
 const src = fs.readFileSync(0, 'utf8');
@@ -2999,10 +3091,7 @@ func TestMonitoringSpeedFormattingMbps(t *testing.T) {
 	if !strings.Contains(string(raw), "var padL = 88") {
 		t.Error("chart axis needs the wider left padding for Mbps-only labels")
 	}
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the fmtSpeed behavior check: %v", err)
-	}
+	nodePath := requireNode(t)
 	const nodeScript = `
 const fs = require('fs');
 const src = fs.readFileSync(0, 'utf8');
@@ -3043,10 +3132,7 @@ func TestMonitoringBytesFormattingMB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the fmtBytes behavior check: %v", err)
-	}
+	nodePath := requireNode(t)
 	const nodeScript = `
 const fs = require('fs');
 const src = fs.readFileSync(0, 'utf8');

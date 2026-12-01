@@ -254,7 +254,7 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
 
 | Флаг | Следствие для вывода |
 |---|---|
-| `RuntimeOK=false` | статусы/handshake/online — «Нет опроса» (`state.unknown`); online **не** «0»: Dashboard-полоса показывает `ОНЛАЙН` + `monitoring.no_poll` «Нет опроса», `clients.runtime_off`/`monitoring.runtime_off` на весь раздел |
+| `RuntimeOK=false` | runtime-зависимые статусы/handshake/online — «Нет опроса» (`state.unknown`); известное `Enabled=false` остаётся «Отключён», online **не** «0»: Dashboard-полоса показывает `ОНЛАЙН` + `monitoring.no_poll` «Нет опроса», предупреждение `monitoring.runtime_off` соответствует текущему runtime |
 | `CountersOK=false` | нули не показываются. Dashboard: ненулевое `At` → `state.stale` «Данные устарели», время последнего успешного опроса — в `title`, прошлые значения не выводятся; нулевой `At` → `.dash-strip-muted` «Трафик недоступен» с `title` «Счётчики ещё не опрошены», без ложного `0 Mbps`. Monitoring: после успешного счётчика в сессии → «Данные устарели», без времени; иначе → «Счётчики ещё не опрошены» |
 | `ConfigOK=false` | готовность — «Не создана» (`state.absent`); диагностика — пустое состояние, `Config` не показывается |
 | `HandshakeOK=false` | время handshake не рисуется («—» либо «Рукопожатий не было») |
@@ -351,8 +351,9 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   открывает его при ошибках создания или пустом списке. ≥640px форма —
   компактный popover под summary (без тени), ≤639px — статика во всю ширину;
   ≤860px шапка страницы одноколоночная.
-- При `RuntimeOK=false` — callout «Опрос AWG недоступен: статусы, handshake и
-  трафик не отображаются».
+- При `RuntimeOK=false` — callout «Опрос AWG недоступен: runtime-статусы,
+  handshake и трафик не отображаются»; известное `Enabled=false` по-прежнему
+  показывается как «Отключён».
 - Секция `.clients-panel` (плоская, без `.section.panel`/карточки):
   - `<noscript>` с `clients.no_js`: без JS работают все формы и ссылки; поиск,
     фильтр, сортировка и подтверждения — с JavaScript.
@@ -567,7 +568,9 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   - **Интерфейс** — present → `status-ok` с именем + sub **только порт**
     (`55424`); счётчик пиров **не выводится**. Отсутствует при доступном
     опросе → `status-absent` + причина в sr-only `#mon-iface-cause`; нет
-    опроса → `status-unknown` «Нет опроса» + причина. JSON
+    опроса → `status-unknown` «Нет опроса» + причина. Предупреждение runtime
+    обновляется при каждом успешном JSON-ответе; без JS начальное состояние
+    совпадает с серверным снимком. JSON
     `interface.peers` остаётся диагностическим полем и в UI не показывается.
   - **Онлайн** — `ОНЛАЙН` и `1 / 3` (online / total) либо «Нет опроса»,
     sr-only подсказка «Свежий handshake ≤ порог» с текущим порогом.
@@ -603,8 +606,11 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   `.table.mon-table` (`th scope=col`: клиент, статус, последнее рукопожатие,
   трафик, скорость; строки `data-mon-row` + `<template
   id="mon-row-template">` для появившихся клиентов, `data-mon-empty` — пустая
-  таблица). Статусы — та же логика приоритета, что в Clients (§6.2), с
-  подписями `monitoring.client_online`/`offline`; статический peer-бейдж —
+  таблица). Статусы — та же логика приоритета, что в Clients (§6.2): при
+  недоступном runtime известное отключение остаётся «Отключён», а включённый
+  клиент и runtime-зависимые поля показывают «Нет опроса»; при доступном
+  опросе используются подписи `monitoring.client_online`/`offline`;
+  статический peer-бейдж —
   `clients.status.peer_missing_short` (`нет peer`/`no peer`), а JS-перерисовка
   читает ту же короткую подпись из `data-peer-missing-label`;
   `0 s` — валидное
@@ -625,7 +631,8 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   `clamp(HistoryInterval, 5…15)` с, защита от параллельных запросов
   (`inFlight`), `cache: no-store`; при неуспехе **меняется только
   свежесть** — прошлые значения остаются на месте, нули никогда не
-  подставляются; весь серверный текст пишется через `textContent`/построение
+  подставляются; успешный JSON-ответ обновляет видимость runtime-warning;
+  весь серверный текст пишется через `textContent`/построение
   DOM — без `innerHTML` (`TestMonitoringJSNoInnerHTML`).
 
 ### 6.5 Settings (Настройки)

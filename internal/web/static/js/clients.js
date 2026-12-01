@@ -128,11 +128,16 @@
 
   /* ---------- 2. Сортировка: выбор в #clients-sort, не клики по заголовкам.
      Дефолт рендера — «сначала новые» (created desc); name — по имени A→Z,
-     handshake/traffic — по убыванию. Поиск строки не пересортировывает. ---------- */
+     handshake — по возрасту (меньше = свежее), traffic — по убыванию.
+     Неизвестный handshake (-1) остаётся в конце. Поиск строки не пересортировывает. ---------- */
 
   function sortValue(row, key) {
     if (key === 'traffic') return num(attr(row, 'data-rx')) + num(attr(row, 'data-tx'));
     if (key === 'name') return attr(row, 'data-name') || '';
+    if (key === 'handshake') {
+      var age = parseFloat(attr(row, 'data-handshake'));
+      return isNaN(age) || age < 0 ? -1 : age;
+    }
     return num(attr(row, 'data-' + key));
   }
 
@@ -145,7 +150,12 @@
       if (byName) {
         return String(va).toLowerCase().localeCompare(String(vb).toLowerCase());
       }
-      return vb - va; // новые / свежие / больший трафик — вперёд
+      if (key === 'handshake') {
+        if (va < 0) return vb < 0 ? 0 : 1;
+        if (vb < 0) return -1;
+        return va - vb;
+      }
+      return vb - va; // новые / больший трафик — вперёд
     });
     rows.forEach(function (row) { roster.appendChild(row); });
   }

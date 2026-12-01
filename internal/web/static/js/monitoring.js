@@ -19,6 +19,7 @@
   var freshnessLabel = document.getElementById('mon-freshness-label');
   var ageEl = document.getElementById('mon-age');
   var refresh = document.getElementById('mon-refresh');
+  var runtimeWarning = document.getElementById('mon-runtime-warning');
 
   var ifaceBlock = document.getElementById('mon-iface-block');
   var ifaceState = document.getElementById('mon-iface-state');
@@ -292,7 +293,10 @@
     var cell = tr.querySelector('[data-mon="status"]');
     if (!cell) return;
     var text, state;
-    if (!runtime) {
+    if (!runtime && !c.enabled) {
+      text = label('disabledLabel', '');
+      state = 'disabled';
+    } else if (!runtime) {
       text = label('noPoll', none);
       state = 'unknown';
     } else if (!c.enabled) {
@@ -558,6 +562,12 @@
   /* ---------- polling: cadence stays within 5–15 s ---------- */
 
   function update(d) {
+    if (runtimeWarning) {
+      runtimeWarning.hidden = !!d.runtime_ok;
+      if (!d.runtime_ok) {
+        set(runtimeWarning, runtimeWarning.getAttribute('data-runtime-off') || '');
+      }
+    }
     var ts = parseTs(d.generated_at);
     if (ts) {
       lastSuccess = ts;

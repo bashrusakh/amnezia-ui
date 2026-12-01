@@ -424,7 +424,8 @@ type ErrorData struct {
 // GeneratedAt). HTML-шаблон и подписи — зона пакета 5.2.
 type MonitoringData struct {
 	Base
-	// RuntimeOK=false — опрос awg недоступен: статусы пустые (§3.4).
+	// RuntimeOK=false — runtime-зависимые статусы неизвестны; Enabled остаётся
+	// известным фактом из store (§3.4).
 	RuntimeOK bool
 	Interface MonitorInterface
 	Server    TrafficStats

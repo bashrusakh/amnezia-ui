@@ -8,7 +8,7 @@
     <a class="btn btn-ghost btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
   </div>
 </header>
-{{if not $rt}}<p class="state-note">{{t "monitoring.runtime_off"}}</p>{{end}}
+<p class="state-note" id="mon-runtime-warning" data-runtime-off="{{t "monitoring.runtime_off"}}"{{if $rt}} hidden{{end}}>{{if not $rt}}{{t "monitoring.runtime_off"}}{{end}}</p>
 
 <section class="mon-strip" id="mon-now" aria-label="{{t "monitoring.now"}}">
   <div class="mon-strip-item" id="mon-iface-block"
@@ -140,6 +140,7 @@
 {{else if .Online}}            <span class="status status-ok">{{t "monitoring.client_online"}}</span>
 {{else}}            <span class="status status-offline">{{t "monitoring.client_offline"}}</span>
 {{end}}
+{{else if not .Enabled}}            <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
 {{else}}            <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
 {{end}}
           </td>
