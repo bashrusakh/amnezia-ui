@@ -4525,6 +4525,9 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".row-delivery .mono { font-size: 1em; }",
 		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
 		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
+		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",
+		".quota-percent {\n  grid-column: 2; grid-row: 1;",
+		".quota-bar { grid-column: 1 / -1;",
 		".limit-rate {\n  color: var(--text); font-size: 1em;",
 		".quota-nums {\n  color: var(--text); font-size: 11px;",
 		".dash-strip-label {\n  color: var(--text-2); font-size: 11px;",
@@ -4534,6 +4537,7 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".dash-strip-when .mono {\n  font-size: 12px;",
 		".mon-strip-label {\n  color: var(--text-2); font-size: 10.5px;",
 		".mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }",
+		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks compact typography rule %q", want)
