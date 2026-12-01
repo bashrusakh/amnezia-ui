@@ -1,206 +1,262 @@
 {{define "content"}}
-<header class="page-head">
-  <h1>{{t "clients.title"}}</h1>
-  <p class="sub">{{t "clients.sub"}}</p>
-</header>
-
-<section class="card">
-  <h2 class="card-title">{{t "clients.create_title"}}</h2>
-  <form class="form" method="post" action="/clients">
-    {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-    <label class="field">
-      <span class="field-label">{{t "field.name"}}</span>
-      <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
-      {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
-    </label>
-    <label class="field">
-      <span class="field-label">{{t "field.notes"}}</span>
-      <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
-      {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
-    </label>
-    <button class="btn btn-primary" type="submit">{{t "clients.create_submit"}}</button>
-  </form>
-</section>
-
 {{$rt := .RuntimeOK}}
 {{$meta := .Meta}}
 {{$lf := .Limits}}
 {{$qf := .Quota}}
-<section class="card">
-  <h2 class="card-title">{{t "clients.list_title"}}</h2>
-{{if not $rt}}
-  <p class="stub-note">{{t "clients.runtime_off"}}</p>
-{{end}}
+{{$hasClients := gt (len .Clients) 0}}
+<header class="page-head">
+  <h1>{{t "clients.title"}}</h1>
+  <div class="page-actions">
+    <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
+      <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
+      <form class="form" method="post" action="/clients">
+        {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+        <label class="field">
+          <span class="field-label">{{t "field.name"}}</span>
+          <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
+          {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label">{{t "field.notes"}}</span>
+          <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
+          {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
+        </label>
+        <button class="btn btn-primary btn-sm" type="submit">{{t "clients.create_submit"}}</button>
+      </form>
+    </details>
+    <a class="btn btn-sm" href="/clients/zip" download="amnezia-clients.zip" data-export="zip" data-filename="amnezia-clients.zip">{{t "clients.export_zip"}}</a>
+  </div>
+</header>
+
+{{if not $rt}}<div class="callout">{{t "clients.runtime_off"}}</div>{{end}}
+
+<section class="clients-panel" aria-labelledby="clients-list-title">
+  <h2 class="sr-only" id="clients-list-title">{{t "clients.list_title"}}</h2>
+
+  <noscript><p class="state-note">{{t "clients.no_js"}}</p></noscript>
+
   <div class="clients-toolbar">
-    <label class="field">
-      <span class="field-label">{{t "clients.search_label"}}</span>
-      <input class="input" type="search" id="clients-search" placeholder="{{t "clients.search_placeholder"}}" autocomplete="off">
-    </label>
-    <label class="field clients-toolbar-filter">
-      <span class="field-label">{{t "clients.filter_label"}}</span>
-      <select class="input" id="clients-filter">
-        <option value="all">{{t "clients.filter_all"}}</option>
-        <option value="enabled">{{t "clients.filter_enabled"}}</option>
-        <option value="disabled">{{t "clients.filter_disabled"}}</option>
-        <option value="online">{{t "clients.filter_online"}}</option>
-        <option value="offline">{{t "clients.filter_offline"}}</option>
-      </select>
-    </label>
+    <input class="input" type="search" id="clients-search" placeholder="{{t "clients.search_placeholder"}}" aria-label="{{t "clients.search_label"}}" autocomplete="off">
+    <select class="input" id="clients-filter" aria-label="{{t "clients.filter_label"}}">
+      <option value="all">{{t "clients.filter_all"}}</option>
+      <option value="enabled">{{t "clients.filter_enabled"}}</option>
+      <option value="disabled">{{t "clients.filter_disabled"}}</option>
+      <option value="online"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}>{{t "clients.filter_online"}}</option>
+      <option value="offline"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}>{{t "clients.filter_offline"}}</option>
+    </select>
+    <select class="input" id="clients-sort" aria-label="{{t "clients.sort_label"}}">
+      <option value="created" selected>{{t "clients.sort_created"}}</option>
+      <option value="name">{{t "clients.sort_name"}}</option>
+      <option value="handshake">{{t "clients.sort_handshake"}}</option>
+      <option value="traffic">{{t "clients.sort_traffic"}}</option>
+    </select>
     <p class="clients-count" id="clients-count" data-count-tpl="{{t "clients.shown"}}">{{t "clients.shown" (len .Clients) (len .Clients)}}</p>
-    <a class="btn" href="/clients/zip" download="amnezia-clients.zip" data-export="zip" data-filename="amnezia-clients.zip">{{t "clients.export_zip"}}</a>
   </div>
 
   <div class="form-error" id="export-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></div>
 
+{{if $hasClients}}
   <form id="clients-bulk" class="bulk-bar" method="post" action="/clients/bulk">
-    <span class="bulk-label">{{t "clients.bulk"}}</span>
+    <label class="bulk-check">
+      <input type="checkbox" id="clients-all" form="clients-bulk" aria-label="{{t "clients.select_visible"}}">
+      <span class="bulk-label">{{t "clients.select_visible"}}</span>
+    </label>
     <button class="btn btn-sm" type="submit" name="action" value="enable">{{t "clients.enable"}}</button>
     <button class="btn btn-sm" type="submit" name="action" value="disable">{{t "clients.disable"}}</button>
-    <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}">{{t "clients.delete"}}</button>
+    <span class="bulk-selected" id="clients-selected" aria-live="polite" data-count-tpl="{{t "clients.selected"}}">{{t "clients.selected" 0}}</span>
+    <details class="bulk-danger">
+      <summary class="btn btn-sm btn-destructive">{{t "clients.delete"}}</summary>
+      <div class="bulk-danger-body">
+        <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}">{{t "clients.delete"}}</button>
+      </div>
+    </details>
   </form>
 
-  <div class="table-wrap">
-    <table class="table clients-table" id="clients-table">
-      <thead>
-        <tr>
-          <th scope="col" class="sel"><input type="checkbox" id="clients-all" form="clients-bulk" aria-label="{{t "clients.select_all"}}"></th>
-          <th scope="col" data-sort-col="name" aria-sort="none"><button class="sort-btn" type="button" data-sort="name">{{t "clients.col.name"}}</button></th>
-          <th scope="col" data-sort-col="ip" aria-sort="none"><button class="sort-btn" type="button" data-sort="ip">{{t "clients.col.ip"}}</button></th>
-          <th scope="col">{{t "clients.col.status"}}</th>
-          <th scope="col" data-sort-col="created" aria-sort="none"><button class="sort-btn" type="button" data-sort="created">{{t "clients.col.created"}}</button></th>
-          <th scope="col" data-sort-col="handshake" aria-sort="none"><button class="sort-btn" type="button" data-sort="handshake">{{t "clients.col.last_handshake"}}</button></th>
-          <th scope="col">{{t "clients.col.endpoint"}}</th>
-          <th scope="col" class="num" data-sort-col="rx" aria-sort="none"><button class="sort-btn" type="button" data-sort="rx">{{t "clients.col.rx"}}</button></th>
-          <th scope="col" class="num" data-sort-col="tx" aria-sort="none"><button class="sort-btn" type="button" data-sort="tx">{{t "clients.col.tx"}}</button></th>
-          <th scope="col" class="num">{{t "clients.col.rate_limit"}}</th>
-          <th scope="col" class="num">{{t "clients.col.quota"}}</th>
-          <th scope="col">{{t "clients.col.actions"}}</th>
-        </tr>
-      </thead>
-      <tbody>
-{{range .Clients}}{{$id := .ID}}{{$edit := eq $meta.ID $id}}{{$name := .Name}}{{$notes := .Notes}}{{if $edit}}{{$name = $meta.Name}}{{$notes = $meta.Notes}}{{end}}{{$limEdit := eq $lf.ID $id}}{{$quotaEdit := eq $qf.ID $id}}{{$down := printf "%d" .DownMbps}}{{if and $limEdit $lf.DownMbps}}{{$down = $lf.DownMbps}}{{end}}{{$up := printf "%d" .UpMbps}}{{if and $limEdit $lf.UpMbps}}{{$up = $lf.UpMbps}}{{end}}{{$qgb := gbnum .Quota.LimitBytes}}{{if and $quotaEdit $qf.LimitGB}}{{$qgb = $qf.LimitGB}}{{end}}{{$qp := .Quota.Period}}{{if and $quotaEdit $qf.Period}}{{$qp = $qf.Period}}{{end}}
-        <tr data-client-row
-            data-search="{{.Name}} {{.VPNIP}} {{.Notes}}"
-            data-name="{{.Name}}" data-ip="{{.VPNIP}}"
-            data-enabled="{{if .Enabled}}1{{else}}0{{end}}"
-            data-online="{{if .Online}}1{{else}}0{{end}}"
-            data-created="{{.CreatedAt.Unix}}"
-            data-handshake="{{if .HandshakeOK}}{{.LastHandshake.Seconds}}{{else}}0{{end}}"
-            data-rx="{{.RXBytes}}" data-tx="{{.TXBytes}}">
-          <td class="sel"><input type="checkbox" form="clients-bulk" name="id" value="{{.ID}}" aria-label="{{t "clients.select_one"}} {{.Name}}"></td>
-          <td class="client-name">
-            {{if .Name}}{{.Name}}{{else}}—{{end}}
-            {{if .Notes}}<span class="client-notes" title="{{.Notes}}">{{.Notes}}</span>{{end}}
-          </td>
-          <td class="mono">{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</td>
-          <td>
-            <span class="badge {{if .Enabled}}badge-ok{{else}}badge-off{{end}}">{{if .Enabled}}{{t "clients.status.enabled"}}{{else}}{{t "clients.status.disabled"}}{{end}}</span>{{if and $rt .Online}}
-            <span class="badge badge-ok">{{t "clients.status.online"}}</span>{{end}}{{if and $rt .Enabled (not .PeerPresent)}}
-            <span class="badge badge-warn" title="{{t "clients.status.peer_missing_hint"}}">{{t "clients.status.peer_missing"}}</span>{{end}}
-          </td>
-          <td class="mono">{{if .CreatedAt.IsZero}}—{{else}}<time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "02.01.2006 15:04"}}</time>{{end}}</td>
-          <td class="mono">{{if and $rt .HandshakeOK .LastHandshake}}{{uptime .LastHandshake}}{{else}}—{{end}}</td>
-          <td class="mono">{{if .Endpoint}}{{.Endpoint}}{{else}}—{{end}}</td>
-          <td class="num mono">{{if .CountersOK}}{{bytes .RXBytes}}{{else}}—{{end}}</td>
-          <td class="num mono">{{if .CountersOK}}{{bytes .TXBytes}}{{else}}—{{end}}</td>
-          <td class="num">
-{{- if or .DownMbps .UpMbps -}}
-            <span class="mono">{{if .DownMbps}}↓ {{.DownMbps}} Mbps{{else}}↓ {{t "clients.limits_none"}}{{end}} · {{if .UpMbps}}↑ {{.UpMbps}} Mbps{{else}}↑ {{t "clients.limits_none"}}{{end}}</span>
-{{- else -}}
-            {{t "clients.limits_none"}}
-{{- end -}}
-          </td>
-          <td class="num quota-cell">
-{{- if .Quota.Configured -}}
-            <span class="mono">{{gb .Quota.UsedBytes}} / {{gb .Quota.LimitBytes}} · {{.Quota.Percent}} %</span>
-            <span class="quota-period">{{if eq .Quota.Period "daily"}}{{t "clients.quota_period_daily"}}{{else if eq .Quota.Period "monthly"}}{{t "clients.quota_period_monthly"}}{{else}}{{t "clients.quota_period_none"}}{{end}}</span>
-            {{- if .Quota.Warned}} <span class="badge badge-warn">{{t "clients.quota_warned"}}</span>{{end}}
-            {{- if .Quota.AutoDisabled}} <span class="badge badge-err">{{t "clients.quota_auto_disabled"}}</span>{{end}}
-{{- else -}}
-            <span title="{{t "clients.quota_unset"}}">—</span>
-{{- end -}}
-          </td>
-          <td class="row-actions">
-            <button class="qr-thumb" type="button" data-qr="/clients/{{.ID}}/qr" aria-label="{{t "clients.export_qr"}} {{.Name}}" title="{{t "clients.export_qr"}}">
-              <img src="/clients/{{.ID}}/qr" alt="" width="32" height="32" loading="lazy">
-            </button>
-            <a class="btn btn-sm" href="/clients/{{.ID}}/conf" download="amnezia_for_awg.conf" data-export="conf" data-filename="amnezia_for_awg.conf">{{t "clients.export_conf"}}</a>
-            <button class="btn btn-sm" type="button" data-vpn="/clients/{{.ID}}/vpn">{{t "clients.export_vpn"}}</button>
-            <details class="row-menu"{{if or $edit $limEdit $quotaEdit}} open{{end}}>
-              <summary class="btn btn-sm">{{t "clients.manage"}}</summary>
-              <div class="row-menu-body">
-                <form method="post" action="/clients/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}">
-                  <button class="btn btn-sm btn-block" type="submit">{{if .Enabled}}{{t "clients.disable"}}{{else}}{{t "clients.enable"}}{{end}}</button>
-                </form>
-                <form class="form" method="post" action="/clients/{{.ID}}/metadata">
-                  {{if $edit}}{{with fieldError $meta.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
-                  <label class="field">
-                    <span class="field-label">{{t "field.name"}}</span>
-                    <input class="input" type="text" name="name" value="{{$name}}" maxlength="64" required{{if $edit}}{{with fieldError $meta.Errors "name"}} aria-invalid="true" aria-describedby="err-meta-{{$id}}-name"{{end}}{{end}}>
-                    {{if $edit}}{{with fieldError $meta.Errors "name"}}<span class="field-error" id="err-meta-{{$id}}-name">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <label class="field">
-                    <span class="field-label">{{t "field.notes"}}</span>
-                    <textarea class="input" name="notes" rows="2" maxlength="1000"{{if $edit}}{{with fieldError $meta.Errors "notes"}} aria-invalid="true" aria-describedby="err-meta-{{$id}}-notes"{{end}}{{end}}>{{$notes}}</textarea>
-                    {{if $edit}}{{with fieldError $meta.Errors "notes"}}<span class="field-error" id="err-meta-{{$id}}-notes">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <button class="btn btn-secondary btn-sm" type="submit">{{t "action.save"}}</button>
-                </form>
-                <form class="form" method="post" action="/clients/{{.ID}}/limits">
-                  {{if $limEdit}}{{with fieldError $lf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
-                  <span class="row-form-title">{{t "clients.col.rate_limit"}}</span>
-                  <label class="field">
-                    <span class="field-label">{{t "clients.field_down"}}</span>
-                    <input class="input mono" type="text" inputmode="numeric" name="down_mbps" value="{{$down}}" autocomplete="off"{{if $limEdit}}{{with fieldError $lf.Errors "down_mbps"}} aria-invalid="true" aria-describedby="err-lim-{{$id}}-down"{{end}}{{end}}>
-                    {{if $limEdit}}{{with fieldError $lf.Errors "down_mbps"}}<span class="field-error" id="err-lim-{{$id}}-down">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <label class="field">
-                    <span class="field-label">{{t "clients.field_up"}}</span>
-                    <input class="input mono" type="text" inputmode="numeric" name="up_mbps" value="{{$up}}" autocomplete="off"{{if $limEdit}}{{with fieldError $lf.Errors "up_mbps"}} aria-invalid="true" aria-describedby="err-lim-{{$id}}-up"{{end}}{{end}}>
-                    {{if $limEdit}}{{with fieldError $lf.Errors "up_mbps"}}<span class="field-error" id="err-lim-{{$id}}-up">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <p class="field-hint">{{t "clients.limits_hint"}}</p>
-                  <button class="btn btn-secondary btn-sm" type="submit">{{t "action.save"}}</button>
-                </form>
-                <form class="form" method="post" action="/clients/{{.ID}}/quota">
-                  {{if $quotaEdit}}{{with fieldError $qf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
-                  <span class="row-form-title">{{t "clients.col.quota"}}</span>
-                  <label class="field">
-                    <span class="field-label">{{t "clients.field_quota_gb"}}</span>
-                    <input class="input mono" type="text" inputmode="decimal" name="quota_gb" value="{{$qgb}}" autocomplete="off"{{if $quotaEdit}}{{with fieldError $qf.Errors "quota_gb"}} aria-invalid="true" aria-describedby="err-quota-{{$id}}-gb"{{end}}{{end}}>
-                    {{if $quotaEdit}}{{with fieldError $qf.Errors "quota_gb"}}<span class="field-error" id="err-quota-{{$id}}-gb">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <label class="field">
-                    <span class="field-label">{{t "clients.field_period"}}</span>
-                    <select class="input" name="period"{{if $quotaEdit}}{{with fieldError $qf.Errors "period"}} aria-invalid="true" aria-describedby="err-quota-{{$id}}-period"{{end}}{{end}}>
-                      <option value="daily"{{if eq $qp "daily"}} selected{{end}}>{{t "clients.quota_period_daily"}}</option>
-                      <option value="monthly"{{if eq $qp "monthly"}} selected{{end}}>{{t "clients.quota_period_monthly"}}</option>
-                      <option value="none"{{if eq $qp "none"}} selected{{end}}>{{t "clients.quota_period_none"}}</option>
-                    </select>
-                    {{if $quotaEdit}}{{with fieldError $qf.Errors "period"}}<span class="field-error" id="err-quota-{{$id}}-period">{{.}}</span>{{end}}{{end}}
-                  </label>
-                  <p class="field-hint">{{t "clients.quota_hint"}}</p>
-                  <button class="btn btn-secondary btn-sm" type="submit">{{t "action.save"}}</button>
-                </form>
-                {{if .Quota.AutoDisabled}}
-                <form method="post" action="/clients/{{.ID}}/quota/restore">
-                  <button class="btn btn-secondary btn-sm btn-block" type="submit">{{t "clients.quota_restore"}}</button>
-                </form>
-                {{end}}
-                <form method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}">
-                  <button class="btn btn-sm btn-destructive btn-block" type="submit">{{t "clients.delete"}}</button>
-                </form>
-              </div>
-            </details>
-          </td>
-        </tr>
-{{else}}
-        <tr class="clients-empty-row"><td class="empty" colspan="12">{{t "clients.empty"}}</td></tr>
-{{end}}        <tr id="clients-no-match" hidden><td class="empty" colspan="12">{{t "clients.no_match"}}</td></tr>
-      </tbody>
-    </table>
+  <div class="clients-grid" id="clients-table" role="table" aria-label="{{t "clients.list_title"}}">
+  <div class="roster-head" role="row">
+    <span class="col-check" role="columnheader"><span class="sr-only">{{t "clients.col.select"}}</span></span>
+    <span role="columnheader">{{t "monitoring.col_client"}}</span>
+    <span role="columnheader">{{t "clients.col.status"}}</span>
+    <span role="columnheader">{{t "clients.col.last_handshake"}}</span>
+    <span role="columnheader" title="{{t "clients.rx_note"}}">{{t "clients.col.traffic_kb"}}</span>
+    <span role="columnheader">{{t "clients.col.limits_quota"}}</span>
+    <span role="columnheader">{{t "clients.col.actions"}}</span>
   </div>
-  <p class="hint">{{t "clients.rx_note"}}</p>
+
+  <ul class="roster" id="clients-roster" role="rowgroup" data-runtime="{{if $rt}}1{{else}}0{{end}}">
+{{range .Clients}}{{$id := .ID}}{{$edit := eq $meta.ID $id}}{{$name := .Name}}{{$notes := .Notes}}{{if $edit}}{{$name = $meta.Name}}{{$notes = $meta.Notes}}{{end}}{{$limEdit := eq $lf.ID $id}}{{$quotaEdit := eq $qf.ID $id}}{{$down := printf "%d" .DownMbps}}{{if and $limEdit $lf.DownMbps}}{{$down = $lf.DownMbps}}{{end}}{{$up := printf "%d" .UpMbps}}{{if and $limEdit $lf.UpMbps}}{{$up = $lf.UpMbps}}{{end}}{{$qgb := gbnum .Quota.LimitBytes}}{{if and $quotaEdit $qf.LimitGB}}{{$qgb = $qf.LimitGB}}{{end}}{{$qp := .Quota.Period}}{{if and $quotaEdit $qf.Period}}{{$qp = $qf.Period}}{{end}}
+    <li class="client-row" role="row" data-client-row
+        data-search="{{.Name}} {{.VPNIP}} {{.Notes}}"
+        data-name="{{.Name}}" data-ip="{{.VPNIP}}"
+        data-enabled="{{if .Enabled}}1{{else}}0{{end}}"
+        data-online="{{if .Online}}1{{else}}0{{end}}"
+        data-created="{{.CreatedAt.Unix}}"
+        data-handshake="{{if .HandshakeOK}}{{.LastHandshake.Seconds}}{{else}}-1{{end}}"
+        data-rx="{{.RXBytes}}" data-tx="{{.TXBytes}}">
+      <div class="row-summary" role="presentation">
+        <label class="row-check" role="cell">
+          <input type="checkbox" form="clients-bulk" name="id" value="{{.ID}}" aria-label="{{t "clients.select_one"}} {{.Name}}">
+        </label>
+
+        <div class="row-identity" role="cell" title="{{if .Notes}}{{.Notes}}{{end}}">
+          <span class="sr-only">{{t "monitoring.col_client"}}: </span>
+          <strong class="row-name">{{if .Name}}{{.Name}}{{else}}—{{end}}</strong>
+          <span class="row-ip mono"><span class="sr-only">{{t "clients.col.ip"}}: </span>{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</span>
+{{if .Notes}}          <span class="sr-only">{{t "field.notes"}}: {{.Notes}}</span>
+{{end}}        </div>
+
+        <div class="row-status" role="cell">
+          <span class="sr-only">{{t "clients.col.status"}}: </span>
+{{if not .Enabled}}          <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
+{{else if not $rt}}          <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
+{{else if not .PeerPresent}}          <span class="status status-degraded">{{t "clients.status.peer_missing_short"}}</span>
+{{else if .Online}}          <span class="status status-ok">{{t "clients.status.online_short"}}</span>
+{{else}}          <span class="status status-offline">{{t "clients.status.offline_short"}}</span>
+{{end}}        </div>
+
+        <span class="row-handshake" role="cell" data-label="{{t "clients.col.last_handshake"}}">
+          <span class="sr-only">{{t "clients.col.last_handshake"}}: </span>
+{{if not $rt}}          <span class="mono">{{t "monitoring.no_poll"}}</span>
+{{else if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}          <span class="mono">{{printf "%.0f s" .LastHandshake.Seconds}}</span>
+{{else if and .HandshakeOK .LastHandshake}}          <span class="mono">{{uptime .LastHandshake}}</span>
+{{else}}          <span title="{{t "clients.no_handshake"}}">—</span><span class="sr-only"> {{t "clients.no_handshake"}}</span>
+{{end}}        </span>
+
+        <span class="row-traffic mono" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
+          <span class="sr-only">{{t "clients.col.traffic_kb"}}: </span>
+{{if .CountersOK}}          <span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{clientMB .UploadBytes}} · <span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{clientMB .DownloadBytes}}
+{{else}}          {{if not $rt}}{{t "monitoring.no_poll"}}{{else}}{{t "state.no_data"}}{{end}}
+{{end}}        </span>
+
+        <div class="row-limits" role="cell" data-label="{{t "clients.col.limits_quota"}}">
+          <span class="sr-only">{{t "clients.col.limits_quota"}}: </span>
+          <span class="limit-rate mono"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
+{{if .Quota.Configured}}          <span class="row-quota" title="{{if eq .Quota.Period "daily"}}{{t "clients.quota_period_daily"}}{{else if eq .Quota.Period "monthly"}}{{t "clients.quota_period_monthly"}}{{else}}{{t "clients.quota_period_none"}}{{end}}">
+            <span class="sr-only">{{t "clients.col.quota"}}: </span>
+            <span class="quota-line">
+              <span class="quota-nums mono">{{quotaPair .Quota.UsedBytes .Quota.LimitBytes}} · {{.Quota.Percent}}%</span>
+{{if or .Quota.Warned .Quota.AutoDisabled}}              <span class="sr-only">{{if .Quota.Warned}}{{t "clients.quota_warned"}}. {{end}}{{if .Quota.AutoDisabled}}{{t "clients.quota_auto_disabled"}}{{end}}</span>
+{{end}}            </span>
+            <progress class="quota-bar{{if .Quota.AutoDisabled}} quota-bar-err{{else if .Quota.Warned}} quota-bar-warn{{end}}" max="100" value="{{if .Quota.AutoDisabled}}100{{else if gt .Quota.Percent 100}}100{{else}}{{.Quota.Percent}}{{end}}" aria-label="{{t "clients.col.quota"}} {{.Name}}"></progress>
+          </span>
+{{else}}          <span class="sr-only">{{t "clients.col.quota"}}: </span><span class="sr-only">{{t "clients.quota_unset"}}</span>
+{{end}}        </div>
+
+        <div class="row-delivery" role="cell" aria-label="{{t "clients.col.actions"}} {{.Name}}" aria-owns="manage-{{.ID}}">
+          <a class="btn btn-sm" href="/clients/{{.ID}}/conf" download="amnezia_for_awg.conf" data-export="conf" data-filename="amnezia_for_awg.conf" aria-label="{{t "clients.export_conf"}} {{.Name}}" title="{{t "clients.export_conf"}}"><span class="mono" aria-hidden="true">conf</span></a>
+          <a class="qr-thumb" href="/clients/{{.ID}}/qr" data-qr="/clients/{{.ID}}/qr" aria-label="{{t "clients.export_qr"}} {{.Name}}" title="{{t "clients.export_qr"}}">
+            <img src="/clients/{{.ID}}/qr" alt="" width="22" height="22" loading="lazy">
+          </a>
+          <a class="btn btn-sm" href="/clients/{{.ID}}/vpn" data-vpn="/clients/{{.ID}}/vpn" aria-label="{{t "clients.export_vpn"}} {{.Name}}" title="{{t "clients.export_vpn"}}"><span class="mono" aria-hidden="true">vpn</span></a>
+          <form class="row-delete-form" method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}">
+            <button class="btn btn-sm btn-destructive row-delete" type="submit" aria-label="{{t "clients.delete"}} {{.Name}}" title="{{t "clients.delete"}} {{.Name}}"><span class="ic ic-trash" aria-hidden="true"></span></button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Non-cell child of role="row": aria-owns on .row-delivery attaches
+           this full-width disclosure to the actions cell for AT while the
+           body stays below the compact grid. -->
+      <details class="row-manage disclosure"{{if or $edit $limEdit $quotaEdit}} open{{end}} id="manage-{{.ID}}">
+        <summary aria-label="{{t "clients.manage"}} {{.Name}}"><span class="manage-mark" aria-hidden="true"></span><span class="manage-label" aria-hidden="true">{{t "clients.manage"}}</span><span class="sr-only">{{t "clients.manage"}} {{.Name}}</span></summary>
+        <div class="manage-body">
+          <section class="manage-block">
+            <div class="manage-block-head">
+              <h3 class="manage-title">{{t "clients.manage_access"}}</h3>
+              <form method="post" action="/clients/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}">
+                <button class="btn btn-sm" type="submit">{{if .Enabled}}{{t "clients.disable"}}{{else}}{{t "clients.enable"}}{{end}}<span class="sr-only"> {{.Name}}</span></button>
+              </form>
+            </div>
+            <form class="form" method="post" action="/clients/{{.ID}}/metadata" aria-label="{{t "clients.manage_access"}}">
+              {{if $edit}}{{with fieldError $meta.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
+              <label class="field">
+                <span class="field-label">{{t "field.name"}}</span>
+                <input class="input" type="text" name="name" value="{{$name}}" maxlength="64" required{{if $edit}}{{with fieldError $meta.Errors "name"}} aria-invalid="true" aria-describedby="err-meta-{{$id}}-name"{{end}}{{end}}>
+                {{if $edit}}{{with fieldError $meta.Errors "name"}}<span class="field-error" id="err-meta-{{$id}}-name">{{.}}</span>{{end}}{{end}}
+              </label>
+              <label class="field">
+                <span class="field-label">{{t "field.notes"}}</span>
+                <textarea class="input" name="notes" rows="2" maxlength="1000"{{if $edit}}{{with fieldError $meta.Errors "notes"}} aria-invalid="true" aria-describedby="err-meta-{{$id}}-notes"{{end}}{{end}}>{{$notes}}</textarea>
+                {{if $edit}}{{with fieldError $meta.Errors "notes"}}<span class="field-error" id="err-meta-{{$id}}-notes">{{.}}</span>{{end}}{{end}}
+              </label>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_access"}}">{{t "action.save"}}</button>
+            </form>
+          </section>
+
+          <section class="manage-block">
+            <h3 class="manage-title">{{t "clients.manage_limits"}}</h3>
+            <form class="form" method="post" action="/clients/{{.ID}}/limits" aria-label="{{t "clients.col.rate_limit"}}">
+              {{if $limEdit}}{{with fieldError $lf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
+              <div class="form-grid manage-fields">
+                <label class="field">
+                  <span class="field-label">{{t "clients.field_down"}}</span>
+                  <input class="input mono" type="text" inputmode="numeric" name="down_mbps" value="{{$down}}" autocomplete="off"{{if $limEdit}}{{with fieldError $lf.Errors "down_mbps"}} aria-invalid="true" aria-describedby="err-lim-{{$id}}-down"{{end}}{{end}}>
+                  {{if $limEdit}}{{with fieldError $lf.Errors "down_mbps"}}<span class="field-error" id="err-lim-{{$id}}-down">{{.}}</span>{{end}}{{end}}
+                </label>
+                <label class="field">
+                  <span class="field-label">{{t "clients.field_up"}}</span>
+                  <input class="input mono" type="text" inputmode="numeric" name="up_mbps" value="{{$up}}" autocomplete="off"{{if $limEdit}}{{with fieldError $lf.Errors "up_mbps"}} aria-invalid="true" aria-describedby="err-lim-{{$id}}-up"{{end}}{{end}}>
+                  {{if $limEdit}}{{with fieldError $lf.Errors "up_mbps"}}<span class="field-error" id="err-lim-{{$id}}-up">{{.}}</span>{{end}}{{end}}
+                </label>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_limits"}}">{{t "action.save"}}</button>
+            </form>
+            <form class="form" method="post" action="/clients/{{.ID}}/quota" aria-label="{{t "clients.col.quota"}}">
+              {{if $quotaEdit}}{{with fieldError $qf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
+              <div class="form-grid manage-fields">
+                <label class="field">
+                  <span class="field-label">{{t "clients.field_quota_gb"}}</span>
+                  <input class="input mono" type="text" inputmode="decimal" name="quota_gb" value="{{$qgb}}" autocomplete="off"{{if $quotaEdit}}{{with fieldError $qf.Errors "quota_gb"}} aria-invalid="true" aria-describedby="err-quota-{{$id}}-gb"{{end}}{{end}}>
+                  {{if $quotaEdit}}{{with fieldError $qf.Errors "quota_gb"}}<span class="field-error" id="err-quota-{{$id}}-gb">{{.}}</span>{{end}}{{end}}
+                </label>
+                <label class="field">
+                  <span class="field-label">{{t "clients.field_period"}}</span>
+                  <select class="input" name="period"{{if $quotaEdit}}{{with fieldError $qf.Errors "period"}} aria-invalid="true" aria-describedby="err-quota-{{$id}}-period"{{end}}{{end}}>
+                    <option value="daily"{{if eq $qp "daily"}} selected{{end}}>{{t "clients.quota_period_daily"}}</option>
+                    <option value="monthly"{{if eq $qp "monthly"}} selected{{end}}>{{t "clients.quota_period_monthly"}}</option>
+                    <option value="none"{{if eq $qp "none"}} selected{{end}}>{{t "clients.quota_period_none"}}</option>
+                  </select>
+                  {{if $quotaEdit}}{{with fieldError $qf.Errors "period"}}<span class="field-error" id="err-quota-{{$id}}-period">{{.}}</span>{{end}}{{end}}
+                </label>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_quota"}}">{{t "action.save"}}</button>
+            </form>
+            {{if .Quota.AutoDisabled}}
+            <form method="post" action="/clients/{{.ID}}/quota/restore">
+              <button class="btn btn-secondary btn-sm btn-block" type="submit">{{t "clients.quota_restore"}}</button>
+            </form>
+            {{end}}
+          </section>
+
+          <section class="manage-block manage-facts-block">
+            <h3 class="manage-title">{{t "clients.manage_facts"}}</h3>
+            <dl class="kv manage-facts">
+              <dt>{{t "clients.col.created"}}</dt>
+              <dd>{{if .CreatedAt.IsZero}}—{{else}}<time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "02.01.2006 15:04"}}</time>{{end}}</dd>
+              <dt>{{t "clients.col.client_ip"}}</dt>
+              <dd class="mono">{{if .Endpoint}}<span title="{{.Endpoint}}">{{clientIP .Endpoint}}</span>{{else}}—{{end}}</dd>
+              <dt>{{t "clients.allowed_ips"}}</dt>
+              <dd class="mono">{{if .AllowedIPs}}{{.AllowedIPs}}{{else}}—{{end}}</dd>
+            </dl>
+          </section>
+
+        </div>
+      </details>
+    </li>
+{{end}}
+  </ul>
+  </div>
+{{else}}
+  <div class="empty-state" id="clients-empty">
+    <p class="empty-state-title">{{t "clients.empty"}}</p>
+    <p><a class="btn btn-primary btn-sm" href="#create-client" data-open-create>{{t "clients.create_title"}}</a></p>
+  </div>
+{{end}}
+
+  <div class="empty-state" id="clients-no-match" hidden>
+    <p class="empty-state-title">{{t "clients.no_match"}}</p>
+    <p><button class="btn btn-sm" type="button" id="clients-reset">{{t "clients.reset_filters"}}</button></p>
+  </div>
 </section>
 
 <dialog class="modal qr-dialog" id="qr-dialog" aria-labelledby="qr-dialog-title">

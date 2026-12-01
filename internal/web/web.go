@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -109,15 +110,17 @@ func parseSet(lang string, patterns ...string) (*template.Template, error) {
 // технических значений для контента Этапов 3–6.
 func funcs(lang string) template.FuncMap {
 	return template.FuncMap{
-		"t":                 i18n.TemplateFunc(lang),
-		"bytes":             humanBytes,
-		"speed":             humanSpeed,
-		"uptime":            humanUptime,
-		"fieldError":        fieldError,
-		"gb":                humanGB,
-		"gbnum":             quotaGBValue,
-		"onlineCount":       onlineCountRows,
-		"freshestHandshake": freshestHandshakeRows,
+		"t":           i18n.TemplateFunc(lang),
+		"bytes":       humanBytes,
+		"speed":       humanSpeed,
+		"uptime":      humanUptime,
+		"fieldError":  fieldError,
+		"gb":          humanGB,
+		"gbnum":       quotaGBValue,
+		"quotaPair":   quotaPair,
+		"clientMB":    clientMB,
+		"clientIP":    clientIP,
+		"onlineCount": onlineCountRows,
 	}
 }
 
@@ -158,32 +161,72 @@ func (s *Site) RenderFragment(w io.Writer, name, lang string, data any) error {
 // mux.Handle("GET /static/", http.StripPrefix("/static/", site.Static())).
 func (s *Site) Static() http.Handler { return s.static }
 
-// humanBytes — байты в бинарных единицах (1024): "512 B", "1.5 KiB", "2.0 GiB".
+// humanBytes — объём трафика в десятичных MB/GB (GB = 10^9, как квота):
+// "1.05 MB", "950 MB", "5 GB"; ненулевое < 0.01 MB → "<0.01 MB", ноль → "0 MB".
 func humanBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
+	if n == 0 {
+		return "0 MB"
 	}
-	div, exp := uint64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
+	if n < 10_000 {
+		return "<0.01 MB"
 	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+	if n >= 1_000_000_000 {
+		return decimal2(float64(n)/1e9) + " GB"
+	}
+	return decimal2(float64(n)/1e6) + " MB"
 }
 
-// humanSpeed — биты/с в сетевые единицы (SI): "760 kbps", "12.4 Mbps", "1.05 Gbps".
-func humanSpeed(bps uint64) string {
-	switch {
-	case bps >= 1_000_000_000:
-		return fmt.Sprintf("%.2f Gbps", float64(bps)/1e9)
-	case bps >= 1_000_000:
-		return fmt.Sprintf("%.1f Mbps", float64(bps)/1e6)
-	case bps >= 1_000:
-		return fmt.Sprintf("%.0f kbps", float64(bps)/1e3)
-	default:
-		return fmt.Sprintf("%d bps", bps)
+// decimal2 formats a displayed quantity with at most two decimal places and
+// trailing zeros trimmed. It is display-only: editable form values keep their
+// full precision via quotaGBValue.
+func decimal2(v float64) string {
+	if v == 0 {
+		return "0"
 	}
+	s := strconv.FormatFloat(v, 'f', 2, 64)
+	s = strings.TrimRight(s, "0")
+	return strings.TrimRight(s, ".")
+}
+
+// humanSpeed — Mbps-only display with at most two decimal places. Zero is
+// "0 Mbps"; a nonzero rate below 0.01 Mbps is "<0.01 Mbps" instead of a false
+// zero or a long fraction. Data volumes remain humanBytes.
+func humanSpeed(bps uint64) string {
+	if bps == 0 {
+		return "0 Mbps"
+	}
+	mbps := float64(bps) / 1e6
+	if mbps < 0.01 {
+		return "<0.01 Mbps"
+	}
+	return decimal2(mbps) + " Mbps"
+}
+
+// clientMB — traffic column display in decimal MB, with the unit carried once
+// by the header: "0", "<0.01" for nonzero below 0.01 MB, otherwise <=2 decimals.
+func clientMB(n uint64) string {
+	if n == 0 {
+		return "0"
+	}
+	if n < 10_000 {
+		return "<0.01"
+	}
+	return decimal2(float64(n) / 1e6)
+}
+
+// clientIP strips the peer port from an observed AWG endpoint for display.
+// net.SplitHostPort handles IPv4 host:port and bracketed IPv6 [addr]:port; a
+// raw value without a port (including bare IPv6) is returned unchanged.
+func clientIP(endpoint string) string {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil || port == "" || host == "" {
+		return endpoint
+	}
+	return host
 }
 
 // humanUptime — длительность в читаемый uptime; 0 → «—» (нет данных).
@@ -205,7 +248,7 @@ func humanUptime(d time.Duration) string {
 }
 
 // humanGB — объёмы квоты в десятичных единицах (лимит GB = 10^9 байт,
-// контракт §13.2): "4.2 GB", "950 MB"; малые значения — двоичные, как bytes.
+// контракт §13.2): "4.2 GB", "950 MB"; малые значения — через humanBytes (MB/GB).
 func humanGB(n uint64) string {
 	switch {
 	case n >= 1_000_000_000_000:
@@ -221,11 +264,51 @@ func humanGB(n uint64) string {
 
 // quotaGBValue — лимит квоты в GB для value= формы: "0", "5", "1.5"
 // (обратный вид parseQuota: GB × 10^9 → строка без хвостовых нулей).
+// Точность важна для редактирования: 0.001 GB (1 MB) остаётся 0.001.
 func quotaGBValue(n uint64) string {
 	if n == 0 {
 		return "0"
 	}
 	return strconv.FormatFloat(float64(n)/1e9, 'f', -1, 64)
+}
+
+// quotaPair — компактная пара "used / limit UNIT" для ячейки квоты: одна
+// десятичная единица на пару, выбранная по лимиту (GB ≥ 10^9, MB ≥ 10^6,
+// KB ≥ 10^3, иначе B; лимит GB = 10^9 байт). Если ненулевое значение в этой
+// единице округлилось бы до 0, единица шагает вниз (GB→MB→KB→B): 1 MB при
+// лимите 5 GB — это "1 / 5000 MB", а не ложный "0 / 5 GB". Не более двух знаков.
+func quotaPair(used, limit uint64) string {
+	if used == 0 && limit == 0 {
+		return "0"
+	}
+	units := [...]struct {
+		div  float64
+		name string
+	}{
+		{1, "B"},
+		{1e3, "KB"},
+		{1e6, "MB"},
+		{1e9, "GB"},
+	}
+	idx := 0
+	switch {
+	case limit >= 1_000_000_000:
+		idx = 3
+	case limit >= 1_000_000:
+		idx = 2
+	case limit >= 1_000:
+		idx = 1
+	}
+	for idx > 0 {
+		usedText := decimal2(float64(used) / units[idx].div)
+		limitText := decimal2(float64(limit) / units[idx].div)
+		if (used == 0 || usedText != "0") && (limit == 0 || limitText != "0") {
+			break
+		}
+		idx--
+	}
+	return decimal2(float64(used)/units[idx].div) + " / " +
+		decimal2(float64(limit)/units[idx].div) + " " + units[idx].name
 }
 
 // onlineCountRows — число online-клиентов Monitoring (свежесть handshake ≤
@@ -238,21 +321,6 @@ func onlineCountRows(rows []MonitorRow) int {
 		}
 	}
 	return n
-}
-
-// freshestHandshakeRows — самое свежее рукопожатие строк; 0 — рукопожатий не
-// было (uptime отдаёт «—»: отсутствие данных ≠ 0, §3.4).
-func freshestHandshakeRows(rows []MonitorRow) time.Duration {
-	var min time.Duration
-	for _, r := range rows {
-		if !r.HandshakeOK || r.LastHandshake <= 0 {
-			continue
-		}
-		if min == 0 || r.LastHandshake < min {
-			min = r.LastHandshake
-		}
-	}
-	return min
 }
 
 // fieldError — значение ошибки поля из map (nil-safe): {{fieldError .Errors "x"}}.

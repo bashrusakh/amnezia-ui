@@ -1,18 +1,20 @@
 {{define "content"}}
 <div class="auth">
-  <div class="auth-card card">
+  <div class="auth-card panel">
     <div class="brand brand-center">
       <span class="brand-mark" aria-hidden="true">A</span>
       <span class="brand-name">{{t "app.name"}}</span>
     </div>
-    <h1 class="auth-title">{{t "setup.title"}}</h1>
-    <p class="sub">{{t "setup.sub"}}</p>
+    <header class="auth-head">
+      <h1 class="auth-title">{{t "setup.title"}}</h1>
+      <p class="sub">{{t "setup.sub"}}</p>
+    </header>
     <form class="form" method="post" action="/setup">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
         <span class="field-label">{{t "field.token"}}</span>
         <input class="input mono" type="password" name="token" value="{{.Token}}" autocomplete="off" spellcheck="false" required autofocus{{if fieldError .Errors "token"}} aria-invalid="true" aria-describedby="err-token"{{end}}>
-        <span class="field-hint">{{t "setup.token_hint"}}</span>
+        <code class="code-line">{{t "setup.token_hint"}}</code>
         {{with fieldError .Errors "token"}}<span class="field-error" id="err-token">{{.}}</span>{{end}}
       </label>
       <label class="field">

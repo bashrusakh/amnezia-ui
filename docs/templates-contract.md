@@ -2,6 +2,8 @@
 
 **Статус:** binding-контракт presentation-слоя Этапа 2. **Владельцы:** `internal/web` и `internal/i18n` созданы пакетом 2.2; пакет 2.3 монтирует маршруты, сессии, валидацию и бизнес-логику, используя только описанные здесь сущности. Мутации — только POST (GET ничего не меняет, ТЗ §7.3).
 
+**Компаньон:** контракт презентации v2 после редизайна — [`ui-presentation-contract.md`](ui-presentation-contract.md): классы `panel.css`, словарь состояний, контракты экранов, адаптивность, доступность и no-JS. Он описывает только то, **как** выводится, и не авторизует функциональные изменения; функциональная истина (маршруты, методы, поля, редиректы/flash, auth/домен) — настоящий документ.
+
 ## 1. Go API
 
 ```go
@@ -67,14 +69,26 @@ i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → ключ**
 |---|---|---|
 | `/setup` | `SetupData` | `Token`, `Username` (остатки ввода; пароли не возвращаются), `Errors` |
 | `/login` | `LoginData` | `Username`, `ShowSetupHint bool`, `Errors` |
-| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, Version, Uptime time.Duration, Endpoint, Port, Interface}`; `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps}` (скорость — бит/с); `Clients ClientCounts{Total, Active}`; `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
+| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, Version, Uptime time.Duration, Endpoint, Port, Interface}`; `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps}` (скорость — бит/с); `Clients ClientCounts{Total, Active}`; `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent}, Disk DiskStats{...}}` (Percent 0–100, 0 — измеренное значение; `Available=false` → «—» без meter/total); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
 | `/clients` | `ClientsData` | Base + список клиентов, статусы и формы строки (состав — §11.1, §13.1) |
 | `/server` | `ServerData` | Base + формы сервера и просмотр конфига (состав — §12.1) |
 | `/monitoring` | `MonitoringData` | Base + состояние интерфейса, общие суммы/скорости, строки клиентов и история (состав — §14.1) |
 | `/settings` | `SettingsData` | `PanelVersion`, `AWGVersion` (пусто → «—»), `Errors` |
 | 404/500 (не маршрут) | `ErrorData` | `Status int`; `Base` — `NewBase(PageError, lang, theme)`, `Minimal=true`; `Username`/`Flashes` не заполняются |
 
-Template-func: `t` (перевод), `bytes` (1536 → `1.5 KiB`), `speed` (бит/с → `760 bps`/`1.2 Mbps`/`1.05 Gbps`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe). Пустые строковые факты рендерятся как `—`.
+**Примечание (редизайн):** данные `/dashboard` также несут `TrafficStats.At`
+(время последнего успешного опроса счётчиков), `ClientCounts.Online` и
+`ClientCounts.RuntimeOK` — presentation-факты для правдивых подписей
+(time-only `HH:MM`, `monitoring.no_poll` вместо «0 online»); маршруты, домен и
+формы не меняются. `System` собирает `internal/sysinfo`: CPU — дельта
+`/proc/stat` за ~2s, RAM — `/proc/meminfo` (used = total − MemAvailable),
+Disk — `statfs` каталога состояния AWG (host volume, не overlay); снимок
+обновляется ~2s, а в полосе Dashboard перерисовывается вместе с 10s-фрагментом
+`dashboard-status`. Правила вывода —
+[`ui-presentation-contract.md`](ui-presentation-contract.md) (раздел
+«Представление данных»).
+
+Template-func: `t` (перевод), `bytes` (объём → **десятичные MB/GB adaptive**: `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 знака), `clientMB` (unitless-ячейки MB для заголовка `Трафик, МБ`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (бит/с → **Mbps-only, не более 2 знаков**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 не превращается в ложный `0`, юнитов bps/kbps/Gbps нет), `quotaPair` (used / limit **UNIT**, unit from limit incl. **B** и step-down без ложного `0`; не более 2 знаков; `quota_gb` — точное editable-значение, напр. `0.001`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe). Все отображаемые quantities — max 2 decimals; form values остаются точными; в traffic displays нет KB/KiB/MiB (quota `B` — отдельно). Пустые строковые факты рендерятся как `—`.
 
 ## 5. Flash и ошибки полей
 

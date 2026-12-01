@@ -1,26 +1,32 @@
-/* AmneziaWG panel — страница Clients (Этап 3, пакет 3.2; ТЗ §4.2/§4.3, §2.2 —
-   vanilla JS, без фреймворков и сторонних библиотек):
-   1) поиск, фильтр по статусу и сортировка списка клиентов (чтение DOM);
-   2) массовый выбор строк + подтверждение необратимого удаления;
+/* AmneziaWG panel — страница Clients (Этап 3, пакет P3: ростер строк вместо
+   12-колоночной таблицы; ТЗ §4.2/§4.3, §2.2 — vanilla JS, без фреймворков):
+   1) поиск, фильтр по статусу и сортировка ростера (чтение DOM, по умолчанию
+      «сначала новые» — выбор сортировки, не прыжки при вводе);
+   2) массовый выбор: только видимые строки, indeterminate, счётчик выбранных,
+      блокировка bulk-кнопок без выбора, подтверждение необратимого удаления;
    3) экспорт .conf/ZIP с читаемой ошибкой (409 без SERVER_ENDPOINT и др.);
-   4) QR: крупный просмотр для сканирования телефоном;
-   5) vpn://: получение ссылки, копирование в буфер и показ строки для
-      ручной вставки (HTTP-панель вне secure context — есть execCommand-фолбэк).
+   4) QR: ссылка ведёт на изображение без JS, с JS открывает диалог;
+   5) vpn://: ссылка открывает диалог с копированием и ручным фолбэком
+      (HTTP-панель вне secure context — есть execCommand-фолбэк).
    Мутации остаются обычными формами method="post"; JS только улучшает UX. */
 (function () {
   'use strict';
 
-  var table = document.getElementById('clients-table');
-  if (!table) return;
-
-  var tbody = table.tBodies[0];
-  var rows = Array.prototype.slice.call(table.querySelectorAll('[data-client-row]'));
+  var roster = document.getElementById('clients-roster');
+  var rows = roster ? Array.prototype.slice.call(roster.querySelectorAll('[data-client-row]')) : [];
   var search = document.getElementById('clients-search');
   var filter = document.getElementById('clients-filter');
+  var sortSel = document.getElementById('clients-sort');
   var count = document.getElementById('clients-count');
   var noMatch = document.getElementById('clients-no-match');
+  var resetBtn = document.getElementById('clients-reset');
   var selectAll = document.getElementById('clients-all');
+  var bulkForm = document.getElementById('clients-bulk');
+  var selectedOut = document.getElementById('clients-selected');
   var exportError = document.getElementById('export-error');
+  var bulkButtons = bulkForm
+    ? Array.prototype.slice.call(bulkForm.querySelectorAll('button[name="action"]'))
+    : [];
 
   function attr(el, name) { return el && el.getAttribute ? el.getAttribute(name) : null; }
   function on(el, type, fn) { if (el) el.addEventListener(type, fn); }
@@ -29,100 +35,158 @@
 
   function showExportError(text) {
     if (!exportError) return;
-    exportError.textContent = (text || '').trim() || fallbackText(exportError);
+    // Сначала показываем узел, потом меняем текст: live-region успевает
+    // объявить содержимое (порядок раскрытия и объявления).
     exportError.hidden = false;
+    exportError.textContent = (text || '').trim() || fallbackText(exportError);
   }
 
-  /* ---------- 1. Поиск + фильтр (§4.2) ---------- */
+  // applyCountTpl — подстановка в шаблон счётчика: первый %d → первое значение,
+  // последующие → второе («Показано X из Y», «Выбрано: N»).
+  function applyCountTpl(el, first, second) {
+    if (!el) return;
+    var tpl = attr(el, 'data-count-tpl');
+    if (!tpl) return;
+    var n = 0;
+    el.textContent = tpl.replace(/%d/g, function () {
+      n += 1;
+      return n === 1 ? String(first) : String(second);
+    });
+  }
+
+  function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+
+  /* ---------- 1. Поиск + фильтр (§4.2): пересборка видимости строк ---------- */
+
+  function rowCheckbox(row) { return row.querySelector('input[name="id"]'); }
+
+  function clearHiddenSelections() {
+    rows.forEach(function (row) {
+      if (!row.hidden) return;
+      var cb = rowCheckbox(row);
+      if (cb && cb.checked) cb.checked = false;
+    });
+  }
+
+  function updateSelection() {
+    var checked = 0;
+    var visTotal = 0;
+    var visChecked = 0;
+    rows.forEach(function (row) {
+      var cb = rowCheckbox(row);
+      if (!cb) return;
+      if (cb.checked) checked++;
+      if (!row.hidden) {
+        visTotal++;
+        if (cb.checked) visChecked++;
+      }
+    });
+    if (selectAll) {
+      selectAll.checked = visTotal > 0 && visChecked === visTotal;
+      selectAll.indeterminate = visChecked > 0 && visChecked < visTotal;
+    }
+    applyCountTpl(selectedOut, checked, checked);
+    bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
+  }
 
   function applyFilters() {
     var q = ((search && search.value) || '').trim().toLowerCase();
     var f = (filter && filter.value) || 'all';
+    // Без опроса AWG online/offline у строк неизвестны (это не «не в сети»):
+    // программный выбор такого фильтра даёт «нет совпадений», а не ложь.
+    var runtimeOK = attr(roster, 'data-runtime') === '1';
     var shown = 0;
-    rows.forEach(function (tr) {
+    rows.forEach(function (row) {
       var ok = true;
-      if (q && (attr(tr, 'data-search') || '').toLowerCase().indexOf(q) === -1) ok = false;
+      if (q && (attr(row, 'data-search') || '').toLowerCase().indexOf(q) === -1) ok = false;
+      if (ok && (f === 'online' || f === 'offline') && !runtimeOK) ok = false;
       if (ok && (f === 'enabled' || f === 'disabled')) {
-        ok = attr(tr, 'data-enabled') === (f === 'enabled' ? '1' : '0');
+        ok = attr(row, 'data-enabled') === (f === 'enabled' ? '1' : '0');
       } else if (ok && f === 'online') {
-        ok = attr(tr, 'data-online') === '1';
+        ok = attr(row, 'data-online') === '1';
       } else if (ok && f === 'offline') {
-        ok = attr(tr, 'data-online') === '0';
+        ok = attr(row, 'data-online') === '0';
       }
-      tr.hidden = !ok;
+      row.hidden = !ok;
       if (ok) shown++;
     });
+    clearHiddenSelections();
     if (noMatch) noMatch.hidden = shown !== 0 || rows.length === 0;
-    updateCount(shown);
-  }
-
-  function updateCount(shown) {
-    if (!count) return;
-    var tpl = attr(count, 'data-count-tpl') || '%d / %d';
-    var n = 0;
-    count.textContent = tpl.replace(/%d/g, function () {
-      n += 1;
-      return n === 1 ? String(shown) : String(rows.length);
-    });
+    applyCountTpl(count, shown, rows.length);
+    updateSelection();
   }
 
   on(search, 'input', applyFilters);
   on(filter, 'change', applyFilters);
 
-  /* ---------- 2. Сортировка по клику на заголовок ---------- */
-
-  function ipKey(value) {
-    var parts = String(value || '').split('.');
-    var n = 0;
-    for (var i = 0; i < 4; i++) n = n * 256 + (parseInt(parts[i], 10) || 0);
-    return n;
-  }
-
-  function sortValue(tr, key) {
-    var raw = attr(tr, 'data-' + key);
-    if (key === 'ip') return ipKey(raw);
-    if (key === 'name') return raw || '';
-    var n = parseFloat(raw);
-    return isNaN(n) ? 0 : n;
-  }
-
-  Array.prototype.forEach.call(table.querySelectorAll('.sort-btn'), function (btn) {
-    on(btn, 'click', function () {
-      var th = btn.parentNode;
-      var key = attr(btn, 'data-sort') || '';
-      var asc = attr(th, 'aria-sort') !== 'ascending';
-      var numeric = key !== 'name';
-
-      rows.sort(function (a, b) {
-        var va = sortValue(a, key);
-        var vb = sortValue(b, key);
-        var r;
-        if (numeric) r = va - vb;
-        else r = String(va).toLowerCase().localeCompare(String(vb).toLowerCase());
-        return asc ? r : -r;
-      });
-      rows.forEach(function (tr) { tbody.appendChild(tr); });
-      if (noMatch) tbody.appendChild(noMatch);
-
-      Array.prototype.forEach.call(table.querySelectorAll('th[data-sort-col]'), function (h) {
-        h.setAttribute('aria-sort', 'none');
-      });
-      th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
-      applyFilters();
-    });
+  on(resetBtn, 'click', function () {
+    if (search) search.value = '';
+    if (filter) filter.value = 'all';
+    applyFilters();
+    if (search) search.focus();
   });
 
-  /* ---------- 3. Массовый выбор ---------- */
+  /* ---------- 2. Сортировка: выбор в #clients-sort, не клики по заголовкам.
+     Дефолт рендера — «сначала новые» (created desc); name — по имени A→Z,
+     handshake/traffic — по убыванию. Поиск строки не пересортировывает. ---------- */
+
+  function sortValue(row, key) {
+    if (key === 'traffic') return num(attr(row, 'data-rx')) + num(attr(row, 'data-tx'));
+    if (key === 'name') return attr(row, 'data-name') || '';
+    return num(attr(row, 'data-' + key));
+  }
+
+  function applySort(key) {
+    if (!roster) return;
+    var byName = key === 'name';
+    rows.sort(function (a, b) {
+      var va = sortValue(a, key);
+      var vb = sortValue(b, key);
+      if (byName) {
+        return String(va).toLowerCase().localeCompare(String(vb).toLowerCase());
+      }
+      return vb - va; // новые / свежие / больший трафик — вперёд
+    });
+    rows.forEach(function (row) { roster.appendChild(row); });
+  }
+
+  on(sortSel, 'change', function () {
+    applySort(sortSel ? sortSel.value : 'created');
+    applyFilters();
+  });
+
+  /* ---------- 3. Массовый выбор: только видимые строки ---------- */
 
   on(selectAll, 'change', function () {
-    rows.forEach(function (tr) {
-      if (tr.hidden) return;
-      var cb = tr.querySelector('input[name="id"]');
+    rows.forEach(function (row) {
+      if (row.hidden) return;
+      var cb = rowCheckbox(row);
       if (cb) cb.checked = selectAll.checked;
     });
+    updateSelection();
   });
 
-  /* ---------- 4. Подтверждение удаления (необратимо, §4.1) ---------- */
+  on(roster, 'change', function (ev) {
+    var t = ev.target;
+    if (t && t.name === 'id') updateSelection();
+  });
+
+  /* ---------- 4. Пустое состояние: ссылка «Создать клиента» открывает
+     disclosure создания (без JS якорь просто прокручивает к открытому
+     disclosure — при пустом списке он открыт сервером). ---------- */
+
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('[data-open-create]') : null;
+    if (!a) return;
+    var box = document.getElementById('create-client');
+    if (!box) return;
+    ev.preventDefault();
+    box.open = true;
+    var input = box.querySelector('input[name="name"]');
+    if (input && input.focus) input.focus();
+  });
+
+  /* ---------- 5. Подтверждение удаления (необратимо, §4.1) ---------- */
 
   document.addEventListener('click', function (ev) {
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-confirm]') : null;
@@ -135,14 +199,14 @@
     if (!window.confirm(attr(form, 'data-confirm') || '')) ev.preventDefault();
   });
 
-  /* ---------- 5. Экспорт .conf/ZIP: ошибка сервера человекочитаемо ---------- */
+  /* ---------- 6. Экспорт .conf/ZIP: ошибка сервера человекочитаемо ---------- */
 
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a[data-export]') : null;
     if (!a) return;
     ev.preventDefault();
     if (exportError) exportError.hidden = true;
-    fetch(attr(a, 'href'), { credentials: 'same-origin' })
+    fetch(attr(a, 'href'), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
         if (!res.ok) {
           return res.text().then(function (text) { showExportError(text); });
@@ -161,7 +225,8 @@
       .catch(function () { showExportError(fallbackText(exportError)); });
   });
 
-  /* ---------- 6. QR: крупный просмотр ---------- */
+  /* ---------- 7. QR: крупный просмотр; без JS/без <dialog> ссылка ведёт
+     на изображение напрямую ---------- */
 
   var qrDialog = document.getElementById('qr-dialog');
   var qrImg = document.getElementById('qr-dialog-img');
@@ -175,7 +240,7 @@
   }
 
   function readQRFailure(url) {
-    return fetch(url, { credentials: 'same-origin' })
+    return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) { return res.text(); })
       .catch(function () { return fallbackText(qrError); })
       .then(function (text) { showQRDialogError(text); });
@@ -188,26 +253,20 @@
     if (qrImg) qrImg.hidden = true;
   }
 
-  Array.prototype.forEach.call(table.querySelectorAll('[data-qr] img'), function (img) {
-    on(img, 'error', function () { img.setAttribute('data-failed', 'true'); });
-  });
-
   document.addEventListener('click', function (ev) {
-    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-qr]') : null;
-    if (!btn) return;
-    var url = attr(btn, 'data-qr');
-    var thumb = btn.querySelector('img');
+    var link = ev.target && ev.target.closest ? ev.target.closest('[data-qr]') : null;
+    if (!link) return;
+    var url = attr(link, 'data-qr');
     if (qrError) { qrError.hidden = true; qrError.textContent = ''; }
-    if (qrImg) qrImg.hidden = false;
-
-    if (thumb && thumb.getAttribute('data-failed') === 'true') {
-      // Миниатюра уже не загрузилась (404/409): показать текст ошибки сервера.
-      readQRFailure(url);
-      if (qrDialog) openDialog(qrDialog);
-      return;
+    if (qrImg) {
+      qrImg.hidden = false;
+      // Force a fresh QR request on every dialog open: the endpoint may have
+      // changed since the row thumbnail or a previous dialog was loaded.
+      qrImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
     }
-    if (qrImg) qrImg.src = url;
-    if (!openDialog(qrDialog)) window.open(url, '_blank', 'noopener');
+    // Диалог открылся — остановить переход по ссылке; иначе оставить
+    // навигацию по href как фолбэк (работает и без JS).
+    if (openDialog(qrDialog)) ev.preventDefault();
   });
 
   on(qrImg, 'error', function () {
@@ -215,7 +274,7 @@
     if (url) readQRFailure(url);
   });
 
-  /* ---------- 7. vpn://: копирование + показ строки ---------- */
+  /* ---------- 8. vpn://: копирование + показ строки ---------- */
 
   var vpnDialog = document.getElementById('vpn-dialog');
   var vpnLink = document.getElementById('vpn-link');
@@ -257,7 +316,7 @@
     pendingVPN = url;
     if (vpnLink) vpnLink.value = '';
     setVPNStatus(vpnMsg('loading'), false);
-    fetch(url, { credentials: 'same-origin' })
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
         if (!res.ok) {
           return res.text().then(function (text) {
@@ -274,16 +333,21 @@
   }
 
   document.addEventListener('click', function (ev) {
-    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-vpn]') : null;
-    if (!btn || !vpnDialog) return;
+    var link = ev.target && ev.target.closest ? ev.target.closest('[data-vpn]') : null;
+    if (!link) return;
+    // Без диалога (нет <dialog>) — перейти по href: ссылка работает и без JS.
     if (!openDialog(vpnDialog)) return;
-    loadVPN(attr(btn, 'data-vpn'));
+    ev.preventDefault();
+    loadVPN(attr(link, 'data-vpn'));
   });
 
   on(vpnCopy, 'click', function () {
     if (vpnLink && vpnLink.value) copyVPN(vpnLink.value);
   });
 
-  /* ---------- 8. Счётчик показанных строк (после инициализации) ---------- */
+  /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт
+     счётчиков/выбора ---------- */
+
+  applySort((sortSel && sortSel.value) || 'created');
   applyFilters();
 })();

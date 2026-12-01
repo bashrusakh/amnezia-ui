@@ -1,0 +1,480 @@
+# Замеры compact/simplification-вёрстки
+
+**Статус:** implementation-local отчёт о compact/simplification-проходе, не
+независимая сертификация. Дополняет
+[`ui-presentation-contract.md`](ui-presentation-contract.md); функциональная
+истина остаётся в [`templates-contract.md`](templates-contract.md). Замеры
+отражают последний simplification-проход: видимые подсказки Clients/Server
+убраны, видимый флаг квоты заменён тоном полосы, удаление клиента — per-row,
+bulk-popover — button-only, Dashboard — без карточки трафика, с полосой
+ресурсов между статусной полосой и событиями.
+
+## 1. Состояние и методика
+
+- **Состояние:** `master @ b5e16d7f` + незакоммиченный simplification-проход
+  (текущее рабочее дерево). Замеры сняты с этого рабочего дерева; docs-пакет
+  меняет только `docs/*` и `docs/assets/*`, не README/шаблоны/CSS/JS/тесты.
+- **Инструмент:** локальный Chromium через Playwright (Node), full-page
+  screenshots, локальные шрифты, `waitUntil: 'networkidle'`.
+- **Viewport:** 1440×900, 1024×900, 861×900, 860×900, 800×900, 768×900,
+  390×844. Пары 861/860 взяты намеренно: 861 — последняя ширина табличного
+  ростера Clients, 860 — первая карточная. Row-delete и Dashboard-полоса
+  измерены на всех ширинах; manage/bulk/endpoint-замеры §2.5–2.6 сняты на
+  1440/1024/390.
+- **Что измерялось:** `getBoundingClientRect()` у реальных узлов
+  (`.roster-head`, `.client-row`, `.row-delivery`, `.row-delete-form`,
+  `.row-delete`, `.quota-bar`, `.server-chips`, `.mon-strip`,
+  `.dash-status-strip`, `.dash-resources`, `.dash-resource`,
+  `.dash-resource-meter`, `.dash-events`, `.system-details`,
+  `.bulk-danger-body`, `.manage-body`, `.manage-block`, `#endpoint-field`,
+  `.input`), `documentElement.scrollWidth - innerWidth` для горизонтального
+  скролла.
+- **Фикстура:** 3 клиента, 2 enabled, 1 online, `interface.peers = 2`;
+  Dashboard и Monitoring показывают `ОНЛАЙН 1 / 3`. bob offline имеет
+  `0 Mbps` (alice/server totals не менялись). Поле `interface.peers`
+  остаётся в JSON/диагностике, но в UI не выводится: в полосе Monitoring —
+  только порт. alice — quota `4.2 / 5 GB · 84%` (`quota-bar-warn`), carol —
+  `2.24 / 1 MB · 223%`, `quota-bar-err` value 100, статус «Отключён»; bob —
+  без квоты. Видимого флага квоты нет. В manage-замерах открыто управление
+  alice (IP клиента `203.0.113.7`, порт наблюдаемого endpoint — в `title`),
+  в bulk-замерах — `.bulk-danger` (body — одна кнопка); endpoint сервера —
+  `vpn.example.org:55424`. Ресурсы в band-замерах: `ЦП 12% · Ядер: 8`,
+  `ОЗУ 41% · 1.3 / 3.2 GB`, `Диск 62% · 18.4 / 29.8 GB`; worst-case 390 —
+  `1850 / 2000 GB` при 92%.
+- **Ограничение:** это Chromium/Playwright-замеры, не сертификация WCAG и не
+  проверка скринридером. См. §6.
+
+## 2. Жёсткие цели и замеры
+
+### 2.1 Область жёстких numeric targets
+
+Жёсткие цели относятся **только** к desktop/table-состояниям:
+
+| Метрика | Hard target | Где действует |
+|---|---:|---|
+| Server readiness (`.server-chips`) | ≤40px | 1440/1024 |
+| Monitoring now (`.mon-strip`) | ≤64px | 1440/1024 |
+| Clients table row (`.client-row`) | ≤48px | ≥861, включая 861 |
+| Dashboard strip (`.dash-status-strip`) | ≤64px | 1440/1024; 861 измерена 40px как table-reference |
+
+Responsive-состояния 390/800/768 **намеренно не проверяются** по этим числам:
+они wrap/stack. На 390px server chips — 52–53px (86px с export-fix link),
+monitoring strip — 94.8px, clients cards — 129.1px (alice/carol) и 124.1px
+(bob), dashboard strip — 48.19px. На 800/768 server chips — 24px normal /
+58px с export-fix link, monitoring strip — 55px, dashboard strip — 40px,
+clients cards — 129.1px (alice/carol) и 124.1px (bob). Горизонтального
+скролла нет. Эти responsive-значения не являются доказательством того, что
+мобильные состояния укладываются в desktop-цели.
+
+### 2.2 Замеры по viewport
+
+Высоты — px; прочерк в «Clients header» означает карточный режим. Таблица
+фиксирует и desktop/table targets, и responsive-состояния; сравнивать с
+hard target можно только строки 1440/1024 и Clients ≥861.
+
+| Viewport | Clients header / row (alice) | Server chips, normal (с export-fix link) | Monitoring strip / client row (alice) | Dashboard strip / system top | hscroll |
+|---|---:|---:|---:|---:|---:|
+| 1440 | grid / 47.0 | 24.0 (30.0) | 40.0 / 44.0 | 40.0 / 379.6 | 0 |
+| 1024 | grid / 47.0 | 24.0 (30.0) | 55.0 / 44.0 | 40.0 / 377.6 | 0 |
+| 861 | grid / 47.0 | 24.0 (30.0) | 55.0 / 44.0 | 40.0 / 377.6 | 0 |
+| 860 | — / 129.1 | 24.0 (30.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
+| 800 | — / 129.1 | 24.0 (58.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
+| 768 | — / 129.1 | 24.0 (58.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
+| 390 | — / 129.1 | 52–53 (86.0) | 94.8 / 244.3 | 48.19 / 487.8 | 0 |
+
+Примечания:
+
+- **Hard targets:** server readiness ≤40px, monitoring now ≤64px, dashboard
+  strip ≤64px и clients table row ≤48px относятся к desktop/table-состояниям
+  (1440/1024; Clients ≥861). 861 измерена 40px для dashboard strip как
+  table-reference, не отдельное расширение hard-target scope. Значения
+  390/800/768 ниже — измеренное responsive-поведение, а не проверка этих
+  порогов.
+- **Clients:** до 861px включительно — семиколоночная ARIA-таблица с видимой
+  шапкой (строка 47px ≤ 48px); с 860px — карточная строка: alice/carol
+  129.1px, bob 124.1px. Колонка действий — 156px, внутри неё per-row delete
+  24×24 (28×24 в карточке); см. §2.5. Заголовок трафика — `Трафик, МБ` / `Traffic, MB`, ячейки
+  unitless decimal MB: `0`, `<0.01`, `1.05`, `5000`; max 2, без KB/KiB/MiB;
+  лимиты — `↓ 20 / ↑ 5 Mbps`, пропуск направления — `—`, «Без лимита» только
+  когда оба не заданы; квота — adaptive `used / limit UNIT` (полное правило
+  §2.4), в фикстуре одновременно `4.2 / 5 GB · 84%` и `2.24 / 1 MB · 223%`.
+  В карточках 390/860 верхние края текста лимита и квоты совпадают
+  (`0.00px`, было `-2.50px`); progress-bar сохранился. Горизонтального
+  скролла нет ни в одном режиме.
+- **Server chips:** 24px в обычном состоянии; добавление ссылки «Указать
+  Endpoint» увеличивает чип до 30px на широких экранах и до 58px на 800/768,
+  где контейнер переносится. На 390px контейнер занимает 52–53px без ссылки
+  (одна-две строки) и 86px со ссылкой. Только 24–30px на 1440/1024 относятся к
+  цели ≤40px.
+- **Monitoring:** полоса 40px на 1440 и 55px на 1024 (цель ≤64px); 55px также
+  измерено при 861/860/800/768; на 390px — 94.8px. Строка таблицы 44px до
+  карточного режима; карточки 390px — alice/bob 244.3px, carol 189.3px.
+  В карточном режиме `.client-ip` на `--surface-2` даёт контраст **15.89:1
+  light / 11.2:1 dark** (desktop 4.76:1 не менялся). 94.8px — responsive-
+  значение, не повод сравнивать его с ≤64px. В полосе виден только порт
+  (`55424`), не `peers`; все скорости — Mbps-only, трафик клиентов — decimal
+  MB/GB (`5.4 MB`, `1.05 MB`), без KB/KiB/MiB.
+- **Dashboard:** статусная полоса 40px на 1440/1024 (цель ≤64px); 861 — 40px
+  table-reference; на 390px — 48.19px, на 800/768 — 40px. Полоса ресурсов
+  `.dash-resources` — **51.58px** на 1440/1024/390 (цель ≈50–52px, soft
+  ≤56px), три колонки без stacking; она сдвигает события на **65.58px**
+  (51.58 + gap 14). События идут на всю ширину — **1124 / 740 / 362px** на
+  1440/1024/390 (861 — 745, 860 — 744, 800 — 684, 768 — 652), их низ теперь
+  **365.58 / 363.58 / 473.77px** (Δ 65.58 от прежних 300 / 298 / 408.19);
+  отдельной
+  карточки трафика нет, в полосе одна строка скоростей. «Данные системы»
+  начинаются на 379.6 / 377.6 / 377.6 / 401.6 / 401.6 / 401.6 / 487.8px для
+  1440/1024/861/860/800/768/390 (прежние значения + 65.58 от полосы
+  ресурсов). Это ориентир по фикстурным данным, а не жёсткая высота: длинный
+  endpoint или иной текст может перенести строку. Суммы RX/TX — decimal
+  MB/GB (`5.4 MB`, `1.05 MB`), без KB/KiB/MiB. Детали полосы ресурсов — §2.7.
+- **hscroll = 0** на всех перечисленных ширинах для Dashboard, Clients,
+  Server и Monitoring.
+
+### 2.3 Settings compact layout
+
+| Viewport | doc height | `.settings-row` | account fields | monitoring fields | input / file / btn / seg | hscroll |
+|---|---:|---:|---:|---:|---:|---:|
+| 1440 | 998 | 2 cols | 3 | 2 | 32 / 34 / 24 / 24 | 0 |
+| 1024 | 1083 | 2 cols | 2 | 2 | 32 / 34 / 24 / 24 | 0 |
+| 390 | 1667 | 1 col | 1 | 1 | 32 / 34 / 24 / 24 | 0 |
+
+Section heights 1440: **account 130.1, appearance 132.2, monitoring 386.2,
+backup 69, restore 210.9, versions 63.7**. Для полноты: 1024 —
+195.6 / 132.2 / 400.2 / 69 / 224.9 / 63.7; 390 — 281.1 / 153.2 / 611.7 / 83 /
+268.1 / 63.7. Секции плоские (`.settings-page`/`.settings-section`, без
+`.card`), account+appearance — две колонки ≥1024, остальные — `.settings-span`;
+restore — full-width `.danger-zone`, versions — inline `.kv`. Все
+формы/поля/ids/ARIA сохранены; horizontal scroll = 0.
+
+Ритм (computed, одинаковый на 1440/1024/390): `.section-title` — 12px,
+normal-case, 600; `.group-legend` — 10px uppercase, letter-spacing 0.05em,
+margin 11px 0 5px; `.field-label` — 11px. Зазоры title→label 10px,
+label→input 4px, input→hint 4px, hint→legend 9px, legend→label 5px.
+Отдельной legend `СТАТУС ONLINE` нет; поле называется `Порог online`, а
+единственная group legend в monitoring — `ХРАНЕНИЕ ДАННЫХ`.
+
+### 2.4 Quota tone and global max-2 decimals
+
+**Quota:** `quotaPair` выбирает единицу от лимита — **GB** ≥1e9, **MB** ≥1e6,
+**KB** ≥1e3, иначе **B**. Не более 2 знаков, единица один раз, процент целый.
+Если nonzero used/limit после 2-знакового округления дал бы `0`, единица шагает вниз
+до правдивого значения: **никакого `0 / 0` и никакого nonzero как `0`**.
+Примеры: `(2_236_704, 1_000_000)` → `2.24 / 1 MB · 223%`;
+`(4.2e9, 5e9)` → `4.2 / 5 GB · 84%`; `(0, 5e9)` → `0 / 5 GB`;
+`(1_000_000, 5_000_000_000)` → `1 / 5000 MB`; `(0, 1)` → `0 / 1 B`;
+`(1, 1)` → `1 / 1 B`; `(99, 100)` → `99 / 100 B`. Форма `quota_gb` остаётся
+точной: 1 MB → `0.001`.
+
+**Quota tone:** видимого флага нет; состояние несёт только `.quota-bar` в
+`<progress>`. Normal — `class="quota-bar"` (accent; тестовый кейс
+`value="84"`); alice в фикстуре — `quota-bar-warn` (янтарный, `Warned` при
+≥80%), `value="84"`; carol — `quota-bar-err` (красный, `AutoDisabled`),
+`value="100"`, статус остаётся «Отключён». Процент и `used / limit` —
+обычный текст `--text`, без цветового флага. Причины — sr-only «Близко к
+лимиту» / «Автоотключён»; у строки без квоты видимого значения и полосы
+нет, причина — sr-only «Квота не задана». Проверки: `TestClientsQuotaTone`.
+
+**Global display rule:** отображаемые quantities — не более **2 decimals**;
+скорости — Mbps-only (`0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`);
+nonzero <0.01 → `<0.01 Mbps`; объёмы — MB/GB adaptive (`0 MB` только для нуля,
+`<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`), без
+KB/KiB/MiB в traffic displays; проценты, порты и uptime — целые; IP, версии и
+timestamps не округляются; редактируемые form values остаются точными.
+Сквозной скан этих областей на 1440/1024/390 (Clients `.row-traffic`,
+Dashboard `.dash-strip-rates`/`.dash-status-strip`, Monitoring
+`.mon-strip`/`.mon-table`) не нашёл KiB/MiB/GiB/KB и чисел с более чем
+2 decimals. Проверки: `TestQuotaPairDisplay`,
+`TestDisplayQuantitiesMaxTwoDecimals`, `TestHumanBytesMBGB`, `TestClientMB`,
+`TestMonitoringBytesFormattingMB`, обновлённые speed-тесты и
+`TestSettingsCompactLayout`.
+
+### 2.5 Clients: управление строкой, per-row delete и bulk
+
+Замеры открытого `.row-manage` первой строки (alice), per-row delete и
+открытого `.bulk-danger` на той же фикстуре. Высоты — px.
+
+| Viewport | `.manage-body` | колонки | row delete (w×h) | `.bulk-bar` | bulk body (w×h) | Δy строки / grid | hscroll |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1440 | 212.19 | 3 | 24×24 | 28 | 460×38 | 0 / 0 | 0 |
+| 1024 | 301.91 | 2 (+Сведения на всю ширину) | 24×24 | 28 | 460×38 | 0 / 0 | 0 |
+| 390 | 504.91 | 1 | 28×24 | 56 | 362×38 | 0 / 0 | 0 |
+
+Примечания:
+
+- **Колонки:** 1440 — три равные колонки по ~365.3px (Доступ / Ограничения /
+  Сведения); 1024 — две по 363px, `.manage-facts-block` идёт на всю ширину
+  740px; 390 — одна 362px. Блоки — только Доступ / Ограничения / Сведения;
+  опасной зоны в управлении нет (`danger 0`). При 390 блоки: Доступ 191px,
+  Ограничения 197.19px, Сведения 77.72px.
+- **Ритм:** `.manage-title` — 12px/600/normal-case; `.field-label` — 11px;
+  inputs и select — 32px; textarea `rows=2` — 50px; кнопки — 24px;
+  `.field-hint` — 10px, но в текущем manage-теле их **0**. Пары
+  Download/Upload и «Лимит, ГБ»/«Период сброса» остаются двумя колонками
+  `.manage-fields` и на 390.
+- **Доступные имена:** формы manage — `Доступ`, `Ограничение скорости`,
+  `Лимит трафика`; save-кнопки — `Сохранить доступ`,
+  `Сохранить ограничение скорости`, `Сохранить лимит трафика` (EN:
+  `Save access`, `Save rate limit`, `Save traffic limit`); видимый текст —
+  `Сохранить`/`Save`. Видимые подзаголовки не возвращаются
+  (`TestClientsManageSaveAccessibility`).
+- **Per-row delete:** колонка действий — **156px**; строка — 47px на
+  1440/1024/861. Кнопка `.row-delete` — **24×24** на 1440/1024/861 и
+  **28×24** в карточке 390 (hit-area ≥24×24), иконка `.ic-trash` 14×14.
+  Форма `.row-delete-form` — POST `/clients/{id}/delete`, живёт в
+  `.row-delivery` и вне bulk-формы; `aria-label`/`title` «Удалить <имя>»;
+  подтверждение — `data-confirm`. Зазор delete→шеврон управления —
+  **10.02 / 2 / 7px** на 1440/1024/861 (в карточке 390 шеврон на следующей
+  строке); пересечений действий и шеврона нет, hscroll = 0.
+- **Bulk-удаление:** `.bulk-danger-body` — `position:absolute`, `z-index:10`,
+  **button-only** (одна кнопка «Удалить» 68×24, без текста последствия
+  внутри). Размер — **460×38** на 1440/1024 (на 1024 прижат вправо к summary)
+  и **362×38** на 390 (левое выравнивание). Раскрытие сохраняет `.bulk-bar`
+  (28→28 на 1440/1024, 56→56 на 390) и позицию первой строки и
+  `.clients-grid`: Δy = **0** на всех трёх ширинах. Popover остаётся внутри
+  viewport (`x ≥ 0`, `right ≤ innerWidth`), hscroll = 0; он рисуется поверх
+  содержимого (overlay).
+- **Overhang:** на 1024/861 фиксированная колонка действий 156px выходит на
+  8/3px в page padding; обрезки, пересечения и hscroll нет — это
+  не-блокирующая особенность трека.
+- **Сведения:** подпись **«IP клиента»**; значение — `203.0.113.7`
+  (host наблюдаемого endpoint, полный endpoint — в `title`). Отдельной
+  подсказки под значением нет (`hints 0`). Источник — `ClientRow.Endpoint`;
+  публичный `ServerState.Endpoint` выводится в «Данных системы» Dashboard.
+
+### 2.6 Server Endpoint field и Dashboard endpoint link
+
+- **Server:** видимого `.field-hint` под Endpoint больше нет; остаётся только
+  `title` и sr-only-hint `hint-basic-endpoint`. Поле-обёртка
+  `#endpoint-field` — **52.5px** на 1440/1024/390, `input` — 32px;
+  `aria-describedby` содержит ровно `hint-basic-endpoint`, hscroll = 0.
+  Текст `server.hint.endpoint`: публичный адрес host/host:port, используется
+  в экспорте клиентских конфигов; пусто — экспорт отключён.
+- **Dashboard:** при заданном endpoint в «Данных системы» — значение
+  `vpn.example.org` + ссылка **«Изменить»** (`a.system-edit`,
+  `href="/server#endpoint-field"`). Источник проверки пустого состояния —
+  `dashboard-status.html` (`dash.endpoint_unset` + `dash.configure` →
+  `/server`). Раскрытие и полоса сохраняются; hscroll = 0.
+
+### 2.7 Dashboard resource band
+
+Полоса `.dash-resources` вставлена между статусной полосой и событиями внутри
+`#dash-status`: без карточки и видимого заголовка, три колонки на всех
+ширинах. Замеры — Chromium/Playwright, 1440×900 / 1024×900 / 390×844, рендер
+`sampleDashboard` (5 клиентов, 3 online); геометрия полосы от содержимого
+событий не зависит.
+
+| Viewport | `.dash-resources` w×h | cells (w) | meter | events-top Δ | hscroll |
+|---|---:|---:|---:|---:|---:|
+| 1440 | 1124×51.58 | 3×356 | 3×4px | 65.58 | 0 |
+| 1024 | 740×51.58 | 3×228 | 3×4px | 65.58 | 0 |
+| 390 | 362×51.58 | 3×108.66 | 3×4px | 65.58 | 0 |
+| 390 worst | 362×51.58 | 3×108.66 | 3×4px | 65.58 | 0 |
+
+- **Высота и Δ:** 51.58px входит в цель ≈50–52px и soft ≤56px; события
+  сдвигаются на 65.58px = высота полосы + один `.dash-stack` gap 14px.
+  Padding по бокам — 12px на 1440/1024 и 10px на 390 (первая ячейка x=290
+  при полосе x=278; 24 при 14).
+- **Meters:** все три `<progress>` имеют height 4px и общий верх в каждом
+  вьюпорте — y=221.58 на 1440, 219.58 на 1024, 329.77 на 390; track —
+  `--surface-2`, value — `--accent`. В полосе нет заголовков, 0 focusable
+  элементов, `progress.tabIndex = -1` — новых tab stops нет.
+- **390 worst-case:** `1850 / 2000 GB` в ячейке 108.66px;
+  `clientWidth == scrollWidth == 109`, ellipsis не срабатывает,
+  `documentElement.scrollWidth - innerWidth = 0`. Обычная фикстура на 390:
+  `1.3 / 3.2 GB` и `18.4 / 29.8 GB`; все вторые строки и метры на общей
+  базовой линии.
+- **Цвета:** фон полосы — `--surface` (`#ffffff` light / `#1e1e2a` dark),
+  подписи и вторые строки — `--text-2` на нём: **4.76:1 light / 6.40:1 dark**;
+  значения — `--text` (**17.74:1 / 9.91:1**); track — `--surface-2`,
+  заполнение — `--accent` (**4.63:1 / 4.17:1** на track). Severity-цветов,
+  подсказок и порогов нет. RU/EN-геометрия совпадает; EN — `CPU`, `RAM`,
+  `Disk`, `Cores: 8`, `Server resources`.
+
+## 3. Цели касания
+
+Минимальная hit-area — 24×24px. Нативные `input[type=checkbox]` остаются
+13–14px; 24px даёт окружающий `label`/контейнер, а не сам глиф.
+
+| Элемент | Измеренная цель |
+|---|---|
+| `.btn-sm` | min-height 24px |
+| `.row-check` (label) | 24×24; чекбокс 14×14 внутри |
+| `.bulk-check` / «Выбрать видимых» | 110×24 (на 1440 и 390) |
+| `.bulk-danger > summary` / body button | 83×24 / 68×24 |
+| `.row-delivery .btn` (`conf`/`vpn`) | 34×24 / 28×24 (таблица), 38×24 / 32×24 (карточка) |
+| `.row-delete` | 24×24 (1440/1024/861), 28×24 (карточка 390) |
+| `.qr-thumb` | 24×24 (таблица), 26×26 (карточка) |
+| `.row-manage > summary` | 24×46 (таблица), 79×24 (карточка) |
+| `.server-chip a` | 88×24 |
+| `.ack-row` | min-height 24 |
+| `.hpk-risk > summary` | min-height 24 |
+| `.adv-summary` | 24.3 high |
+| `.flash-close` | 24×24 |
+
+## 4. Контраст
+
+Метод: обход видимых текстовых узлов при 1440px, вычисленный `color` и
+скомпозитрованный фон предков, WCAG relative luminance; brand-mark исключён.
+Порог для обычного текста (10–13px, не large) — **4.5:1**.
+
+| Страница | Light floor | Dark floor |
+|---|---:|---:|
+| Dashboard | 4.76 | 6.40 |
+| Clients | 4.82 | 5.87 |
+| Server | 4.76 | 6.40 |
+| Monitoring | 4.76 | 6.40 |
+| Settings | 4.76 | 5.41 |
+| Login | 5.17 | 9.91 |
+
+Общий floor: **4.76 light / 5.41 dark без brand-mark**. Палитра и точные
+hex не менялись (`TestPaletteHexes`); компактные подписи на
+`--bg`/`--surface-2` переведены на `--text`, а не на новый цвет. Текст квоты
+(`.quota-nums`) — `--text` на `--bg`: **16.54:1** в фикстуре; тон квоты
+несёт только `.quota-bar`.
+
+Отдельно для 390-карточек Monitoring: `.client-ip` теперь `var(--text)` на
+`--surface-2` — **15.89:1 light / 11.2:1 dark** (было 4.26 light); desktop
+`.client-ip` остаётся 4.76:1. Это card-only контрастный фикс, не изменение
+палитры.
+
+## 5. Скриншоты и ассеты
+
+Источник — локальные снимки пакета:
+
+- `clients`, `server`: текущий проход — `1440/1024/861/860/800/768/390`
+  (15:42–15:43);
+- `dashboard`: `dashboard-light-1440.png` — текущий light-кадр `1440×900`
+  с полосой ресурсов (см. таблицу ассетов);
+- `monitoring`, `settings`: `1440/1024/390` — 15:19/15:23;
+  `768/800/860/861` — 12:26 (старые);
+- `manage` и `clients-bulk-delete`: `1440/1024/390` — 15:42;
+- `dashboard-system-open-1440` — 15:19; `login`, `clients-create` — прошлый
+  проход (login в этом пакете не обновлялся).
+
+Путь: `/tmp/opencode/amnezia-shots/`. Числа §2.2 и §2.5–2.7 сняты на текущем
+исходнике; снимки 15:42–15:43 показывают per-row trash, quota-tone без флага,
+bulk-popover с одной кнопкой, Dashboard без карточки трафика и Server без
+видимой Endpoint-подсказки. `clients-bulk-delete` подтверждает геометрию
+button-only оверлея; `manage-*` — 212.19/301.91/504.91px и 3/2/1 колонки.
+Старые `settings`/`monitoring` 768/800/860/861 и старые 861/860/800/768 PNG
+не выдаются за текущее визуальное доказательство.
+
+Ассеты пакета:
+
+| Ассет | Источник |
+|---|---|
+| `docs/assets/server.jpg` | `server-1440.png` (hero, 1440×900, 15:42; без видимой Endpoint-подсказки) |
+| `docs/assets/clients.jpg` | `clients-1440.png` (1440×900, 15:42; per-row trash, quota-tone, bulk-popover закрыт) |
+| `docs/assets/dashboard.jpg` | `dashboard-light-1440.png` (1440×900, light; статусная полоса, полоса ресурсов, события; без карточки трафика) |
+| `docs/assets/monitoring.jpg` | `monitoring-1440.png` (1440×900, исходник 15:19; ассет 14:44, в этом проходе не пересобирался; удалённого UI нет) |
+| `docs/assets/login.jpg` | `login-1440.png` (прошлый проход; не менялся) |
+| `docs/assets/settings.jpg` | `settings-1440.png` (1440×998, 15:23; Settings page, **не** README `server-settings.jpg`) |
+| `docs/assets/server-settings.jpg` | crop прежнего `server-1440.png` (y=400…900): Advanced + HPK + диагностика; в этом проходе не пересобирался, отдельного 1440-кадра server-settings в пакете нет |
+| `docs/assets/export.jpg` | **не compact и не обновлён**: подходящего compact-кадра экспорта в пакете нет; остаётся прежняя spacious-вёрстка, подпись README при этом остаётся верной |
+
+`settings-1440.png` в README не включён: слот `server-settings` занят
+compact-фрагментом серверной страницы, а не экраном «Настройки».
+
+`docs/assets/settings.jpg` добавлен как docs-asset, но **не** вставлен в
+README; README использует `dashboard`, `clients`, `monitoring`, `server`,
+`server-settings`, `login` и `export`.
+
+`docs/assets/login.jpg` не переснимался в этом проходе: он относится к
+предыдущему снимку, подпись «Вход — авторизация администратора и сессии»
+остаётся верной. `docs/assets/export.jpg` — известный старый spacious-ассет,
+не compact; подпись описывает только его содержимое.
+
+`clients.jpg`, `dashboard.jpg`, `server.jpg` и `settings.jpg` пересобраны
+из текущих 1440 PNG (PIL, quality 85, progressive): `clients.jpg` — per-row
+trash и quota `4.2 / 5 GB · 84%` (warn) / `2.24 / 1 MB · 223%` (err), без
+флага; `dashboard.jpg` — текущий light-кадр 1440×900: статусная полоса,
+полоса ресурсов и события на всю ширину, без карточки трафика; `server.jpg` —
+без видимой Endpoint-подсказки;
+`settings.jpg` — 1440×998. `monitoring.jpg` не менялся в этом проходе (в нём
+нет удалённого UI).
+
+Подписи README сверены с 1440-кадрами: Dashboard («статусная полоса, трафик и
+события»), Clients («компактный ростер, статусы и массовые действия»),
+Monitoring («свежесть, история и клиенты»), Server hero («готовность,
+публикация и базовые параметры интерфейса»), Server-settings («HPK и раздел
+диагностики») и Login («авторизация администратора и сессии») описывают то,
+что видно на снимках. Export — исключение по вёрстке: старый spacious-кадр,
+подпись описывает только его содержимое и не заявляет compact.
+
+## 6. Проверенные свойства и границы доказательств
+
+Проверено локально/по исходникам:
+
+- **0 s handshake:** Clients и Monitoring рендерят `0 s` при
+  `HandshakeOK=true, LastHandshake=0`; сортировочный сентинел `-1` остаётся
+  только у неизвестного handshake (`TestZeroSecondHandshake`).
+- **Правдивая устарелость:** после успешного счётчика и `CountersOK=false`
+  Monitoring пишет «Данные устарели» без времени; `generated_at` не
+  используется как время счётчика; до первого успеха — «Счётчики ещё не
+  опрошены» (`TestMonitoringJSStaleWordingTruthful`, локальная
+  Playwright-проба этого пакета).
+- **Server hints:** Basic-поля связаны с `sr-only`-hint через
+  `aria-describedby`; ошибка добавляется в тот же список
+  (`TestServerBasicHintsAccessible`). У Endpoint видимого `.field-hint` нет:
+  только `title` и `hint-basic-endpoint` в `aria-describedby`; обёртка поля —
+  52.5px, input — 32px (1440/1024/390).
+- **IP клиента:** в «Сведениях» управления подпись `IP клиента`, значение —
+  host наблюдаемого endpoint (порт остаётся в `title`); отдельной подсказки
+  под значением нет. Это `ClientRow.Endpoint`, отображаемый через
+  `clientIP`; публичный `ServerState.Endpoint` живёт в «Данных системы»
+  Dashboard.
+- **Bulk и manage:** `.bulk-danger-body` — абсолютный overlay, Δy первой
+  строки и `.clients-grid` = 0; `.manage-body` —
+  **212.19/301.91/504.91px** и **3/2/1** колонки; опасной зоны в управлении
+  нет (`danger 0`), `.field-hint` в теле — 0; hscroll = 0 на 1440/1024/390.
+- **Per-row delete и bulk:** `.row-delete-form` — POST `/clients/{id}/delete`
+  внутри `.row-delivery`, вне bulk-формы; `.row-delete` — 24×24 на
+  1440/1024/861, 28×24 в карточке 390; колонка действий — 156px; зазор до
+  шеврона — 10.02/2/7px, пересечений нет. Bulk body — button-only,
+  460×38/460×38/362×38; `.bulk-bar` 28/28/56; Δy = 0; hscroll = 0.
+- **Dashboard без карточки:** `.dash-events` — 1124/740/362px на
+  1440/1024/390 (низ 365.58/363.58/473.77), отдельной карточки трафика нет; в
+  `.dash-status-strip` одна строка скоростей (`.dash-strip-rates`), высота
+  40/40/48.19px. `.dash-resources` — 51.58px, 3 колонки, 4px meters,
+  Δ событий 65.58px, hscroll 0 (в т.ч. worst-case 390 `1850 / 2000 GB`,
+  §2.7; `TestDashboardResourceBand`, `TestPanelCSSDashboardResources`).
+- **Quota tone:** alice — `quota-bar-warn` 84, carol — `quota-bar-err` 100,
+  normal — `quota-bar`; видимого флага нет; процент — обычный текст,
+  причины — sr-only «Близко к лимиту»/«Автоотключён»; статус carol остаётся
+  «Отключён» (`TestClientsQuotaTone`).
+- **Dashboard endpoint:** при заданном значении `a.system-edit` ведёт на
+  `/server#endpoint-field` с текстом «Изменить»; пустое состояние —
+  «Не настроен» + «Настроить» → `/server`.
+- **Единицы и полосы:** скорости — Mbps-only (`TestHumanSpeedMbpsOnly`,
+  `TestMonitoringSpeedFormattingMbps`); объёмы трафика — decimal MB/GB
+  (`bytes`: `0 MB`, `<0.01 MB`, `1.05 MB`, `950 MB`, `5 GB`), без KB/KiB/MiB
+  в traffic displays; клиентская колонка — `Трафик, МБ` / `Traffic, MB` с
+  числом без единицы (`TestClientMB`); Dashboard-полоса содержит
+  interface/online/rates/time, порт и endpoint — в «Данных системы»
+  (`TestDashboardStatusStripCompact`).
+- **Select-all:** «Выбрать видимых» меняет только не-скрытые строки; скрытые
+  фильтром строки снимаются с выбора; счётчик выбранных — `aria-live`;
+  bulk-кнопки disabled при нуле (`clients.js`).
+- **Ворота:** `restart_ack`, `confirm=regenerate`, `confirm=restore` всегда
+  присутствуют в HTML (не JS-only); это проверяют
+  `TestServerRestartStates`, `TestServerErrorsAndHPK`,
+  `TestAccessibilityFixes` и формы Settings.
+- **Палитра:** hex не менялись; `TestPaletteHexes` зелёный (точечный прогон
+  `go test ./internal/web` в этом пакете).
+
+Не проверено / не доказано этим пакетом:
+
+- только Chromium; Firefox/Safari/WebKit не измерялись;
+- нет axe/WAVE-сканирования, сертификации скринридером и независимого
+  клавиатурного/focus-аудита;
+- контраст в основном измерен на 1440px; для 390px отдельно проверен
+  card-mode `.client-ip` (15.89/11.2), но не все 390-состояния и не
+  hover/disabled/ошибки/диалоги;
+- нет проверки 200% zoom, text-spacing и реального touch-устройства;
+- высоты полос зависят от контента (длина endpoint, имён, ошибок), поэтому
+  таблица — измерения на фикстуре, а не константа вёрстки; hard target
+  применяется только к 1440/1024 и Clients ≥861, responsive-значения
+  390/800/768 не являются acceptance против desktop-чисел;
+- `docs/assets/export.jpg` — единственный ассет с прежней (spacious) вёрсткой;
+  `server-settings.jpg` — crop, а не отдельный снимок viewport.

@@ -48,4 +48,85 @@
       if (flash) flash.remove();
     }
   });
+
+  // HTMX-опрос #dash-status (каждые 10с, innerHTML) уничтожает фокус и
+  // открытые <details> внутри фрагмента: beforeSwap запоминает состояние,
+  // afterSwap восстанавливает его без прокрутки и без паузы polling.
+  // События названы и в стиле htmx 4 («htmx:before:swap»), и в стиле
+  // htmx 1/2 («htmx:beforeSwap») — в бандле 4.0.2 действует первый вариант.
+  if (document.getElementById('dash-status') && window.htmx) {
+    var savedFocusPath = null;
+    var savedOpenPaths = [];
+
+    function swapTarget(ev) {
+      var detail = (ev && ev.detail) || {};
+      var elt = detail.elt || (detail.ctx && detail.ctx.target) ||
+        (ev && ev.target);
+      return elt && elt.id === 'dash-status' ? elt : null;
+    }
+
+    // Стабильный путь внутри фрагмента: id, если есть, иначе tag:nth-child.
+    function nodePath(root, node) {
+      if (!node || !root.contains(node)) return null;
+      if (node.id) return '#' + node.id;
+      var parts = [];
+      for (var cur = node; cur && cur !== root; cur = cur.parentElement) {
+        var n = 1, sib = cur;
+        while ((sib = sib.previousElementSibling)) n++;
+        parts.unshift(cur.tagName.toLowerCase() + ':' + n);
+      }
+      return parts.join('>');
+    }
+
+    function findPath(root, path) {
+      if (!path) return null;
+      if (path.charAt(0) === '#') {
+        var byId = document.getElementById(path.slice(1));
+        return byId && root.contains(byId) ? byId : null;
+      }
+      var cur = root;
+      var parts = path.split('>');
+      for (var i = 0; i < parts.length && cur; i++) {
+        var seg = parts[i].split(':');
+        var idx = parseInt(seg[1], 10) || 1;
+        var kid = cur.children ? cur.children[idx - 1] : null;
+        if (!kid || kid.tagName.toLowerCase() !== seg[0]) return null;
+        cur = kid;
+      }
+      return cur;
+    }
+
+    function onBeforeSwap(ev) {
+      var target = swapTarget(ev);
+      if (!target) return;
+      var active = document.activeElement;
+      savedFocusPath = active ? nodePath(target, active) : null;
+      savedOpenPaths = [];
+      var open = target.querySelectorAll('details[open]');
+      for (var i = 0; i < open.length; i++) {
+        var p = nodePath(target, open[i]);
+        if (p) savedOpenPaths.push(p);
+      }
+    }
+
+    function onAfterSwap(ev) {
+      var target = swapTarget(ev);
+      if (!target) return;
+      for (var i = 0; i < savedOpenPaths.length; i++) {
+        var d = findPath(target, savedOpenPaths[i]);
+        if (d && d.tagName === 'DETAILS') d.open = true;
+      }
+      var focusEl = findPath(target, savedFocusPath);
+      if (focusEl && focusEl.focus) focusEl.focus({ preventScroll: true });
+      savedFocusPath = null;
+      savedOpenPaths = [];
+    }
+
+    ['htmx:before:swap', 'htmx:beforeSwap'].forEach(function (type) {
+      document.addEventListener(type, onBeforeSwap);
+    });
+    ['htmx:after:swap', 'htmx:afterSwap'].forEach(function (type) {
+      document.addEventListener(type, onAfterSwap);
+    });
+  }
 })();

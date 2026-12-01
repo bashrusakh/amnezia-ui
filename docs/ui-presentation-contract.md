@@ -1,0 +1,911 @@
+# Контракт презентации UI v2 (редизайн + compact/simplification-проходы)
+
+**Статус:** документационный контракт presentation-слоя после редизайна
+(P0–P4, polish), compact-прохода («плотная операторская консоль») и
+simplification-прохода (видимые подсказки Clients/Server убраны, видимый флаг
+квоты заменён тоном полосы, удаление клиента — per-row, bulk-popover —
+button-only, Dashboard — без карточки трафика). **Владелец зоны:**
+`internal/web/templates/*.html`,
+`internal/web/static/css/panel.css`, `internal/web/static/js/*.js`.
+Функциональный контракт — [`templates-contract.md`](templates-contract.md)
+(binding): маршруты, методы, имена полей, редиректы/flash, auth/сессии, домен.
+Настоящий документ его не заменяет и не изменяет. Замеры compact-вёрстки и
+границы доказательств — [`ui-measurements.md`](ui-measurements.md).
+
+## 1. Область и полномочия
+
+- Описывает **только** presentation-слой и клиентское поведение: структуру
+  страниц, классы `panel.css`, правила вывода фактов и состояний,
+  адаптивность, доступность и роль JS как улучшения поверх нативного HTML.
+- **Не авторизует функциональные изменения.** Маршруты, HTTP-методы, набор и
+  имена полей форм, редиректы и flash, auth/сессии, поведение бэкенда и домена —
+  без изменений; их истина остаётся в `templates-contract.md`. Любое
+  расхождение двух документов устраняется в пользу функционального контракта.
+- **Палитра, шрифты и темы — без изменений** (точные hex закреплены тестом
+  `TestPaletteHexes`, паритет языков — тестами `internal/i18n`).
+
+## 2. Продуктовая модель и принципы
+
+Направление — «спокойная операторская консоль» (зафиксировано в шапке
+`panel.css`). Принципы применяются ко всем экранам:
+
+- **Один вопрос на экран.** Заголовок `.page-head h1` и, где нужен, короткий
+  lede (`.sub`/`.page-lede`): Обзор — «что происходит и что требует внимания»,
+  Клиенты — «кто есть и что делать с клиентом», Сервер — «готов ли экспорт и
+  какие изменения безопасны», Мониторинг — «что сейчас и как в последнее
+  время», Настройки — «чем управляю».
+- **Факт → интерпретация → действие.** Факт — `.dash-status-strip`,
+  `.dash-resources`, `.mon-strip`, `.dash-strip-rates`, `.row-handshake`, `.row-traffic`,
+  `.row-limits`, `.kv`; интерпретация — `.status`, `.callout`, `.state-note`,
+  `.hint`;
+  действие — `.btn` рядом с фактом, который его требует (endpoint не настроен
+  → ссылка «Настроить» в той же полосе/строке).
+- **Иерархия по последствиям.** warning/error — вверху экрана («Требует
+  внимания»); необратимое — в `.danger-zone` или на destructive-кнопке с
+  подтверждением (`.btn-destructive`, `data-confirm`) и явным текстом
+  последствия; редкое — в `<details>`.
+- **Прогрессивное раскрытие по частоте/риску.** Частое — на виду (Basic,
+  сводка строки); редкое — Advanced, диагностика, «Данные системы»; опасное —
+  disclosure или destructive-кнопка + подтверждение (диалог, чекбокс или
+  `window.confirm`).
+- **Правдивость раньше полировки.** «—» только с причиной (§5); отсутствие
+  опроса ≠ отсутствие состояния; нули при `CountersOK=false` не выдаются за
+  трафик; недоступный опрос не объявляется обрывом («down»).
+- **Нативный HTML вперёд.** Мутации — обычные `<form method="post">`,
+  раскрытия — нативный `<details>`, ссылки-экспорт — обычные GET. Vanilla JS
+  (без фреймворков) только улучшает UX и не заменяет серверный контракт (§7).
+
+### Тон и формулировки
+
+Описывай вещь, состояние или действие тем, **что это или что оно делает**.
+Правило действует для всех пользовательских текстов панели на обоих языках.
+Определение через отрицание — «это не endpoint сервера», «не VPN IP», «не
+публичный адрес», «не X» — запрещено: назначение должно быть понятно без
+знания того, чем объект не является.
+
+- Плохо: «IP клиента — не публичный адрес сервера».
+- Хорошо: «IP клиента — адрес клиента из последнего handshake AWG».
+- Плохо: «Новый Endpoint не требует перезапуска».
+- Хорошо: «Новый Endpoint применяется к новым экспортам; уже скачанные файлы
+  остаются снимками; интерфейс продолжает работать, текущие сессии
+  сохраняются».
+
+Отрицание допустимо **только** тогда, когда отрицательный факт — это и есть
+сообщение: ошибка валидации («Пароли не совпадают»), недоступность или
+отключённое состояние («Экспорт недоступен: Endpoint не задан», «Опрос AWG
+недоступен»), последствие опасного действия (подтверждение
+`Удалить клиента «%s»? Это действие необратимо.`), отсутствие данных
+(«Нет опроса»). Такие сообщения
+формулируются прямо; правило запрещает определять сущность через то, чем она
+не является. Точные технические отрицательные факты (например, «частичных
+записей нет», «маршрута нет») остаются фактическими утверждениями.
+
+## 3. Оболочка, навигация и адаптивность
+
+Пять секций/маршрутов (`base.html`): **Обзор** `/dashboard`, **Клиенты**
+`/clients`, **Сервер** `/server`, **Мониторинг** `/monitoring`, **Настройки**
+`/settings` (EN: Dashboard / Clients / Server / Monitoring / Settings).
+
+- Разметка: `.app` = grid из `.app-sidebar` + `.app-main`; бренд (`.brand`)
+  ведёт на `/dashboard`; `.app-nav` содержит `.nav-primary` (четыре пункта) и
+  `.nav-settings` — **Настройки закреплены** отдельной группой внизу навигации
+  (`margin-top:auto` + волосяная линия сверху); под ними `.app-foot` — имя
+  аккаунта `.who` и кнопка выхода (`POST /logout`).
+- Активный пункт — `.nav-item.is-active` и **ровно один**
+  `aria-current="page"` на страницу (закреплено `TestShellStructure`); порядок
+  пунктов в дереве фиксирован: Dashboard → Clients → Server → Monitoring →
+  Settings.
+- Страницы setup/login/error — `body.is-minimal`: без сайдбара, центрированная
+  колонка.
+- Skip-link `.skip-link` («Перейти к содержимому»/«Skip to content») →
+  `<main id="main" tabindex="-1">`.
+
+Адаптивность (`panel.css`):
+
+| Ширина | Поведение |
+|---|---|
+| ≥1024 | развёрнутый сайдбар (`--sidebar-w` = 240px), подписи видимы |
+| 640–1023 | рельс **72px**: только иконки; подписи визуально скрыты (sr-only-приём), остаются в дереве доступности, порядок пунктов сохраняется |
+| <640 | **верхний бар** в два ряда: бренд + аккаунт, затем пять вкладок (`.nav-primary`/`.nav-settings` → `display:contents`); активная вкладка — подчёркивание снизу |
+| <520 | вкладки **только с иконками**: подписи визуально скрыты, доступные имена сохраняются (ниже ~520px пять подписей обрезались бы) |
+| ≤379 | имя аккаунта сжимается (`.who`) |
+
+Контейнер контента — `.page-container`: `max-width` = **1180px**
+(`--content-max`); auth/error — **420px** (`.auth`,
+`body.is-minimal .page-container`). Компактная раскладка перестраивается без
+горизонтального скролла:
+
+| Ширина | Поведение контента |
+|---|---|
+| ≥1101 | Dashboard: статусная полоса, полоса ресурсов (3 ячейки) и события — на всю ширину, одна внешняя колонка |
+| ≤1100 | та же одноколоночная раскладка; полосы Dashboard/Monitoring переносятся, ресурсы остаются тремя колонками |
+| ≥861 | Clients — семиколоночный ростер-таблица (`.roster-head` + строки 47px) |
+| ≤860 | Clients — карточная строка (alice/carol 129.1px, bob 124.1px), шапка колонок скрыта, подписи ячеек — `sr-only`/`data-label`; серверные чипы уходят под `h1` |
+| ≥640 | Monitoring — нативная таблица клиентов; ≤639 — карточки строк (244.3/189.3px при 390px) |
+| ≥1024 | Settings: account + appearance в две колонки; monitoring — 2 поля; ниже 1024 — одна колонка |
+| ≥1280 | Settings account/password — 3 поля в строке; 1024–1279 — 2; ниже — 1 |
+| ≤767 | Server: `.hpk-row` в одну колонку; формы/секции без бокового скролла |
+| ≤639 | Clients: форма создания статична во всю ширину; Monitoring — карточки |
+| ≤519 | вкладки навигации только с иконками; ≤379 — уже имя аккаунта |
+
+Отдельно: Monitoring сохраняет широкую таблицу только ≥640px, а Clients
+переходит в карточки уже на ≤860px — семиколоночная сетка не помещается в
+узкий icon-rail. Точные высоты — [`ui-measurements.md`](ui-measurements.md).
+
+**Жёсткие цели (desktop/table):** server readiness (`.server-chips`) ≤40px,
+dashboard strip (`.dash-status-strip`) ≤64px, monitoring now (`.mon-strip`)
+≤64px, clients table row (`.client-row`) ≤48px. Они принимаются только для
+1440/1024 и клиентской таблицы ≥861 (861 — table-reference для dashboard
+strip). Это **не** распространяется на responsive-состояния 390/800/768: они
+намеренно wrap/stack, и их числа не сравниваются с desktop-порогами. На 390px
+server chips — 52–53px (86px с export-fix link), monitoring strip — 94.8px,
+clients cards — 129.1px (alice/carol) и 124.1px (bob), dashboard strip —
+48.2px; на 800/768 server chips — 24px normal / 58px с export-fix link,
+monitoring strip — 55px, dashboard strip — 40px, clients cards — 129.1px
+(alice/carol) и 124.1px (bob). Горизонтального скролла нет; мобильные значения
+не объявляются соответствующими desktop-целям.
+
+## 4. Токены и примитивы (`panel.css`)
+
+**Палитра, шрифты и темы — без изменений** (точные hex закреплены тестом
+`TestPaletteHexes`, паритет языков — тестами `internal/i18n`): light
+`--bg #f5f7fb`, `--surface #ffffff`, `--surface-2 #eef3f8`,
+`--border #d9e2ec`, `--text #111827`, `--text-2 #64748b`,
+`--accent #2563eb`; dark `#0a0a0f`, `#1e1e2a`, `#12121a`, `#2a2a3a`,
+`#c8c8d0`, `#a0a0b0`, `#6366f1`; `--ok #10b981`, `--warn #f59e0b`,
+`--err #ef4444`; градиент — только `.brand-mark`. Шрифты Inter (интерфейс,
+tabular-nums у чисел) и JetBrains Mono (`.mono` — IP, порты, ключи, версии,
+конфиг, токены; локальные woff2, без CDN); темы `light|dark|system` (`system`
+через `prefers-color-scheme` **без JS**); радиусы 6/10/16px; волосяные
+границы, без теней и card-on-card.
+
+**Плотная шкала:** корневой `font-size` — **13px**; заголовок страницы — 20px,
+метка полосы/колонки — 10px, обычная строка/контрол — 11–12px, крупное
+число трафика — 20px. Метки uppercase получают `letter-spacing: 0.05em`.
+Это уменьшает вертикальный ритм, но не меняет `--text`/`--text-2` и не вводит
+новых цветовых ролей; компактные подписи на `--bg`/`--surface-2` используют
+`--text`, чтобы удержать контраст ≥ 4.5:1 (§9).
+
+Используемые примитивы (группы классов; источник истины — сам `panel.css`):
+
+| Группа | Классы |
+|---|---|
+| Оболочка | `.app`, `.app-sidebar`, `.app-main`, `.page-container`, `.brand`, `.brand-mark`, `.brand-name`, `.brand-center`, `.app-nav`, `.nav-primary`, `.nav-settings`, `.nav-item` (`.is-active`), `.nav-label`, `.app-foot`, `.who`, `.skip-link`, `.sr-only`, `.ic`/`.ic-*` (локальные SVG через mask) |
+| Заголовок и секции | `.page-head`, `.sub`, `.page-lede`, `.page-actions`, `.section`, `.section-head`, `.section-title`, `.section-desc`, `.panel`, `.card`, `.card-title`, `.state-note`, `.hint`, `.empty` |
+| Факты и метрики | `.dash-status-strip`, `.dash-strip-item`, `.dash-strip-label`, `.dash-strip-value`, `.dash-strip-muted`, `.dash-strip-rates`, `.dash-strip-when`; `.dash-resources`, `.dash-resource`, `.dash-resource-head`, `.dash-resource-label`, `.dash-resource-value`, `.dash-resource-na`, `.dash-resource-total`, `.dash-resource-meter` (`<progress>`); `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`; `.block-head`, `.block-title`, `.block-meta`, `.block-note`, `.metric`, `.metric-value`, `.kv` |
+| Состояния и бейджи | `.status` + варианты `.status-ok`, `.status-degraded`, `.status-unknown`, `.status-absent`, `.status-stale`, `.status-partial`, `.status-unconfigured`, `.status-offline`, `.status-disabled`, `.status-no-data`; `.badge` (`-ok`, `-warn`, `-err`, `-off`) |
+| Таблицы и события | `.table-wrap`, `.table`, `.num`, `.events`, `.event-list`, `.event` (`.event-info/warning/error`), `.event-time`, `.event-sev`, `.event-msg` |
+| Кнопки | `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-destructive`/`.btn-danger`, `.btn-sm`, `.btn-block`; `.segmented`, `.seg-btn` (`aria-pressed`), `.seg-field` |
+| Формы | `.form`, `.form-grid`, `.form-row`, `.form-actions`, `.form-group`, `.group-legend`, `.field`, `.field-label`, `.field-hint`, `.field-error`, `.field-wide`, `.input` (+`.mono`), `.input-unit`, `.input-unit-tag`, `.form-error`, `.ack-block` (`.is-required`, `.is-dirty`), `.ack-row`, `.adv-details`, `.adv-summary`, `.adv-group`, `.adv-grid` |
+| Flash, callout, опасное | `.flash` (`.flash-success/info/warning/error`), `.flash-close[data-dismiss]`, `.callout` (`.callout-info/success/warning/danger`), `.danger-zone` |
+| Disclosure и диалоги | `.disclosure > summary` (шеврон), `.create-client`, `.row-manage`, `.manage-*`, `dialog.modal`, `.dialog-actions`, `.qr-dialog`, `.vpn-dialog`, `.hpk-dialog` |
+| Clients | `.clients-panel` (задаёт `--client-cols`), `.clients-grid`, `.roster-head`, `.col-check`, `.clients-toolbar`, `.clients-count`, `.bulk-bar`, `.bulk-check`, `.bulk-label`, `.bulk-selected`, `.bulk-danger`, `.bulk-danger-body`, `.roster`, `.client-row`, `.row-summary`, `.row-check`, `.row-identity`, `.row-name`, `.row-ip`, `.row-status`, `.row-handshake`, `.row-traffic`, `.row-limits`, `.limit-rate`, `.row-quota`, `.quota-line`, `.quota-nums`, `.quota-bar` (`<progress>`) с `.quota-bar-warn`/`.quota-bar-err`, `.row-delivery`, `.qr-thumb`, `.row-delete-form`, `.row-delete`, `.ic-trash`, `.manage-body`, `.manage-block`, `.manage-block-head`, `.manage-title`, `.manage-facts`, `.manage-facts-block`, `.empty-state`, `.empty-state-title` |
+| Dashboard | `.dash-stack`, `.dash-status-strip`, `.dash-resources`, `.dash-resource*`, `.dash-events`, `.block-head`, `.block-title`, `.event-list`, `.system-details`, `.system-facts`, `.system-hint` |
+| Monitoring | `.mon-head`, `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`, `.freshness` (`.is-stale`, `.is-offline`), `.freshness-age`, `.chart-panel`, `.chart`, `.chart-axis`, `.chart-grid`, `.chart-zero`, `.spark-rx`, `.spark-tx`, `.chart-legend`, `.legend-item`, `.legend-line`, `.legend-rx`, `.legend-tx`, `.chart-summary`, `.summary-label`, `.chart-meta`, `.mon-clients-panel`, `.mon-table-wrap`, `.mon-table`, `.client-cell`, `.client-name`, `.client-ip`, `.client-status`, `.mon-line` |
+| Server / Settings | `.server-head`, `.server-chips`, `.server-chip`, `.server-chip-label`, `.server-basic`, `.adv-details`, `.adv-summary`, `.adv-group`, `.adv-grid`, `.hpk-row`, `.hpk-info`, `.hpk-head`, `.hpk-title`, `.hpk-risk`, `.hpk-action`, `.hpk-form`, `.diag-details`, `.config-pre`, `.settings-page`, `.settings-row`, `.settings-section`, `.settings-span`, `.settings-fields`, `.settings-account`, `.settings-appearance`, `.settings-monitoring`, `.settings-backup`, `.settings-restore`, `.settings-about`, `.settings-two`, `.settings-block`, `.restore-consequence` |
+| Auth / Error | `.auth`, `.auth-card`, `.auth-head`, `.auth-title`, `.auth-foot`, `.error-card`, `.error-code`, `.code-line` |
+
+Правки адаптивности внутри этих групп: `.roster-head` скрывается и
+`.row-summary` становится карточной сеткой ≤860px; Dashboard не переключает
+внешнюю сетку — полоса, полоса ресурсов (внутри всегда три колонки) и события
+остаются одной колонкой на всех ширинах;
+`.hpk-row` — одна колонка ≤767px; `.server-basic .form-grid`
+и `.settings-monitoring .form-grid` — одна колонка, две ≥720px; таблица
+Monitoring ≤639px становится карточками строк (§6.4). Серверные чипы
+переносятся под `h1` вместе с одноколоночным `.page-head` ≤860px.
+
+Замечание: в `panel.css` остаются прежние правила, которые текущие шаблоны и
+JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settings`,
+`.stat*`, `.data-table`, `.stub-note`, `.fact-strip`, `.fact*`,
+`.row-activity`, `.row-fact*`, `.row-notes`, `.quota-period`,
+`.health-*`, `.traffic-panel`, `.traffic-when`, `.attention-*`,
+`.events-block`, `.now-*`, `.server-readiness`, `.server-ready`,
+`.hpk-block`, `.hpk-section`, `.config-details`, `.quota-cell`, `.swatch*`.
+Это наследие, а не активные примитивы; новые правки не должны опираться на
+эти классы.
+
+## 5. Словарь состояний и правдивость вывода
+
+Общий словарь — ключи `state.*` в обоих каталогах i18n + визуальная точка
+`.status-*::before` в `panel.css` (паритет и точки держит
+`TestSharedStateVocabulary`):
+
+| Ключ | Класс | Точка | Смысл (примеры использования) |
+|---|---|---|---|
+| `state.ok` | `.status-ok` | зелёная | подтверждённый факт в норме: интерфейс поднят, клиент online, экспорт готов |
+| `state.degraded` | `.status-degraded` | янтарная | проблема при подтверждённом опросе: peer отсутствует, требуется перезапуск |
+| `state.unknown` | `.status-unknown` | серая | опрос недоступен — состояние неизвестно («Нет опроса») |
+| `state.absent` | `.status-absent` | серая | факт проверен: объекта нет (интерфейс не поднят, конфиг не создан) |
+| `state.stale` | `.status-stale` | янтарная | устаревший снимок: Dashboard — `At` ненулевое при `CountersOK=false`; Monitoring — последний успешный ответ, текущий опрос не удался |
+| `state.partial` | `.status-partial` | янтарная | частичность; вариант закреплён словарём/тестом, текущие шаблоны его не выводят |
+| `state.unconfigured` | `.status-unconfigured` | серая | не настроено (экспорт без endpoint) |
+| `state.offline` | `.status-offline` | серая | опрос подтверждён: включён, но handshake старше порога |
+| `state.disabled` | `.status-disabled` | серая | запись отключена в store |
+| `state.no_data` | `.status-no-data` | серая | данных нет: `CountersOK=false`, версия неизвестна |
+
+Правила:
+
+- **Подпись текстом обязательна**; точка только усиливает — цвет не единственный
+  канал. Экраны могут выводить экранные подписи того же состояния
+  (`monitoring.no_poll` = «Нет опроса», `clients.status.*`, `server.ready.*`) —
+  визуальный канал у них общий (`.status-*`).
+- **«—» требует причины.** Пустой факт рендерится как «—»
+  (`templates-contract.md` §4) либо не рендерится вовсе (квота не задана —
+  только sr-only причина); там, где причина неочевидна, она дана рядом:
+  `title`/sr-only (квота не задана), экранный текст вместо «—» (endpoint —
+  «Не настроен» + «Настроить»; handshake — «Рукопожатий не было»),
+  состояние-подпись (`state.no_data` + подсказка у версий). «—» без причины в
+  данных — дефект презентации.
+- **0 секунд — это рукопожатие.** `HandshakeOK=true` и
+  `LastHandshake == 0` рендерятся как **«0 s»** в Clients и Monitoring, не как
+  «—»/«Рукопожатий не было». Сентинел сортировки `data-handshake="-1"` остаётся
+  только у строк без handshake, поэтому реальный 0 s не уезжает в конец.
+- **Свежесть страницы ≠ время счётчиков.** `GeneratedAt` описывает успешность
+  текущего ответа/снимка Monitoring и не является временем последнего опроса
+  счётчиков. Поэтому Monitoring при уже виденных счётчиках пишет только
+  «Данные устарели» (без подставленного времени), а до первого успешного
+  опроса — «Счётчики ещё не опрошены». На Dashboard время счётчиков
+  допустимо как time-only `HH:MM` (полное — в `title`); при stale время
+  последнего успешного опроса живёт только в `title`, отдельной stale-note и
+  видимой подписи «Данные на» нет.
+- **Флаги сохраняются и не подменяются:**
+
+| Флаг | Следствие для вывода |
+|---|---|
+| `RuntimeOK=false` | статусы/handshake/online — «Нет опроса» (`state.unknown`); online **не** «0»: Dashboard-полоса показывает `ОНЛАЙН` + `monitoring.no_poll` «Нет опроса», `clients.runtime_off`/`monitoring.runtime_off` на весь раздел |
+| `CountersOK=false` | нули не показываются. Dashboard: ненулевое `At` → `state.stale` «Данные устарели», время последнего успешного опроса — в `title`, прошлые значения не выводятся; нулевой `At` → `.dash-strip-muted` «Трафик недоступен» с `title` «Счётчики ещё не опрошены», без ложного `0 Mbps`. Monitoring: после успешного счётчика в сессии → «Данные устарели», без времени; иначе → «Счётчики ещё не опрошены» |
+| `ConfigOK=false` | готовность — «Не создана» (`state.absent`); диагностика — пустое состояние, `Config` не показывается |
+| `HandshakeOK=false` | время handshake не рисуется («—» либо «Рукопожатий не было») |
+| `PeerPresent=false` | enabled-строка — `state.degraded` «peer отсутствует», **не** offline и не для отключённых |
+| `Quota.Configured=false` | полоса и процент не рисуются; видимого значения нет, причина — sr-only «Квота не задана» |
+
+- **Ни одного ложного «down».** Отсутствие опроса ≠ обрыв: причина на Dashboard
+  формулируется с оговоркой («Интерфейс не поднят **или** проверка
+  недоступна»), no-poll чипы готовности — `state.unknown`, и тест
+  `TestServerReadinessStates` прямо запрещает «down» при недоступном опросе.
+  `disabled` ≠ `offline`; `offline` — только при успешном опросе.
+
+## 6. Контракты экранов
+
+### 6.1 Dashboard (Обзор)
+
+- Шапка: h1 + ровно одна ghost-ссылка на Мониторинг
+  (`TestDashboardSingleMonitoringLink`).
+- **HTMX-контракт:** контейнер `#dash-status` несёт
+  `hx-get="/dashboard/status" hx-trigger="every 10s" hx-swap="innerHTML"`;
+  ответ — HTML-фрагмент `dashboard-status` без layout
+  (`RenderFragment`). Первичный рендер уже содержит фрагмент, поэтому страница
+  читаема и без JS/HTMX — polling только обновляет её.
+- **Своп не ломает работу с фрагментом:** 10-секундный `innerHTML`-своп
+  сохраняет фокус внутри `#dash-status` и открытые `<details>`: `panel.js` на
+  `beforeSwap` запоминает путь активного элемента и флаги открытых раскрытий
+  (у «Данные системы» опора — стабильный `id="dash-system-summary"`), на
+  `afterSwap` возвращает их с `focus({preventScroll: true})`. Polling не
+  ставится на паузу, страница не прокручивается и не «прыгает».
+- **Статусная полоса** `.dash-status-strip` (`role="group"`,
+  `aria-label` = `dash.status`): одна волосяная поверхность, внутри — строковой
+  `.status` интерфейса (`%s обнаружен` / `%s не обнаружен`; причина отсутствия
+  — `title` `dash.iface_cause`), затем:
+  - **Онлайн** — `ОНЛАЙН` и значение **`1 / 3`** (online / total); полная
+    пара total/enabled живёт в `title` (`dash.clients_total_enabled`, напр.
+    «Всего 3 · включено 2»). При `RuntimeOK=false` — `monitoring.no_poll`
+    «Нет опроса», не «0 / 3».
+  - **Скорости** — ↑ RX · ↓ TX, всегда **Mbps-only, max 2** (`speed`:
+    `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`; nonzero <0.01 → `<0.01 Mbps`, без
+    bps/kbps/Gbps, никогда ложный ноль). При `!CountersOK` — `status-stale`
+    «Данные устарели» или `.dash-strip-muted` «Трафик недоступен».
+  - **Время** — только `HH:MM` справа (`.dash-strip-when`,
+    `TrafficStats.At`); полное `HH:MM:SS` — в `title`/`datetime`.
+  - **Состав полосы:** interface, online, rates и time; порт и endpoint
+    живут в «Данных системы» (ниже). Старые `.health-band`/`.fact-strip` и
+    `.health-cause` заменены этой полосой.
+- **Ресурсы сервера** `.dash-resources` (`role="group"`,
+  `aria-label` = `dash.resources`): одна полоса без карточки и видимого
+  заголовка, сразу под статусной полосой; фон — `--surface`, без
+  border/radius. Сетка
+  `repeat(3, minmax(0, 1fr))`, порядок **CPU → RAM → Disk** на всех ширинах,
+  без stacking. Ячейка `.dash-resource`: `label + percent` одной строкой,
+  muted-строка (`Ядер: N` / `used / total` через `quotaPair`) и 4px
+  `<progress max="100" value="N" aria-labelledby="dash-res-…">` у нижнего края;
+  meters трёх ячеек выровнены по одной базовой линии. Подпись и вторая строка —
+  `--text-2`, значение — `--text`, дорожка — `--surface-2`, заполнение —
+  `--accent`. Без подсказок, порогов, severity-цветов, карточек и новых tab
+  stops. `0%` — измеренное значение; `Available=false` → `—` в `--text-2` с
+  `title` и sr-only `dash.resources.unavailable`, **без meter и второй строки**
+  (старые значения не выдаются за актуальные). Padding 8px 12px, ≤480 — 8px
+  10px; высота ≈50–52px, soft ≤56px. Источник — `DashboardData.System`
+  (`internal/sysinfo`, снимок обновляется ~2s; полоса перерисовывается вместе
+  с 10s-фрагментом).
+- **События** (`.dash-events`): карточка на всю ширину; один список
+  `.event-list` — сначала `warning`/`error`, затем `info`; сообщение не
+  дублируется между блоками (`TestDashboardEventsNotDuplicated`); пусто —
+  «Событий пока нет». Отдельных `.attention-block`/`.events-block` больше нет.
+  Отдельной карточки трафика нет: скорости остаются только в
+  `.dash-strip-rates` статусной полосы.
+- **Данные системы** — `<details class="disclosure system-details">` (без
+  `.card`; шапка — `<summary id="dash-system-summary">`): версия AWG, «Панель
+  работает» (аптайм панели, с подсказкой «время работы панели, не
+  интерфейса»), интерфейс, порт и **endpoint** — действующий адрес + ссылка
+  **«Изменить»** (`a.system-edit` → `/server#endpoint-field`), либо
+  «Не настроен» + **«Настроить»** (`/server`); пустые — «—». Это
+  `ServerState.Endpoint` (публичный адрес сервера); наблюдаемый адрес
+  клиента выводится в «Сведениях» управления строкой (`IP клиента`).
+- **Раскладка**: одна внешняя колонка на всех ширинах — статусная полоса,
+  полоса ресурсов (внутри три ячейки), затем события на всю ширину
+  (1124 / 740 / 362px на 1440/1024/390), ниже — «Данные системы». Отдельной
+  сетки Dashboard нет; высоты — в `ui-measurements.md`. Статусная полоса —
+  40px при 1440/1024 (цель ≤64px; 861 — table-reference), 48.2px при 390 —
+  responsive-значение, не проверка desktop-цели. Полоса ресурсов — 51.6px на
+  1440/1024/390 (цель ≈50–52px, soft ≤56px); события сдвигаются на 65.6px
+  (высота полосы + существующий gap 14px), горизонтального скролла нет.
+
+### 6.2 Clients (Клиенты)
+
+- Шапка: h1 + **disclosure создания** `.create-client` в `.page-actions`:
+  `summary.btn.btn-primary.btn-sm` «Создать клиента» с шевроном; сервер
+  открывает его при ошибках создания или пустом списке. ≥640px форма —
+  компактный popover под summary (без тени), ≤639px — статика во всю ширину;
+  ≤860px шапка страницы одноколоночная.
+- При `RuntimeOK=false` — callout «Опрос AWG недоступен: статусы, handshake и
+  трафик не отображаются».
+- Секция `.clients-panel` (плоская, без `.section.panel`/карточки):
+  - `<noscript>` с `clients.no_js`: без JS работают все формы и ссылки; поиск,
+    фильтр, сортировка и подтверждения — с JavaScript.
+  - Тулбар `.clients-toolbar`: поиск (`type=search`), фильтр «Статус»
+    (Все/Включённые/Отключённые/Online/Не в сети; при `RuntimeOK=false`
+    online/offline-опции **disabled**), сортировка (Сначала новые / По имени /
+    Свежие рукопожатия / Больше трафика), счётчик «Показано X из Y»
+    (`data-count-tpl`). **ZIP всех клиентов** (`/clients/zip`, `download`) —
+    ровно одна ссылка, в шапке страницы, не в тулбаре.
+  - **Сортировка по умолчанию:** `<option value="created" selected>` — это
+    выбранная подпись «Сначала новые», а не гарантия серверного порядка.
+    Без JS сервер отдаёт порядок store (по `client_id`); с JS
+    `applySort('created')` при загрузке сортирует по `data-created` по
+    убыванию. Поиск/фильтр строку не пересортировывают.
+  - Ошибка экспорта — `#export-error.form-error[role=alert]` (с JS текст
+    сервера, напр. 409 без endpoint, либо `data-fallback`).
+  - Массовые действия `.bulk-bar` (форма `POST /clients/bulk`): «Выбрать
+    видимых» / `#clients-all` действует **только по видимым** строкам,
+    состояние indeterminate при частичном выборе; скрытые фильтром строки
+    снимаются с выбора (`clearHiddenSelections`), счётчик «Выбрано: N» —
+    `aria-live="polite"`, bulk-кнопки disabled при нуле. **Удаление — за
+    отдельным danger-disclosure** `.bulk-danger`: тело — **только кнопка**
+    «Удалить» с `data-confirm` (отдельного текста последствия в popover нет;
+    текст подтверждения живёт в `data-confirm` и показывается
+    `window.confirm` с JS). `.bulk-danger-body` — **абсолютный popover** под
+    summary (`position:absolute`, `z-index:10`): тело живёт вне потока,
+    высота `.bulk-bar` сохраняется, позиция ростера сохраняется (**Δy = 0**
+    для первой строки и `.clients-grid` на 1440/1024/390). Ширина —
+    `min(460px, 100vw − 28px)`: 460×38px на 1440/1024, 362×38px на 390. На
+    640–1199px popover прижат к правому краю summary, ниже 640px — к левому;
+    он рисуется поверх содержимого (overlay) и остаётся внутри viewport,
+    hscroll = 0.
+- **ARIA-таблица ростера:** `.clients-grid#clients-table` — `role="table"` с
+  `aria-label`; `.roster-head` — `role="row"` из семи `role="columnheader"`
+  (первая — sr-only «Выбрать»); `.roster#clients-roster` — `role="rowgroup"`;
+  `.client-row` — `role="row"`, внутри `.row-summary` семь `role="cell"`.
+  Шапка видима ≥861px и скрыта ≤860px; подписи ячеек дублируются
+  `sr-only`-префиксами. Ячейка действий `.row-delivery` несёт
+  `aria-label="Действия <имя>"` и `aria-owns="manage-<id>"`; само
+  `<details class="row-manage">` остаётся ребёнком `role="row"` и
+  привязывается к действиям через `aria-owns`. Summary управления имеет
+  доступное имя «Управление <имя>», визуальная подпись/шеврон декоративны.
+- Строка `.client-row` (волосяные линии, без карточек; высота 47px ≥861px —
+  в пределах hard target ≤48px; карточки alice/carol 129.1px, bob 124.1px
+  ≤860px — responsive-состояние и с этим порогом не сравниваются):
+  - `.row-check` — label 24×24 с чекбоксом `form="clients-bulk"`,
+    `aria-label="Выбрать <имя>"`;
+  - `.row-identity` — имя и IP `.mono`; заметки живут в `title`,
+    `data-search` и `sr-only`-тексте;
+  - `.row-status` — **короткая** подпись в фиксированном порядке:
+    `Отключён` → (нет опроса) `Нет опроса` → `peer отсутствует` (degraded) →
+    `онлайн` (ok) → `не в сети` (offline);
+  - `.row-handshake` — `0 s` при валидном нулевом handshake; секунды <60 —
+    `N s`; иначе `uptime`; без handshake — «—» с `title`/`sr-only`
+    «Рукопожатий не было»; без опроса — «Нет опроса»;
+  - `.row-traffic` — колонка **`Трафик, МБ`** (RU) / `Traffic, MB` (EN):
+    единица один раз в заголовке, ячейки содержат только число — `0`, `<0.01`,
+    `1.05`, `5000`. Значение — decimal MB (`clientMB`, max 2; nonzero <0.01 →
+    `<0.01`); в traffic displays нет KB/KiB/MiB. При `!CountersOK` — «Нет опроса» либо
+    «Данных нет» (`state.no_data`);
+  - `.row-limits` — лимиты направлений **`↓ X / ↑ Y Mbps`** (единица `Mbps`
+    один раз на пару); отсутствующее направление — `—` (напр.
+    `↓ — / ↑ 10 Mbps`), «Без лимита» — только когда оба направления не заданы.
+    `.row-quota`: adaptive `used / limit UNIT`, unit один раз на пару;
+    `UNIT` стартует от лимита — **GB** ≥1e9, **MB** ≥1e6, **KB** ≥1e3, иначе
+    **B**; не более 2 знаков, процент целый. Если nonzero used/limit после
+    2-знакового округления дал бы `0`, шаг вниз по юнитам до правдивого значения —
+    **никакого `0 / 0` и никакого nonzero как `0`**. Примеры:
+    `2.24 / 1 MB · 223%`, `4.2 / 5 GB · 84%`, `0 / 5 GB`,
+    `1 / 5000 MB`, `0 / 1 B`, `1 / 1 B`, `99 / 100 B`. Форма `quota_gb`
+    остаётся точной (`0.001` для 1 MB). Тон несёт только `.quota-bar` в
+    `<progress>`: обычный `--accent`, `.quota-bar-warn` — янтарный при
+    `Warned` (порог ≥80%), `.quota-bar-err` — красный при `AutoDisabled`
+    (значение 100; отображаемый процент может превышать 100, а полоса
+    ограничена 100). Текст процента остаётся обычным (`--text`), видимого
+    флага нет. Причины — sr-only «Близко к лимиту» / «Автоотключён»; статус
+    автоотключённой строки остаётся «Отключён». Без квоты видимого значения
+    и полосы нет, причина — sr-only «Квота не задана». Строки лимита и
+    квоты — один компактный масштаб 11px;
+  - `.row-delivery` — колонка действий **156px**; `.conf` (ссылка с
+    `download`), миниатюра QR (без JS — переход на изображение), `vpn://` и
+    **per-row delete** `.row-delete-form` (POST `/clients/{id}/delete`):
+    кнопка `.row-delete` 24×24 ≥861px / 28×24 в карточке (≥24), иконка
+    `.ic-trash` (SVG через mask), `aria-label`/`title` «Удалить <имя>»,
+    `data-confirm` на форме. Видимые `conf`/`vpn` декоративны, доступные
+    имена включают имя клиента. Подписи RX/TX поясняет `title` заголовка
+    трафика (`clients.rx_note`), а не нижняя сноска.
+  - Данные для JS: `data-search/data-name/data-ip/data-enabled/data-online/
+    data-created/data-handshake/data-rx/tx`; у неизвестного handshake —
+    сентинел `-1`, у реального 0 s — `0`.
+- **Одна** раскрываемая секция управления на строку — `<details class="row-
+  manage disclosure">`, открытая сервером, когда ошибки получила форма этой
+  строки (метаданные/лимиты/квота). Блоки: **Доступ** (вкл./выкл. + форма
+  метаданных), **Ограничения** (форма лимитов, форма квоты, «Восстановить
+  доступ» при `AutoDisabled`), **Сведения** (`kv`: создан, **`IP клиента`** —
+  IP-адрес клиента из последнего handshake AWG (host наблюдаемого endpoint;
+  полный endpoint — в `title`), AllowedIPs). Удаление в управление не входит:
+  это отдельная per-row кнопка `.row-delete` в `.row-delivery`.
+  `.manage-body` — **3 колонки ≥1440px** (Доступ / Ограничения / Сведения),
+  **2 колонки на 1024–1439px** (Сведения — на всю ширину), **1 колонка
+  <1024px**. Открытое тело на фикстуре — **212.2px / 301.9px / 504.9px** для
+  1440/1024/390 (высота зависит от текста и ошибок; замеры —
+  `ui-measurements.md`). Парные поля
+  стоят рядом в `.manage-fields` (две колонки): Download/Upload и
+  «Лимит, ГБ»/«Период сброса» — в том числе на 390px. Ритм: заголовки
+  блоков 12px normal-case 600, labels 11px, inputs 32px, textarea `rows=2`,
+  кнопки 24px, hints 10px (в текущем manage-теле не выводятся).
+- **Доступные имена manage.** Три формы названы `Доступ`,
+  `Ограничение скорости`, `Лимит трафика` (`Access`, `Rate limit`,
+  `Traffic limit`); их save-кнопки — `Сохранить доступ`,
+  `Сохранить ограничение скорости`, `Сохранить лимит трафика`
+  (`Save access`, `Save rate limit`, `Save traffic limit`), видимый текст
+  остаётся `Сохранить`/`Save`. Видимая подпись входит в accessible name,
+  три сохранения различаются для AT; видимые подзаголовки
+  `Ограничение скорости`/`Лимит трафика` не возвращаются
+  (`TestClientsManageSaveAccessibility`).
+- **≤860px** — карточная строка: alice/carol 129.1px, bob 124.1px
+  (`.roster-head { display:none }`, `.row-summary` — `24px | 1fr | auto` с
+  областями `check identity status / . handshake traffic / . limits limits /
+  . actions actions`; `.manage-label` снова видим, управление — статичная
+  строка 24px с видимой подписью). В карточках 390/860 верхние края
+  текста лимита и квоты совпадают (`0.00px`, было `-2.50px`); progress-bar
+  сохранился. Горизонтального скролла нет.
+- Без списка — `.empty-state` с ведущей кнопкой «Создать клиента»
+  (`data-open-create`); при скрытии всех строк фильтром —
+  `#clients-no-match` + сброс фильтров.
+
+### 6.3 Server (Сервер)
+
+- **Чипы готовности в шапке** `.server-chips` (`role="list"`,
+  `aria-label` = `server.ready.title`), а не полоса `.server-readiness` /
+  `.fact-strip.server-ready`: Конфигурация (`ConfigOK` → ok «Найдена» /
+  absent «Не создана»), Интерфейс (`RuntimeOK` → ok «Доступен» / unknown «Нет
+  опроса»), Экспорт (`ConfigOK && Endpoint` → ok «Готов» / unconfigured
+  «Не настроен» + ссылка `#endpoint-field` «Указать Endpoint»), Перезапуск
+  (`RestartRequired` → degraded «Требуется» / ok «Не требуется»). Чип — 24px,
+  с export-ссылкой — 30px; это desktop/table-значения в рамках hard target
+  ≤40px (1440/1024). ≤860px чипы переносятся под `h1` и wrap: 52–53px в
+  одну-две строки при 390px без ссылки (86px со ссылкой), 58px с ссылкой при
+  800/768; эти responsive-высоты не сравниваются с ≤40px. Горизонтального
+  скролла нет. Точные высоты — `ui-measurements.md`.
+- **Основные параметры** `#server-basic` (форма `POST /server/basic`),
+  сгруппированы fieldset'ами: «Публикация и экспорт» (Endpoint — во всю
+  ширину `.field-wide`, `listen_port`, DNS) и «Интерфейс» (`address`, `mtu`);
+  сетка: одна колонка <720px, две ≥720px. Поле Endpoint несёт подсказку
+  **только в `title` и sr-only-hint** `hint-basic-endpoint`: публичный адрес
+  сервера в формате host или host:port, используется в экспорте клиентских
+  конфигов, пусто — экспорт отключён; видимого `.field-hint` под вводом нет.
+  Обёртка поля — 52.5px, input — 32px (1440/1024/390). Настройка сохраняется
+  в store; restart-гейт относится только к
+  Address/MTU, и подтверждение перезапуска по-прежнему нужно для их
+  изменения. **Подсказки полей** — `title` для указателя плюс
+  программно связанный `aria-describedby` на `sr-only`-hint
+  (`hint-basic-<field>`); ошибка поля добавляется в тот же `aria-describedby`
+  (`err-basic-<field>`) и `aria-invalid="true"`
+  (`TestServerBasicHintsAccessible`). **Блок перезапуска всегда в форме**:
+  тихая подсказка «нужно только при изменении Address или MTU» по умолчанию;
+  `.is-required` + callout с последствием при `RestartRequired` или ошибке
+  `restart_ack`; чекбокс `name="restart_ack" value="1"` присутствует всегда
+  (работает и без JS). JS дополнительно подсвечивает блок `.is-dirty` при
+  грязной правке Address/MTU — визуальный акцент, не замена серверного
+  предупреждения.
+- **Advanced AWG 3.x** — `<details class="card adv-details"
+  id="server-advanced">`, закрыт по умолчанию, **открыт сервером при ошибках
+  своих полей**; группы: Junk и padding (`Jc`, `Jmin`, `Jmax`, `S1–S4`,
+  `ContentPaddingAddition`), Заголовки (`H1–H4`), Клиентские строки CPS
+  (`I1–I5`), Timing-параметры, Флаги (`RandomTrailers`, `DisableCookies` —
+  `on`/`off` либо опция «— не задано —»); при `HPKSet` — подсказка
+  «S1–S4 ≥ 12». Summary — 24px, шеврон — CSS, `summary` остаётся нативным.
+- **HeaderProtectionKey** — отдельная **видимая** секция `.hpk-row`
+  `#hpk-section` ниже Advanced (не внутри `<details>`; порядок держит
+  `TestServerHPKSeparateSection`): `.hpk-head` с бейджем «Ключ задан/не задан»;
+  risk-disclosure «Последствия смены ключа» с предупреждением о перевыдаче
+  всех клиентских конфигов/QR/`vpn://` и запретом ввода ключа вручную;
+  форма `POST /server/hpk` с **всегда присутствующим** видимым чекбоксом
+  `input type="checkbox" name="confirm" value="regenerate" required`
+  (подпись `server.hpk.confirm_ack`). `.hpk-row` — две колонки, одна ≤767px.
+  С JS отправка перехватывается диалогом подтверждения (его кнопка отмечает
+  чекбокс), без JS уходит обычный POST и требует отметки.
+- **Диагностика** — `<details class="disclosure card diag-details">` внизу:
+  версия AWG («—» при пустой) и маскированный конфиг `pre.config-pre`
+  (`tabindex=0`, `PrivateKey`/`HeaderProtectionKey` = `(hidden)` по
+  контракту §12.1) либо пустое состояние при `ConfigOK=false`.
+
+### 6.4 Monitoring (Мониторинг)
+
+- Шапка: h1 + ссылка «Обновить» (`.page-actions`): с JS `fetch`, без
+  JS обычный `GET /monitoring`. При `RuntimeOK=false` — `.state-note`
+  «Опрос AWG недоступен: статусы и трафик неизвестны». Бейджа свежести в шапке
+  больше нет — он внутри верхней полосы.
+- **Верхняя полоса «Сейчас»** `.mon-strip` (`aria-label` = `monitoring.now`,
+  40px при 1440 и 55px при 1024 — desktop/table-значения в рамках hard target
+  ≤64px; 55px также измерено при 861/860/800/768, 94.8px при 390 —
+  responsive-состояние, не проверка цели): один flex-wrap-ряд
+  `.mon-strip-item`:
+  - **Интерфейс** — present → `status-ok` с именем + sub **только порт**
+    (`55424`); счётчик пиров **не выводится**. Отсутствует при доступном
+    опросе → `status-absent` + причина в sr-only `#mon-iface-cause`; нет
+    опроса → `status-unknown` «Нет опроса» + причина. JSON
+    `interface.peers` остаётся диагностическим полем и в UI не показывается.
+  - **Онлайн** — `ОНЛАЙН` и `1 / 3` (online / total) либо «Нет опроса»,
+    sr-only подсказка «Свежий handshake ≤ порог» с текущим порогом.
+  - **Upload (RX) ↑** и **Download (TX) ↓** — скорость **Mbps-only** + общая
+    сумма (`.mon-strip-total` с sr-only «Всего»); при `!CountersOK` —
+    «Данных нет». Никаких bps/kbps/Gbps.
+  - **Свежесть** `.freshness` — «Обновлено HH:MM:SS» + возраст (JS) либо
+    «Данные устарели»/«Нет связи». Live-регион — **только подпись**
+    `#mon-freshness-label` (`role="status" aria-live="polite"`); время
+    `#mon-updated` и возраст `#mon-age` не live (идентичная запись не
+    переобъявляется).
+  - **Заметка о счётчиках** `.mon-strip-note` на всю ширину: после успешного
+    счётчика в сессии — «Данные устарели» (без времени); до первого успеха —
+    «Счётчики ещё не опрошены». `generated_at` — свежесть страницы, не время
+    счётчиков; подставлять его как «последний опрос» нельзя
+    (`TestMonitoringJSStaleWordingTruthful`).
+  Отдельных `.now-panel`/`.now-grid`/`.now-block` больше нет. На 390px полоса
+  занимает 94.8px — responsive; на 800/768 — 55px, также не отдельное
+  acceptance-заявление.
+- **Короткая история** — карточка `.card.chart-panel`: заголовок + диапазон
+  `Диапазон: DD.MM HH:MM–DD.MM HH:MM` (первый–последний образец; пустая
+  история — «—»); контейнер `.chart[role=img]` с `aria-label` диапазона (или
+  текста пустой истории). **Без JS** — только текст: «График доступен с
+  JavaScript.» при наличии истории, «История появится после первых измерений»
+  без неё; сводка «Пик»/«Последнее» и мета «Точек: N · интервал K с» при этом
+  рендерятся сервером. **С JS** — SVG: сетка и подписи оси Y **в Mbps**
+  (Mbps-only «nice max», без bps→Gbps), ось X — время HH:MM (первые/средние/
+  последние метки), ряд RX — сплошная `--accent`, TX — пунктирная `--ok`
+  (легенда `.chart-legend` рендерится сервером); `svg` — `aria-hidden`,
+  перерисовка при resize (дебаунс 150 мс). Компактная высота графика — 180px;
+  peak/latest и тики используют ту же Mbps-точность.
+- **Клиенты** — карточка `.card.mon-clients-panel` с
+  `.table.mon-table` (`th scope=col`: клиент, статус, последнее рукопожатие,
+  трафик, скорость; строки `data-mon-row` + `<template
+  id="mon-row-template">` для появившихся клиентов, `data-mon-empty` — пустая
+  таблица). Статусы — та же логика приоритета, что в Clients (§6.2), с
+  подписями `monitoring.client_online`/`offline`; `0 s` — валидное
+  рукопожатие; при `!CountersOK` трафик/скорость — «Данных нет»; трафик —
+  `bytes` (MB/GB adaptive, max 2), скорость — `speed` (Mbps-only); стрелки ↑/↓ —
+  `aria-hidden`, рядом `sr-only` Upload/Download. Контейнер
+  `.table-wrap.mon-table-wrap` — `role="region" tabindex="0" aria-label`
+  («Клиенты»): клавиатурно прокручиваемая область с видимым focus-контуром
+  (`.mon-table-wrap:focus-visible`) там, где таблица выходит за ширину.
+  Строка — 44px ≥640px. **≤639px** таблица становится карточками
+  (alice/bob 244.3px, carol 189.3px при 390px): `thead` скрыт, ячейка —
+  «метка: значение» через `td::before { content: attr(data-label) }`, ячейка
+  клиента — шапка карточки; `.client-ip` в карточке — `var(--text)` на
+  `--surface-2` (**15.89:1 light / 11.2:1 dark**; desktop 4.76:1 не менялся);
+  горизонтального скролла нет (`.table-wrap` широких таблиц при этом не
+  обрезается).
+- **Polling** (`monitoring.js`): `fetch GET /monitoring/data` с каденсом
+  `clamp(HistoryInterval, 5…15)` с, защита от параллельных запросов
+  (`inFlight`), `cache: no-store`; при неуспехе **меняется только
+  свежесть** — прошлые значения остаются на месте, нули никогда не
+  подставляются; весь серверный текст пишется через `textContent`/построение
+  DOM — без `innerHTML` (`TestMonitoringJSNoInnerHTML`).
+
+### 6.5 Settings (Настройки)
+
+Плоская `.settings-page` без `.card`: секции `.settings-section` разделены
+волосяными границами; `.settings-row` — две колонки ≥1024px (account +
+appearance) и одна ниже; monitoring/backup/restore/about идут `.settings-span`
+на всю ширину. Account/password-поля — 3 колонки ≥1280px, 2 на 1024–1279px,
+1 ниже; monitoring — 2/1 (≥1024/<1024). Inputs 32px (file 34px), кнопки и
+сегменты 24px; restore — full-width `.danger-zone`, версии — inline `.kv`.
+Порядок account → appearance → monitoring → backup → restore → versions и все
+формы/поля/ids/ARIA сохранены.
+
+**Ритм и иерархия.** `.section-title` — 12px, normal-case, 600 (не uppercase);
+`.group-legend` — 10px uppercase, letter-spacing 0.05em, margin 11px 0 5px;
+`.field-label` — 11px. Вертикальные зазоры: title→label 10px, label→input 4px,
+input→hint 4px, hint→legend 9px, legend→label 5px. Отдельной legend
+`СТАТУС ONLINE` нет: порог — поле `Порог online` (`.field-label`) вне
+fieldset; единственная group legend в monitoring — `ХРАНЕНИЕ ДАННЫХ`. Uppercase
+остаётся только у group legend и `.kv dt` версий. Высота документа —
+998/1083/1667px на 1440/1024/390, горизонтального скролла нет (точные замеры
+— [`ui-measurements.md`](ui-measurements.md) §2.3).
+
+1. **Учётная запись и безопасность** — текущий пользователь (`kv`-подпись,
+   «—» при пустом) + форма смены пароля (`POST /settings/password`; поля
+   `current_password`/`new_password`/`confirm_password`, `autocomplete`
+   соответствующие).
+2. **Оформление и язык** — сегментированный переключатель темы
+   (`.segmented`, кнопки `name="theme" value="light|dark|system"` с
+   `aria-pressed`; с JS — мгновенное применение cookie + `data-theme` + fetch
+   `POST /settings/theme`, без JS — обычный POST) и выбор языка
+   (`POST /settings/lang`).
+3. **Мониторинг и очистка** — `POST /settings/monitoring`: поле
+   `Порог online` (сек), retention истории и максимум точек, retention событий
+   и максимум записей; единицы — справа от поля (`.input-unit-tag`), диапазоны
+   — в `.field-hint`. Подсказка порога включает граничное значение: «Клиент
+   считается online, когда возраст последнего рукопожатия в пределах порога
+   (≤).» (EN: «A client counts as online when the last handshake age is within
+   the threshold (≤).»), то есть online при `HandshakeAgo <= Threshold`.
+   Заметка: «Старые данные удаляются автоматически; на клиентов и их доступ
+   это не влияет».
+4. **Резервная копия** — ссылка скачивания (`GET /settings/backup`) +
+   подсказка о содержимом/секретности.
+5. **Восстановление** — `.danger-zone` (единственная ограниченная опасная
+   поверхность экрана): последствие читается как заголовок («Заменит
+   клиентов, настройки и учётную запись; завершит все сессии»), форма
+   `multipart` (`file` `accept=".zip"` + **всегда присутствующий** чекбокс
+   `name="confirm" value="restore"`), детали мелким текстом, кнопка
+   `.btn-destructive`.
+6. **Версии** — `kv`: версия панели и AWG; пустая —
+   `.status.status-no-data` «Данных нет» + причина (`.field-hint`).
+
+### 6.6 Auth / Setup / Error
+
+- Общий `body.is-minimal`: без сайдбара, колонка `.auth` (max 420px),
+  центрированный бренд (`.brand-center`), карточка `.auth-card.panel`.
+- **Login:** h1 + lede; при маркерах восстановления — статичные callout'ы
+  (`Restored` — info, `ApplyFailed` — warning); поля `username`
+  (`autocomplete="username"`, `autofocus`) и `password`; подвалом — подсказка о
+  `/setup`, пока bootstrap не завершён.
+- **Setup:** поля `token` (`.code-line` с командой
+  `docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token`),
+  `username`, `password`, `confirm`; пароли не echo'ятся.
+- **Error (404/500):** `.error-code` (число, `aria-hidden`), текст по статусу
+  из i18n, кнопка «Вернуться к панели» на `/dashboard`; деталей 500 нет.
+
+## 7. Прогрессивное раскрытие и no-JS контракт
+
+**Работает без JS (нативный HTML):**
+
+- вся навигация и выход; все формы `method="post"` и их обязательные поля;
+- экспорт — обычные ссылки `GET` (`.conf`, QR-изображение, `vpn://`, ZIP):
+  без JS ведут на ответ напрямую;
+- все раскрытия — нативный `<details>`: создание клиента, управление строкой,
+  массовое удаление, Advanced, диагностика, «Данные системы»;
+- отрисовка `flash` (закрытие крестиком — JS-улучшение); тема `system` через
+  `prefers-color-scheme`; страница Monitoring — серверный снимок со
+  свежестью, «Сейчас», сводкой истории и таблицей; «Обновить» — обычный GET;
+- воротки: danger-disclosure массового удаления (summary + кнопка),
+  per-row delete с `data-confirm`, чекбокс `restart_ack`,
+  `confirm=regenerate`, `confirm=restore`;
+- без JS удаление доступно (кнопка отправляет форму), но интерактивного
+  подтверждения нет: текст последствия задан в `data-confirm` и показывается
+  `window.confirm` только при JS.
+
+**Улучшения с JS (не единственный путь):**
+
+- мгновенная тема без перезагрузки и закрытие flash (`panel.js`); HTMX-polling
+  Dashboard; поиск/фильтр/сортировка/счётчики/indeterminate/блокировка
+  bulk-кнопок, per-row delete и `window.confirm` (`clients.js`); читаемые
+  ошибки экспорта,
+  диалог QR, диалог `vpn://` с копированием (clipboard + `execCommand`
+  фолбэк для HTTP вне secure context); диалог подтверждения HPK и подсветка
+  грязного Address/MTU (`server.js`); polling и SVG-график + возраст свежести
+  (`monitoring.js`).
+
+**Правила обязательных полей:** любое поле, обязательное для серверной
+мутации, присутствует в HTML **независимо от JS** — `restart_ack` (чекбокс в
+форме Basic всегда), `confirm=regenerate` (чекбокс в форме HPK всегда),
+`confirm=restore` (чекбокс в форме восстановления всегда), `name="action"
+value="…"` (кнопки bulk-формы), обязательный `name` создания. JS не добавляет
+и не убирает обязательные поля — он только окружает их UX.
+
+**Правила `<details>`:** раскрытие — всегда нативный элемент (клавиатура и
+без JS); сервер открывает его по данным (создание — при ошибке/пустом списке,
+Advanced — при ошибках своих полей, управление строкой — при ошибке формы
+этой строки); `summary` стилизуется под кнопку/шеврон, но остаётся
+`summary`.
+
+**Известное ограничение JS-улучшения:** без JS фильтра по статусу нет вовсе.
+С JS при `RuntimeOK=false` online/offline-опции отключены и сервером
+(`disabled`), и guard'ом в `clients.js`; поэтому фильтр не выдаёт неизвестные
+строки за «не в сети». Колонка статуса остаётся честной («Нет опроса»).
+
+## 8. Представление данных
+
+- **`TrafficStats.At`** — время последнего **успешного** опроса счётчиков
+  (`traffic.Rates().At`): ноль — опроса ещё не было (`state.no_data`);
+  ненулевое при `CountersOK=false` — устаревший снимок (`state.stale`; время —
+  в `title`, прошлые значения не выводятся). Питает time-only `HH:MM` в
+  статусной полосе Dashboard (полное `HH:MM:SS` — в `title`) и `title`
+  stale «Последний успешный опрос: …»; видимых stale-note и подписи
+  «Данные на …» нет. В Monitoring отдельного времени счётчиков нет:
+  `GeneratedAt` — только свежесть текущего ответа, поэтому «Данные устарели»
+  выводится без времени, а не с временем страницы.
+- **`ClientCounts.Online` / `ClientCounts.RuntimeOK`** — online считает свежие
+  handshake через `clients.List` (не store); Dashboard показывает
+  `ОНЛАЙН online / total` (напр. `1 / 3`), а полную пару total/enabled держит
+  в `title` (`dash.clients_total_enabled`).
+  `RuntimeOK=false` → `monitoring.no_poll` «Нет опроса», никогда не «0».
+  `Active` (включённые в store) остаётся отдельным фактом; online считает
+  только свежие handshake.
+- **Скорости — Mbps-only, max 2 знака.** `speed` показывает `0 Mbps`,
+  `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 Mbps → `<0.01 Mbps`,
+  никогда ложный `0`; юнитов bps/kbps/Gbps в UI нет — ни в полосе, ни в
+  таблице, ни на тиках/peak/last графика.
+- **Глобальное правило отображаемых quantities.** Не более **2 decimals**;
+  скорости — Mbps-only по правилу выше; объёмы — **MB/GB adaptive** (`bytes`,
+  max 2): `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, далее
+  `1.05 MB`, `950 MB`, `5 GB`; в traffic displays нет KB/KiB/MiB (quota `B`
+  для sub-KB — отдельно); проценты, порты и uptime — целые; IP, версии и
+  timestamps не округляются. Редактируемые form values остаются точными:
+  `quota_gb` для 1 MB — `0.001`, а не 2-знаковое ограничение. Клиентская
+  колонка трафика — отдельная MB-колонка (`Трафик, МБ`/`Traffic, MB`), единица
+  только в заголовке.
+- **Рукопожатие 0 s** — валидный факт (`HandshakeOK=true`,
+  `LastHandshake=0`), а не отсутствие данных; сортировочный сентинел `-1`
+  остаётся только у неизвестного handshake.
+- **Endpoint (связка P0):** `ServerState.Endpoint` — действующий публичный
+  endpoint: настройка store `server.endpoint`, иначе `SERVER_ENDPOINT`
+  процесса; пусто → «Не настроен» + действие. В UI он находится в «Данных
+  системы» Dashboard (при заданном — со ссылкой «Изменить» на
+  `/server#endpoint-field`); статусная полоса показывает interface, online,
+  rates и time. `ClientRow.Endpoint` — отдельный факт: наблюдаемый адрес
+  клиента, в UI — `IP клиента` (host из последнего handshake AWG) в
+  «Сведениях» управления строкой. Закреплено
+  `TestDashboardEndpointEffectiveValue`.
+- Никаких **новых доменных фактов** не появляется: экраны только визуализируют
+  то, что уже производят probe/store/тик трафика. Presentation-поля (`At`,
+  `Online`, `RuntimeOK`, уточнённый `Endpoint`) переносят существующие факты в
+  разметку. Маршруты и поведение бэкенда не меняются (§1).
+
+## 9. Контракт доступности
+
+- **Ориентиры:** `aside.app-sidebar` с `nav aria-label` («Основная
+  навигация»/«Main navigation»), `main#main`; каждая страница — ровно один
+  `h1` (на страницах разделов — в `.page-head`, на auth/error — в
+  `.auth-head`), секции — `section`/`card` с `aria-labelledby` на свой `h2`,
+  внутри — `h3` (блоки управления, полосы, события, история, клиенты).
+- **Skip-link** первым в дереве → `#main` (`tabindex="-1"`); фокус
+  `:focus-visible` — контур `--accent` 2px, у primary/активного сегмента —
+  светлый контур с акцентным кольцом.
+- **Цели касания:** минимальная hit-area — **24×24px** (WCAG 2.2 AA):
+  `.btn-sm`, `.row-check`-label, `.bulk-check`, `.bulk-danger > summary`,
+  `.qr-thumb`, `.row-delivery .btn` (conf/vpn), `.row-delete`,
+  `.flash-close`, `.ack-row`, `.hpk-risk > summary`, `.adv-summary`, ссылка
+  внутри `.server-chip`. Нативные чекбоксы остаются 13–14px и лежат внутри
+  24px-label; `.row-delivery .btn` в карточном режиме — 24×24, `.row-delete` —
+  28×24 (≥24). Это измеряется в Chromium (`ui-measurements.md`), а не
+  предполагается по CSS.
+- **Формы:** поле — управляющий элемент внутри `label.field` с видимой
+  подписью (`.field-label`); чекбоксы-ворота — внутри видимой `label.ack-row`;
+  ошибка поля — `aria-invalid="true"` + `aria-describedby` →
+  `.field-error` с уникальным id; ошибка формы — `.form-error[role=alert]` над
+  формой; `.input[aria-invalid]` получает красную границу. Basic-поля Server
+  несут программно связанный `sr-only`-hint (`hint-basic-*`) в том же
+  `aria-describedby`; `title` остаётся подсказкой указателя.
+- **Статусы:** `.status` = точка + **текст**; точка — декоративный
+  (`::before`, фон), смысл несёт текст — цвет не единственный канал; бейджи
+  тоже текстовые.
+- **Контраст и цветовые роли:** смысловой текст всегда `--text` (`.status`,
+  бейджи, `.field-error`, `.event-sev`, текст `flash-error`, destructive-
+  кнопки); семантический цвет несёт точка, граница или подтон
+  (`.status-*::before`, рамки бейджей и `.danger-zone`, `color-mix`-подложки
+  callout/flash), а не текст. Ссылки — `--accent-text` (в тёмной теме —
+  `--accent-hover`), заливка primary-кнопки и нажатого сегмента —
+  `--accent-fill`; кнопка в `.danger-zone` — контурная (прозрачный фон,
+  граница `--err`, текст `--text`); отключённая кнопка имеет видимое
+  состояние (`.btn:disabled` — прозрачность 0.55, `cursor: not-allowed`).
+  Ошибки полей и severity-метки событий — текст + декоративная точка.
+  Компактные подписи на `--bg`/`--surface-2` переведены на `--text`, чтобы
+  удержать ≥4.5:1; минимальный контраст без brand-mark — 4.76 (light) и 5.41
+  (dark) на 1440px. Текст квоты остаётся `--text` (16.54:1 на `--bg` в
+  фикстуре), тон квоты несёт только `.quota-bar`. Палитра/hex не менялись.
+- **Flash:** `role=status` (для `error` — `role=alert`), текст `error` —
+  `--text`; закрытие — кнопка с `aria-label`, скрытая в `<noscript>`
+  (`base.html`): без JS её действие недоступно.
+- **Диалоги:** нативный `<dialog class="modal">` с `aria-labelledby` и
+  `showModal`; закрытие — `form method=dialog`; при отсутствии поддержки
+  `<dialog>` ссылки ведут на ответ напрямую (фолбэк §7). **HPK** — видимый
+  обязательный чекбокс `confirm=regenerate` (серверная воротка) плюс JS-диалог
+  подтверждения (`server.js`), чья кнопка отмечает чекбокс перед отправкой.
+- **График:** контейнер `role=img` + `aria-label` с диапазоном; `svg`
+  `aria-hidden`; текстовая сводка (Пик/Последнее, диапазон, «Точек: N»)
+  дублирует смысл графика текстом. Суммы трафика в `.mon-strip-total` не
+  `aria-hidden`, рядом — sr-only «Всего».
+- **Таблицы и ростер:** Monitoring — нативная таблица `th scope="col"` +
+  `.mon-table-wrap` как `role="region" tabindex="0"` с `aria-label` и видимым
+  focus-контуром; ≤639px карточки сохраняют метки (`data-label`), скролла нет.
+  Clients — ARIA-таблица `role="table"` (7 `columnheader`/7 `cell` на строку),
+  `aria-owns` связывает раскрывающий блок управления (ребёнка строки
+  `role="row"`) с ячейкой действий; доступные имена чекбокса строки, квоты,
+  QR, per-row delete и summary управления содержат имя клиента. Форма
+  удаления строки живёт внутри `.row-delivery` и вне массовой формы, поэтому
+  формы не вкладываются.
+  Стрелки ↑/↓ — `aria-hidden` рядом с `sr-only` Upload/Download; счётчик
+  выбранных — `aria-live="polite"`; «Выбрать видимых» ограничен видимыми
+  строками.
+- **Движение:** `prefers-reduced-motion: reduce` обнуляет transition/animation.
+- **Адаптивность:** подписи навигации скрываются визуально, но остаются в
+  дереве доступности; широкие таблицы — прокрутка в `.table-wrap`, ростер
+  ≤860px и мобильные карточки Monitoring ≤639px — без горизонтального скролла.
+
+## 10. Верификация
+
+- **Go-тесты:** `go test -race ./...`. Ключевые проверки презентации:
+  - `internal/web/web_test.go` — утверждения по разметке: `TestShellStructure`
+    (состав оболочки, порядок навигации, ровно один `aria-current`,
+    minimal-shell), `TestSharedStateVocabulary` (ключи `state.*` в обоих
+    каталогах + точки `.status-*` в CSS), `TestDashboardTrafficTruthfulness`
+    (fresh/stale/never-polled/clients-no-poll без ложных нулей),
+    `TestDashboardDirectionFrame`, `TestDashboardEventsNotDuplicated`,
+    `TestDashboardStatusStripCompact` (только interface/online/rates/time),
+    `TestDashboardStatusStripNotFactBand` (compact strip вместо band),
+    `TestDashboardResourceBand` (CPU/RAM/Disk, проценты/meters/0%/«—»),
+    `TestPanelCSSDashboardResources` (3 колонки, 4px meter, ≤480 без stack),
+    `TestHumanSpeedMbpsOnly` / `TestMonitoringSpeedFormattingMbps`
+    (Mbps-only max-2 и `<0.01 Mbps`), `TestClientMB` (unitless MB-ячейки),
+    `TestClientsQuotaTone` (тон полосы normal/warn/err, флага нет, sr-only
+    причина), `TestQuotaPairDisplay` (adaptive unit/step-down/no false zero),
+    `TestDisplayQuantitiesMaxTwoDecimals` (max-2), `TestSettingsCompactLayout`
+    (flat sections/columns/order), `TestServerReadinessStates`
+    (в т.ч. запрет «down» при no-poll),
+    `TestServerHPKSeparateSection` (порядок секций),
+    `TestServerBasicHintsAccessible` (aria-describedby у Basic-полей),
+    `TestClientsMutationFormsArePost` / `TestServerMutationFormsArePost`
+    (все мутации — POST), `TestClientsPageStates` (per-row delete-форма вне
+    bulk, без опасной зоны управления), `TestClientsRosterAccessibility`
+    (role=table/rows/cells, aria-owns, имена), `TestZeroSecondHandshake`
+    (0 s ≠ отсутствие), `TestMonitoringJSStaleWordingTruthful`
+    (не подставлять `generated_at` как время счётчиков),
+    `TestMonitoringTotalsExposed`, `TestPaletteHexes` (точные hex +
+    `prefers-color-scheme`), `TestPanelCSSResponsiveNavAndCards`,
+    `TestPanelCSSClientsRoster` (24px targets, 860px cards, contrast),
+    `TestPanelCSSServerSettings` (структура CSS), `TestMonitoringJSNoInnerHTML`
+    / `TestClientsJSNoInnerHTML` (без `innerHTML`), `TestAccessibilityFixes`
+    (live-region свежести, table region, HPK-гейт), `TestTemplateKeysExist`
+    (только литеральные `{{t}}`-ключи, паритет каталогов);
+  - `internal/i18n/i18n_test.go` — `TestKeyParity` (ключи RU ↔ EN),
+    fallback и нормализация языка;
+  - `internal/panel` — факты данных и HTTP: `dashboard_facts_test.go`
+    (действующий endpoint, enabled ≠ online, `Traffic.At`), тесты маршрутов,
+    303/flash, ошибок форм.
+- **JS-фреймворка/раннера тестов нет** — `panel.js`/`clients.js`/`server.js`/
+  `monitoring.js` — vanilla JS без зависимостей; их покрытие — только
+  markup-тестами шаблонов и ручной проверкой в браузере.
+- **Браузерная проверка:** implementation-local Chromium/Playwright: замеры
+  всех ширин 1440/1024/861/860/800/768/390; текущие full-page снимки —
+  1440/1024/390 (плюс clients/dashboard/server 768/800/860/861, manage и
+  clients-bulk-delete 1440/1024/390 — 15:42–15:43; dashboard-system-open-1440
+  и 1440 login — прошлый проход). Settings снят на 1440/1024/390 в 15:23;
+  monitoring — 15:19. Старые 860/800/768 PNG settings/monitoring не выдаются
+  за текущее визуальное доказательство. Измерения, таргеты, контраст и
+  границы доказательств —
+  [`ui-measurements.md`](ui-measurements.md). Это не сертификация
+  скринридером. Файлы 1440px в `README.md`/`docs/assets` — ассеты
+  Dashboard/Clients/Monitoring/Server/Settings; один экспортный кадр
+  остаётся в прежней spacious-вёрстке (см. `ui-measurements.md`).
+- **Чего Go-тесты не доказывают:** фактический рендер на брейкпоинтах,
+  поведение JS в браузере (polling, диалоги, график, буфер обмена), реальный
+  клавиатурный/focus-опыт и работу со скринридером, визуальную иерархию и
+  контраст — это закрывается только браузерной проверкой (и независимой
+  проверкой, если она назначена).
+
+## 11. Границы изменений и владение
+
+- **Без новых:** маршрутов и HTTP-полей, зависимостей (JS — vanilla, HTMX
+  vendored; CSS — собственный), палитры/шрифтов/тем, i18n-паритета (ключи — в
+  ОБОИХ каталогах, только литеральные `{{t}}`).
+- Документы — отдельная зона от кода: правка только `docs/*` не должна
+  сопровождаться изменением шаблонов/CSS/JS/тестов, и наоборот.
+- UI-пакеты обязаны сохранять функциональные контракты
+  `templates-contract.md` (маршруты, имена полей, echo ошибок, flash,
+  auth/сессии, экспорт): настоящий документ описывает, **как** это выводится,
+  но не меняет, **что** выводится и обрабатывается.
+- README — витрина: утверждения остаются верными без правок; скриншоты и
+  `docs/assets` обновляются в docs-пакете, не меняя README-текст.

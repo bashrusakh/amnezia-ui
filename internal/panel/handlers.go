@@ -59,14 +59,17 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 
 	st := awg.Probe(ctx, awg.DefaultInterface, a.log)
 
-	clients, err := a.st.ListClients()
+	clients, err := a.clients.List(ctx)
 	if err != nil {
 		return web.DashboardData{}, err
 	}
-	counts := web.ClientCounts{Total: len(clients)}
-	for _, c := range clients {
-		if c.Enabled {
+	counts := web.ClientCounts{Total: len(clients.Rows), RuntimeOK: clients.RuntimeOK}
+	for _, row := range clients.Rows {
+		if row.Client.Enabled {
 			counts.Active++
+		}
+		if row.Online {
+			counts.Online++
 		}
 	}
 
@@ -84,10 +87,21 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 		})
 	}
 
+	// Действующий endpoint: настройка store, иначе SERVER_ENDPOINT процесса
+	// (server.View без awg0.conf endpoint не резолвит).
+	endpoint, ok, err := a.st.GetSetting(store.KeyServerEndpoint)
+	if err != nil {
+		return web.DashboardData{}, err
+	}
+	if !ok {
+		endpoint = a.cfg.ServerEndpoint
+	}
+
 	server := web.ServerState{
 		InterfaceUp: st.Present,
 		Version:     a.awgVersion,
 		Uptime:      time.Since(a.startedAt),
+		Endpoint:    endpoint,
 		Port:        st.ListenPort,
 	}
 	if st.Present {
@@ -104,6 +118,7 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 		Traffic: a.trafficStats(rates),
 		Clients: counts,
 		Events:  items,
+		System:  a.systemStats(),
 	}, nil
 }
 

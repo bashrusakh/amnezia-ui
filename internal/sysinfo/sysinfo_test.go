@@ -1,0 +1,284 @@
+package sysinfo
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseProcStat(t *testing.T) {
+	const fixture = `cpu  100 20 30 800 50 10 5 5 7 9
+cpu0 50 10 15 400 25 5 2 3 0 0
+cpu1 50 10 15 400 25 5 3 2 0 0
+intr 12345 0 0
+ctxt 999
+btime 1700000000
+processes 4242
+`
+	got, err := parseProcStat(strings.NewReader(fixture))
+	if err != nil {
+		t.Fatalf("parseProcStat: %v", err)
+	}
+	// user+nice+system+idle+iowait+irq+softirq+steal (guest/guest_nice excluded).
+	if got.total != 1020 {
+		t.Errorf("total = %d, want 1020", got.total)
+	}
+	if want := uint64(1020 - 800 - 50); got.busy != want {
+		t.Errorf("busy = %d, want %d (idle+iowait excluded)", got.busy, want)
+	}
+	if got.cores != 2 {
+		t.Errorf("cores = %d, want 2", got.cores)
+	}
+}
+
+func TestParseProcStatRejectsMalformed(t *testing.T) {
+	for name, fixture := range map[string]string{
+		"empty":         "",
+		"not aggregate": "intr 1 2 3\n",
+		"truncated":     "cpu 1 2 3\n",
+		"bad tick":      "cpu 1 2 3 4 nope\n",
+		"zero ticks":    "cpu 0 0 0 0\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseProcStat(strings.NewReader(fixture)); err == nil {
+				t.Fatalf("parseProcStat(%q) succeeded, want error", fixture)
+			}
+		})
+	}
+}
+
+func TestCPUPercent(t *testing.T) {
+	t.Run("delta over real window", func(t *testing.T) {
+		prev := cpuTimes{busy: 170, total: 1020}
+		cur := cpuTimes{busy: 370, total: 2020}
+		got, ok := cpuPercent(prev, cur)
+		if !ok {
+			t.Fatal("cpuPercent reported no window")
+		}
+		if got != 20 {
+			t.Errorf("percent = %d, want 20", got)
+		}
+	})
+
+	t.Run("idle window is a real zero", func(t *testing.T) {
+		got, ok := cpuPercent(cpuTimes{busy: 10, total: 100}, cpuTimes{busy: 10, total: 200})
+		if !ok || got != 0 {
+			t.Errorf("cpuPercent = (%d, %v), want (0, true)", got, ok)
+		}
+	})
+
+	t.Run("clamped to 100", func(t *testing.T) {
+		got, ok := cpuPercent(cpuTimes{}, cpuTimes{busy: 250, total: 200})
+		if !ok || got != 100 {
+			t.Errorf("cpuPercent = (%d, %v), want (100, true)", got, ok)
+		}
+	})
+
+	t.Run("counter reset or no ticks", func(t *testing.T) {
+		for name, cur := range map[string]cpuTimes{
+			"same total": {busy: 10, total: 100},
+			"lower":      {busy: 5, total: 90},
+			"busy reset": {busy: 1, total: 200},
+		} {
+			t.Run(name, func(t *testing.T) {
+				if _, ok := cpuPercent(cpuTimes{busy: 10, total: 100}, cur); ok {
+					t.Errorf("cpuPercent accepted impossible delta %+v", cur)
+				}
+			})
+		}
+	})
+}
+
+func TestParseMeminfo(t *testing.T) {
+	t.Run("MemAvailable", func(t *testing.T) {
+		const fixture = `MemTotal:       16384000 kB
+MemFree:         1000000 kB
+MemAvailable:    8192000 kB
+Buffers:          200000 kB
+Cached:          3000000 kB
+SwapTotal:       4096000 kB
+`
+		got, err := parseMeminfo(strings.NewReader(fixture))
+		if err != nil {
+			t.Fatalf("parseMeminfo: %v", err)
+		}
+		if got.total != 16384000*1024 {
+			t.Errorf("total = %d, want %d", got.total, uint64(16384000*1024))
+		}
+		if want := uint64((16384000 - 8192000) * 1024); got.used != want {
+			t.Errorf("used = %d, want %d", got.used, want)
+		}
+		if pct := percent(got.used, got.total); pct != 50 {
+			t.Errorf("percent = %d, want 50", pct)
+		}
+	})
+
+	t.Run("fallback without MemAvailable", func(t *testing.T) {
+		const fixture = `MemTotal:       1000000 kB
+MemFree:         200000 kB
+Buffers:         100000 kB
+Cached:          300000 kB
+`
+		got, err := parseMeminfo(strings.NewReader(fixture))
+		if err != nil {
+			t.Fatalf("parseMeminfo: %v", err)
+		}
+		if want := uint64((1000000 - 600000) * 1024); got.used != want {
+			t.Errorf("used = %d, want %d (free+buffers+cached available)", got.used, want)
+		}
+	})
+
+	t.Run("available above total is clamped", func(t *testing.T) {
+		got, err := parseMeminfo(strings.NewReader("MemTotal: 1000 kB\nMemAvailable: 2000 kB\n"))
+		if err != nil {
+			t.Fatalf("parseMeminfo: %v", err)
+		}
+		if got.used != 0 {
+			t.Errorf("used = %d, want 0", got.used)
+		}
+	})
+
+	for name, fixture := range map[string]string{
+		"no total":     "MemAvailable: 100 kB\n",
+		"no available": "MemTotal: 1000 kB\nBuffers: 1 kB\n",
+		"bad value":    "MemTotal: nope kB\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseMeminfo(strings.NewReader(fixture)); err == nil {
+				t.Fatalf("parseMeminfo(%q) succeeded, want error", fixture)
+			}
+		})
+	}
+}
+
+func TestDiskUsageTempDir(t *testing.T) {
+	dir := t.TempDir()
+	used, total, err := diskUsage(dir)
+	if err != nil {
+		t.Fatalf("diskUsage: %v", err)
+	}
+	if total == 0 {
+		t.Fatal("total = 0 on a real filesystem")
+	}
+	if used > total {
+		t.Fatalf("used = %d > total = %d", used, total)
+	}
+	if pct := percent(used, total); pct < 0 || pct > 100 {
+		t.Errorf("percent = %d, want 0..100", pct)
+	}
+	if _, _, err := diskUsage(filepath.Join(dir, "missing")); err == nil {
+		t.Error("diskUsage on missing path succeeded, want error")
+	}
+}
+
+func TestPercent(t *testing.T) {
+	tests := []struct {
+		used, total uint64
+		want        int
+	}{
+		{0, 0, 0},
+		{0, 100, 0},
+		{1, 100, 1},
+		{1, 3, 33},
+		{2, 3, 67},
+		{100, 100, 100},
+		{200, 100, 100},
+		{^uint64(0) - 1, ^uint64(0), 100},
+	}
+	for _, tc := range tests {
+		if got := percent(tc.used, tc.total); got != tc.want {
+			t.Errorf("percent(%d, %d) = %d, want %d", tc.used, tc.total, got, tc.want)
+		}
+	}
+}
+
+func TestSamplerSnapshot(t *testing.T) {
+	proc := t.TempDir()
+	writeFixture(t, filepath.Join(proc, "stat"), `cpu  100 20 30 800 50 10 5 5 0 0
+cpu0 50 10 15 400 25 5 2 3 0 0
+cpu1 50 10 15 400 25 5 3 2 0 0
+`)
+	writeFixture(t, filepath.Join(proc, "meminfo"), "MemTotal: 1000 kB\nMemAvailable: 250 kB\n")
+
+	s, err := New(Options{DiskPath: t.TempDir(), ProcRoot: proc, Interval: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	s.refresh()
+	snap := s.Snapshot()
+	if snap.CPU.Available {
+		t.Error("first CPU sample must be a baseline, not a utilization value")
+	}
+	if snap.CPU.Cores != 2 {
+		t.Errorf("cores = %d, want 2", snap.CPU.Cores)
+	}
+	if !snap.RAM.Available || snap.RAM.Percent != 75 || snap.RAM.TotalBytes != 1000*1024 {
+		t.Errorf("RAM = %+v, want available 75%% of 1000 KiB", snap.RAM)
+	}
+	if !snap.Disk.Available || snap.Disk.TotalBytes == 0 {
+		t.Errorf("Disk = %+v, want available real filesystem", snap.Disk)
+	}
+
+	// Второе чтение: busy +200, total +1000 → 20%.
+	writeFixture(t, filepath.Join(proc, "stat"), `cpu  300 20 30 1600 50 10 5 5 0 0
+cpu0 150 10 15 800 25 5 2 3 0 0
+cpu1 150 10 15 800 25 5 3 2 0 0
+`)
+	s.refresh()
+	snap = s.Snapshot()
+	if !snap.CPU.Available || snap.CPU.Percent != 20 {
+		t.Errorf("CPU = %+v, want available 20%%", snap.CPU)
+	}
+}
+
+func TestSamplerUnavailableMetrics(t *testing.T) {
+	s, err := New(Options{DiskPath: t.TempDir(), ProcRoot: t.TempDir(), Interval: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.refresh()
+	snap := s.Snapshot()
+	if snap.CPU.Available || snap.RAM.Available {
+		t.Errorf("missing procfs must stay unavailable: %+v", snap)
+	}
+	// Диск не зависит от procfs.
+	if !snap.Disk.Available {
+		t.Errorf("Disk = %+v, want available", snap.Disk)
+	}
+}
+
+func TestNewRequiresDiskPath(t *testing.T) {
+	if _, err := New(Options{ProcRoot: t.TempDir()}); err == nil {
+		t.Fatal("New without DiskPath succeeded, want error")
+	}
+}
+
+func TestRunStopsOnCancel(t *testing.T) {
+	s, err := New(Options{DiskPath: t.TempDir(), ProcRoot: t.TempDir(), Interval: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not stop after context cancellation")
+	}
+}
+
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}

@@ -22,7 +22,7 @@
 
 </div>
 
-![Раздел «Сервер»: параметры AWG 3.x и текущий конфиг](docs/assets/server.jpg)
+![Раздел «Сервер»: готовность, публикация и базовые параметры интерфейса](docs/assets/server.jpg)
 
 ## Зачем это
 
@@ -50,12 +50,22 @@ AmneziaWG — VPN-протокол на базе WireGuard. Панель зак�
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/clients.jpg" alt="Список клиентов" width="100%"><br>
-      <sub><b>Клиенты</b> — список, статусы и массовые действия.</sub>
+      <img src="docs/assets/dashboard.jpg" alt="Обзор: статусная полоса, ресурсы ЦП, ОЗУ и диска, трафик и события" width="100%"><br>
+      <sub><b>Обзор</b> — состояние сервера, ресурсы ЦП, ОЗУ и диска (загрузка и занято/всего), текущий трафик и события.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/server-settings.jpg" alt="Настройки сервера" width="100%"><br>
-      <sub><b>Сервер</b> — Basic-параметры и текущий конфиг.</sub>
+      <img src="docs/assets/clients.jpg" alt="Клиенты: компактный ростер, статусы и массовые действия" width="100%"><br>
+      <sub><b>Клиенты</b> — статусы, выдача конфигов и массовые действия.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/monitoring.jpg" alt="Мониторинг: свежесть, короткая история и клиенты" width="100%"><br>
+      <sub><b>Мониторинг</b> — свежесть, история и клиенты.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/server-settings.jpg" alt="Сервер: HeaderProtectionKey и раздел диагностики" width="100%"><br>
+      <sub><b>Сервер</b> — HPK и раздел диагностики текущего конфига.</sub>
     </td>
   </tr>
   <tr>
@@ -65,7 +75,7 @@ AmneziaWG — VPN-протокол на базе WireGuard. Панель зак�
     </td>
     <td align="center" width="50%">
       <img src="docs/assets/login.jpg" alt="Вход в панель" width="100%"><br>
-      <sub><b>Вход</b> — bootstrap-настройка и сессии.</sub>
+      <sub><b>Вход</b> — авторизация администратора и сессии.</sub>
     </td>
   </tr>
 </table>

@@ -74,6 +74,7 @@ func (a *App) trafficStats(r traffic.Rates) web.TrafficStats {
 		RXBytes: r.RXBytes, TXBytes: r.TXBytes,
 		RxBps: r.RxBps, TxBps: r.TxBps,
 		CountersOK: r.OK,
+		At:         r.At,
 	}
 }
 

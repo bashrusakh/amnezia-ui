@@ -102,7 +102,7 @@ type ServerState struct {
 	InterfaceUp bool          // фактически поднят awg0
 	Version     string        // версия AWG; пусто → «—»
 	Uptime      time.Duration // uptime интерфейса/контейнера; 0 → «—»
-	Endpoint    string        // публичный адрес без порта; пусто → «—»
+	Endpoint    string        // действующий публичный endpoint "host[:port]"; пусто → «—»
 	Port        string        // UDP-порт; пусто → «—»
 	Interface   string        // имя интерфейса, напр. "awg0"; пусто → «—»
 }
@@ -119,12 +119,19 @@ type TrafficStats struct {
 	RxBps      uint64
 	TxBps      uint64
 	CountersOK bool
+	// At — время последнего успешного опроса счётчиков (traffic.Rates().At);
+	// ноль — опроса ещё не было, ненулевое при CountersOK=false — устаревший снимок.
+	At time.Time
 }
 
 // ClientCounts — счётчики клиентов Dashboard.
 type ClientCounts struct {
 	Total  int
-	Active int
+	Active int // включённые клиенты (store.Enabled), это не «online»
+	// Online — свежий handshake по clients.List; при RuntimeOK=false всегда 0.
+	Online int
+	// RuntimeOK — опрос awg был доступен; false → Online неизвестен, не «0 online».
+	RuntimeOK bool
 }
 
 // EventItem — строка журнала событий; Message уже переведён вызывающей стороной.
@@ -134,6 +141,42 @@ type EventItem struct {
 	Message  string
 }
 
+// SystemStats — системные метрики хоста/VM для Dashboard.
+// Каждая метрика несёт Available: false — значение неизвестно (UI рендерит
+// «—»), а нули не выдаются за факту.
+type SystemStats struct {
+	CPU  CPUStats
+	RAM  RAMStats
+	Disk DiskStats
+}
+
+// CPUStats — загрузка CPU за окно фонового сэмплера (реальная дельта, не
+// мгновенный снимок). Percent ограничен 0–100.
+type CPUStats struct {
+	Available bool
+	Percent   int
+	Cores     int // число CPU в /proc/stat; 0 → «—»
+}
+
+// RAMStats — память хоста: UsedBytes = TotalBytes − MemAvailable
+// (fallback при старом ядре — MemFree + Buffers + Cached).
+// Percent ограничен 0–100.
+type RAMStats struct {
+	Available  bool
+	UsedBytes  uint64
+	TotalBytes uint64
+	Percent    int
+}
+
+// DiskStats — занятость файловой системы, содержащей каталог состояния AWG
+// (host volume, не overlay контейнера). Percent ограничен 0–100.
+type DiskStats struct {
+	Available  bool
+	UsedBytes  uint64
+	TotalBytes uint64
+	Percent    int
+}
+
 // DashboardData — страница /dashboard и фрагмент dashboard-status.
 type DashboardData struct {
 	Base
@@ -141,6 +184,7 @@ type DashboardData struct {
 	Traffic TrafficStats
 	Clients ClientCounts
 	Events  []EventItem // новые первыми, максимум ~10
+	System  SystemStats
 }
 
 // ClientRow — строка списка клиентов (/clients, Этап 3).

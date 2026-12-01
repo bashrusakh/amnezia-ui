@@ -1,7 +1,9 @@
 {{define "content"}}
 <header class="page-head">
   <h1>{{t "dashboard.title"}}</h1>
-  <p class="sub">{{t "dashboard.sub"}}</p>
+  <div class="page-actions">
+    <a class="btn btn-ghost btn-sm" href="/monitoring">{{t "nav.monitoring"}} <span aria-hidden="true">→</span></a>
+  </div>
 </header>
 <div id="dash-status" hx-get="/dashboard/status" hx-trigger="every 10s" hx-swap="innerHTML">
 {{template "dashboard-status" .}}

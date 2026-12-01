@@ -53,6 +53,9 @@ type Options struct {
 	// квота/лимиты/тик/мониторинг; обязателен — маршруты ограничений и
 	// мониторинга не могут существовать без владельца (§6, §10).
 	Traffic *traffic.Service
+	// System — фоновый сэмплер системных метрик Dashboard (CPU/RAM/диск).
+	// Необязателен: nil → метрики недоступны, UI рендерит «—».
+	System SystemSampler
 	// AwgDir — каталог состояния awg (awg0.conf, *.key): источник бэкапа и
 	// цель восстановления (ТЗ §11, контракт §15). Обязателен — маршруты
 	// backup/restore не могут существовать без каталога состояния.
@@ -89,6 +92,8 @@ type App struct {
 
 	// traffic — домен учёта/ограничений (Этап 5).
 	traffic *traffic.Service
+	// system — опциональный источник снимка CPU/RAM/диска для Dashboard.
+	system SystemSampler
 
 	// awgDir — каталог состояния awg (awg0.conf, *.key) для backup/restore.
 	awgDir string
@@ -154,6 +159,7 @@ func New(opts Options) (*App, error) {
 		clients:   opts.Clients,
 		server:    opts.Server,
 		traffic:   opts.Traffic,
+		system:    opts.System,
 		awgDir:    opts.AwgDir,
 		runtime:   opts.Runtime,
 		confLock:  confLock,

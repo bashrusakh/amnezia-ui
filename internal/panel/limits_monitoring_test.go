@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -144,8 +145,12 @@ func TestMonitoringRoutes(t *testing.T) {
 	if ct := body.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("content-type = %q, want json", ct)
 	}
+	rawJSON, err := io.ReadAll(body.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
 	var payload monitoringResponse
-	if err := json.NewDecoder(body.Body).Decode(&payload); err != nil {
+	if err := json.Unmarshal(rawJSON, &payload); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if payload.HistoryIntervalSec <= 0 {
@@ -156,6 +161,17 @@ func TestMonitoringRoutes(t *testing.T) {
 	}
 	if payload.GeneratedAt == "" {
 		t.Error("generated_at missing")
+	}
+	var shape map[string]json.RawMessage
+	if err := json.Unmarshal(rawJSON, &shape); err != nil {
+		t.Fatalf("decode shape: %v", err)
+	}
+	var iface map[string]json.RawMessage
+	if err := json.Unmarshal(shape["interface"], &iface); err != nil {
+		t.Fatalf("decode interface: %v", err)
+	}
+	if _, ok := iface["peers"]; !ok {
+		t.Error("interface.peers missing from monitoring JSON")
 	}
 }
 
