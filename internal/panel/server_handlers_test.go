@@ -118,6 +118,60 @@ func TestServerDataMapsDomainToPage(t *testing.T) {
 	}
 }
 
+func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
+	for _, tc := range []struct {
+		name, addr, link string
+		known, required bool
+	}{
+		{"matching", "3: awg0 inet 10.8.1.0/24 scope global awg0\n", "3: awg0: <UP> mtu 1420 qdisc fq_codel\n", true, false},
+		{"probe-failed", "3: awg0 inet 10.8.1.0/24 scope global awg0\n", "", false, false},
+		{"partial-with-drift", "", "3: awg0: <UP> mtu 1300 qdisc fq_codel\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+			sess := e.completeSetup(testUser, testPass)
+			initial := e.view(t)
+			if _, err := e.srv.ApplyBasic(context.Background(), server.BasicInput{
+				Basic: server.Basic{ListenPort: initial.Basic.ListenPort, Address: initial.Basic.Address,
+					MTU: "1420", DNS: initial.Basic.DNS, Endpoint: initial.Basic.Endpoint},
+				RestartAck: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			e.fakeAWG.IPAddr, e.fakeAWG.IPLink = tc.addr, tc.link
+			if tc.name == "probe-failed" {
+				e.fakeAWG.Fail["ip -o link show dev awg0"] = errors.New("unavailable")
+			}
+			v := e.view(t)
+			data := buildServerData(web.NewBase(web.PageServer, i18n.LangRU, web.ThemeSystem),
+				i18n.LangRU, "", v, nil, nil, nil, nil)
+			if data.RestartKnown != tc.known || data.RestartRequired != tc.required {
+				t.Fatalf("mapped restart state known=%v required=%v", data.RestartKnown, data.RestartRequired)
+			}
+			for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+				rec := e.do("GET", "/server", nil, sess, &http.Cookie{Name: CookieLang, Value: lang})
+				body := rec.Body.String()
+				key := "server.ready.restart_unknown"
+				if tc.required { key = "server.ready.restart_required" } else if tc.known { key = "server.ready.restart_not_required" }
+				if !strings.Contains(body, i18n.T(lang, key)) {
+					t.Errorf("%s page does not show %s", lang, key)
+				}
+			}
+			form := basicForm(v.Basic)
+			form.Set("mtu", "1300")
+			form.Set("listen_port", "0") // rejected; pending Address/MTU still requires acknowledgement
+			rec := e.do("POST", "/server/basic", form, sess)
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, i18n.T(i18n.LangRU, "server.restart.text")) {
+				t.Errorf("failed POST lost restart warning: status=%d", rec.Code)
+			}
+			if !strings.Contains(body, `name="mtu" value="1300"`) {
+				t.Error("failed POST did not echo pending MTU")
+			}
+		})
+	}
+}
+
 // events — события журнала заданного типа (новые первыми).
 func (e *env) events(t *testing.T, typ string) []store.Event {
 	t.Helper()

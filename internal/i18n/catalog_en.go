@@ -353,6 +353,7 @@ var catalogEN = map[string]string{
 	"server.ready.restart":                 "Restart",
 	"server.ready.restart_required":        "Required",
 	"server.ready.restart_not_required":    "Not required",
+	"server.ready.restart_unknown":         "Unknown",
 
 	// P4: basic-form groups and the quiet restart checkbox hint.
 	"server.group.publish":      "Publication and export",

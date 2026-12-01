@@ -215,7 +215,7 @@ web.ServerData{ Base;
                 Basic    web.ServerBasicForm;    // форма основных параметров
                 Advanced web.ServerAdvancedForm; // форма Advanced AWG 3.x
                 HPK      web.ServerHPKForm;      // форма регенерации ключа
-                RestartRequired, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
+                RestartRequired, RestartKnown, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
                 AWGVersion string;               // `awg --version`, пусто → «—»
                 Config string }                  // read-only просмотр [Interface]
 
@@ -237,7 +237,8 @@ web.ServerHPKForm{ Confirm string; Errors map[string]string }
 - `HeaderProtectionKey` в форме отсутствует: ввод запрещён, ключ только регенерируется (§12.5). `HPKSet=true` — ключ в конфиге есть (для предупреждения «S1–S4 ≥ 12»).
 - `Config` — секция `[Interface]` исходными байтами, но со строками `PrivateKey = (hidden)` и `HeaderProtectionKey = (hidden)` (та же маска, что у `awg show`); `[Peer]`-секции в просмотр не входят.
 - `ConfigOK=false` — `awg0.conf` ещё не создан: страница всё равно рендерится (200), причина — в `Basic.Errors["_form"] = err.no_config`; значения полей пустые.
-- **`RestartRequired`** — применение/сохранение потребует (либо требовало, но не удалось) контролируемого перезапуска `awg0`. Флаг складывается из двух НЕЗАВИСИМЫХ частей: (1) **дрейф-часть** — конфиг разошёлся с живым интерфейсом по `Address`/`MTU`, и вычисляется ТОЛЬКО по факту УСПЕШНОГО опроса `ip`: `RuntimeOK=false` ⇒ дрейф-часть не вычисляется и не утверждается (отсутствие опроса ≠ расхождение, §3.4); (2) **pending-часть** — в форме правятся `Address`/`MTU`, показывается ВСЕГДА, независимо от доступности опроса. `RestartRequired = дрейф ∨ pending`. UI обязан показывать предупреждение при `true` и требовать чекбокс подтверждения в форме basic.
+- **`RestartRequired`** — подтверждённое расхождение `Address`/`MTU` с live-интерфейсом либо pending-правка этих полей. Pending-правка показывается независимо от runtime probe; подтверждённый drift требует успешного probe и хотя бы одного фактического несовпадения.
+- **`RestartKnown`** — отсутствие drift можно подтвердить только при наличии конфига, успешном probe и непустых ожидаемых и фактических `Address` и `MTU`. Если этого основания нет и pending-правка не требует restart, UI показывает неизвестное состояние, а не «Не требуется». Пустой MTU в конфиге остаётся неизвестным: его awg-quick default здесь не выводится.
 - Домен: `internal/server.Service` — валидация ДО применения, затем протокол A7: атомарная запись `awg0.conf` → применение (`awg syncconf` либо `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **одной транзакцией на весь батч** (инвариант A7: частичной записи настроек не бывает); сбой шага → откат файла и компенсация runtime + событие `server_apply_failed`. Запись конфига сериализована общим `sync.Locker` с доменом клиентов (read-modify-write одного файла, §3.4).
 
 ### 12.2 Маршруты

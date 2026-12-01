@@ -354,6 +354,7 @@ var catalogRU = map[string]string{
 	"server.ready.restart":                 "Перезапуск",
 	"server.ready.restart_required":        "Требуется",
 	"server.ready.restart_not_required":    "Не требуется",
+	"server.ready.restart_unknown":         "Неизвестно",
 
 	// P4: группы основной формы и спокойная подсказка чекбокса перезапуска.
 	"server.group.publish":      "Публикация и экспорт",

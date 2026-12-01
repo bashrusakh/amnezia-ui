@@ -19,7 +19,7 @@
 {{end}}    </span>
     <span class="server-chip" role="listitem">
       <span class="server-chip-label">{{t "server.ready.restart"}}</span>
-      <span class="status {{if .RestartRequired}}status-degraded{{else}}status-ok{{end}}">{{if .RestartRequired}}{{t "server.ready.restart_required"}}{{else}}{{t "server.ready.restart_not_required"}}{{end}}</span>
+      <span class="status {{if .RestartRequired}}status-degraded{{else if .RestartKnown}}status-ok{{else}}status-unknown{{end}}">{{if .RestartRequired}}{{t "server.ready.restart_required"}}{{else if .RestartKnown}}{{t "server.ready.restart_not_required"}}{{else}}{{t "server.ready.restart_unknown"}}{{end}}</span>
     </span>
   </div>
 </header>
@@ -73,7 +73,8 @@
 
     <div class="ack-block{{if $restartWarn}} is-required{{end}}" id="restart-block">
 {{if $restartWarn}}      <p class="callout">{{t "server.restart.text"}}</p>
-{{else}}      <p class="field-hint">{{t "server.restart.quiet_hint"}}</p>
+{{else if .RestartKnown}}      <p class="field-hint">{{t "server.restart.quiet_hint"}}</p>
+{{else}}      <p class="field-hint">{{t "server.ready.restart_unknown"}}</p>
 {{end}}      <label class="ack-row">
         <input type="checkbox" name="restart_ack" value="1"{{if fieldError .Basic.Errors "restart_ack"}} aria-invalid="true" aria-describedby="err-basic-restart_ack"{{end}}>
         <span>{{t "server.restart.ack_label"}}</span>

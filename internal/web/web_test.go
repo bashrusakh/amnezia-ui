@@ -141,7 +141,7 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
-		RestartRequired: true, RuntimeOK: true, ConfigOK: true,
+		RestartRequired: true, RestartKnown: true, RuntimeOK: true, ConfigOK: true,
 		ExportEndpointSet: true, HPKSet: true,
 		AWGVersion: "1.0.20261101",
 		Config: "[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = (hidden)\n" +
@@ -3728,6 +3728,7 @@ func TestServerRestartStates(t *testing.T) {
 
 	// Без перезапуска — тихая подсказка вместо предупреждения; чекбокс на месте.
 	data.RestartRequired = false
+	data.RestartKnown = true
 	html = renderServerPage(t, i18n.LangRU, data)
 	mustContain(t, "server/readiness-no-restart", html, []string{
 		i18n.T(i18n.LangRU, "server.ready.restart_not_required"),
@@ -3740,6 +3741,15 @@ func TestServerRestartStates(t *testing.T) {
 	})
 	if strings.Contains(basicForm, warn) || strings.Contains(basicForm, `is-required`) {
 		t.Error("no restart state, but the form shows a warning")
+	}
+
+	data.RestartKnown = false
+	html = renderServerPage(t, i18n.LangRU, data)
+	mustContain(t, "server/readiness-restart-unknown", html, []string{
+		i18n.T(i18n.LangRU, "server.ready.restart_unknown"),
+	})
+	if strings.Contains(html, i18n.T(i18n.LangRU, "server.ready.restart_not_required")) {
+		t.Error("unknown restart state must not claim restart is unnecessary")
 	}
 
 	// Ошибка restart_ack снова включает предупреждение и акцент чекбокса

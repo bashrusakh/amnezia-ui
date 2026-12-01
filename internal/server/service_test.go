@@ -887,8 +887,19 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View: %v", err)
 	}
-	if v4.RuntimeOK || v4.RestartRequired {
+	if v4.RuntimeOK || v4.RestartRequired || v4.RestartKnown {
 		t.Errorf("unavailable probe must not claim drift: %+v", v4)
+	}
+	// Успешный probe без одного из сравниваемых полей не подтверждает
+	// отсутствие drift (в частности, конфигурационный MTU может быть optional).
+	h.fake.Fail = nil
+	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> qdisc fq_codel\n"
+	v5, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View with partial link state: %v", err)
+	}
+	if !v5.RuntimeOK || v5.RestartKnown {
+		t.Errorf("partial link state must remain unknown: %+v", v5)
 	}
 }
 

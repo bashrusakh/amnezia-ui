@@ -113,9 +113,13 @@ func buildServerData(
 		Config:            view.Config,
 		HPKSet:            view.HPKSet,
 		RestartRequired:   view.RestartRequired,
+		RestartKnown:      view.RestartKnown,
 	}
 	if pending != nil {
-		data.RestartRequired = data.RestartRequired || server.RestartNeeded(view.Basic, *pending)
+		if server.RestartNeeded(view.Basic, *pending) {
+			data.RestartRequired = true
+			data.RestartKnown = true
+		}
 	}
 	if !view.ConfigOK {
 		// Страница отдаётся (GET → 200), причина — в _form основной формы.

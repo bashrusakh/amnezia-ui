@@ -403,6 +403,7 @@ type ServerData struct {
 	Advanced          ServerAdvancedForm
 	HPK               ServerHPKForm
 	RestartRequired   bool
+	RestartKnown      bool
 	RuntimeOK         bool
 	ConfigOK          bool
 	ExportEndpointSet bool
