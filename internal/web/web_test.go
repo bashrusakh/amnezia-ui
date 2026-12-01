@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"io/fs"
 	"net/http/httptest"
@@ -140,7 +141,8 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
-		RestartRequired: true, RuntimeOK: true, ConfigOK: true, HPKSet: true,
+		RestartRequired: true, RuntimeOK: true, ConfigOK: true,
+		ExportEndpointSet: true, HPKSet: true,
 		AWGVersion: "1.0.20261101",
 		Config: "[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = (hidden)\n" +
 			"HeaderProtectionKey = (hidden)\nJc = 4",
@@ -314,7 +316,7 @@ func TestPagesRender(t *testing.T) {
 			"alice", "10.8.1.5", "1m", "&lt;0.01",
 			"онлайн", "Отключён",
 			// Видимые лимиты скорости и квота: единица один раз на пару.
-			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB · 84%",
+			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB", "84%",
 			`id="qr-dialog"`, `id="vpn-dialog"`, `method="post"`,
 		}},
 		{PageServer, func(lang string) any { return sampleServer(lang) }, []string{
@@ -329,7 +331,7 @@ func TestPagesRender(t *testing.T) {
 			i18n.T(i18n.LangRU, "server.ready.title"),
 			i18n.T(i18n.LangRU, "server.ready.config_found"),
 			i18n.T(i18n.LangRU, "server.ready.iface_ok"),
-			i18n.T(i18n.LangRU, "server.ready.export_ready"),
+			i18n.T(i18n.LangRU, "server.ready.export_endpoint_set"),
 			i18n.T(i18n.LangRU, "server.ready.restart_required"),
 			i18n.T(i18n.LangRU, "server.group.publish"),
 			i18n.T(i18n.LangRU, "awg.interface"),
@@ -976,7 +978,7 @@ func TestClientsPageStates(t *testing.T) {
 			i18n.T(i18n.LangRU, "clients.col.actions"),
 			"alice", "10.8.1.5", "онлайн", "1m",
 			"&lt;0.01", "0",
-			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB · 84%",
+			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB", "84%",
 			"Отключён", "—",
 		})
 		// Ровно одна ZIP-ссылка — в шапке страницы; в тулбаре дубля нет.
@@ -1080,9 +1082,9 @@ func TestClientsPageStates(t *testing.T) {
 			t.Errorf("limit placeholder cells = %d, want 0 (columns are filled)", n)
 		}
 		mustContain(t, "clients/limits-quota", html, []string{
-			"↓ 20 / ↑ 5 Mbps",                                  // alice: unit once per pair (§6.1)
-			"Без лимита",                                       // bob: 0/0 = без лимита направления
-			"4.2 / 5 GB · 84%",                                 // alice: gbnum + percent (§6.2)
+			"↓ 20 / ↑ 5 Mbps",   // alice: unit once per pair (§6.1)
+			"Без лимита",        // bob: 0/0 = без лимита направления
+			"4.2 / 5 GB", "84%", // quota value and independent percent (§6.2)
 			"Ежемесячно",                                       // период квоты
 			"Рукопожатий не было",                              // handshake: честное отсутствие
 			"10.8.1.5/32",                                      // AllowedIPs отдельно от endpoint
@@ -1483,7 +1485,7 @@ func TestClientsCompactUnits(t *testing.T) {
 	limits := html[limitsAt : limitsAt+limitsEnd]
 	mustContain(t, "clients/limits/units", limits, []string{
 		"↓ 20 / ↑ 5 Mbps",
-		"4.2 / 5 GB · 84%",
+		"4.2 / 5 GB", "84%",
 	})
 	if n := strings.Count(limits, "Mbps"); n != 1 {
 		t.Errorf("rate unit Mbps count = %d, want 1", n)
@@ -1919,6 +1921,172 @@ function check(r, state, text) {
 			cmd.Stdin = strings.NewReader(string(input))
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("polling behavior: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestMonitoringPollingLifecycle(t *testing.T) {
+	node := requireNode(t)
+	src, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src, abort} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const timers = new Map(); let timerID = 0, tick, intervalMs = 0, ignoreAbort = false;
+global.setTimeout = fn => { const id = ++timerID; timers.set(id, fn); return id; };
+global.clearTimeout = id => timers.delete(id);
+function fireTimer(id) { const fn = timers.get(id); if (!fn) throw Error('timer not pending'); timers.delete(id); fn(); }
+class AC {
+  constructor() { const listeners = []; this.signal = {addEventListener: (_, fn) => listeners.push(fn)}; this.listeners = listeners; }
+  abort() { this.listeners.forEach(fn => fn()); }
+}
+const fresh = {attrs: {'data-generated-at': '', 'data-stale': 'stale', 'data-offline': 'offline', 'data-updated': 'updated'},
+  classList: {toggle() {}}, getAttribute(k) { return this.attrs[k] || null; }};
+const label = {textContent: ''}, updated = {textContent: '', getAttribute() { return '—'; }};
+const chart = {clientWidth: 320, getAttribute(k) { return k === 'data-interval' ? '10' : 'empty'; },
+  querySelector() { return null; }, setAttribute() {}};
+const warning = {hidden: true, textContent: '', getAttribute() { return 'runtime off'; }};
+const online = {textContent: '', getAttribute(k) { return k === 'data-no-poll' ? 'no poll' : null; }};
+const button = {addEventListener(_, fn) { this.click = fn; }};
+const nodes = {'mon-chart': chart, 'mon-updated': updated, 'mon-freshness': fresh,
+  'mon-freshness-label': label, 'mon-freshness-status': {}, 'mon-age': {hidden: true},
+  'mon-runtime-warning': warning, 'mon-online': online, 'mon-refresh': button};
+const document = {getElementById(id) { return nodes[id] || null; }, createElementNS() { return {setAttribute(){}, appendChild(){}}; }};
+const requests = [];
+class XHR {
+  open() {}
+  setRequestHeader() {}
+  send() {
+    const xhr = this;
+    const d = {settled: false, resolve(data) {
+      if (this.settled) throw Error('already settled');
+      this.settled = true; xhr.status = 200; xhr.responseText = JSON.stringify(data); xhr.onload();
+    }, reject() {
+      if (this.settled) return;
+      this.settled = true; xhr.onerror();
+    }};
+    d.reject = () => { if (!d.settled) { d.settled = true; xhr.onabort(); } };
+    xhr.d = d; requests.push(d);
+  }
+  abort() { this.d.reject(); }
+}
+function fetch(_, options) {
+  check(options.cache === 'no-store' && options.credentials === 'same-origin',
+    'fetch cache/credential contract changed');
+  const d = {options, settled: false, resolve(data) {
+    if (this.settled) throw Error('already settled');
+    this.settled = true; this.resolveValue({ok: true, json: () => Promise.resolve(data)});
+  }, reject() {
+    if (this.settled) return;
+    this.settled = true; this.rejectValue(Error('network failure'));
+  }};
+  d.promise = new Promise((resolve, reject) => { d.resolveValue = resolve; d.rejectValue = reject; });
+  if (options.signal && !ignoreAbort) options.signal.addEventListener('abort', () => d.reject());
+  requests.push(d); return d.promise;
+}
+new Function('document','window','fetch','setInterval','AbortController','setTimeout','clearTimeout','XMLHttpRequest',src)(
+  document, {addEventListener(){}}, fetch, (fn, ms) => {tick = fn; intervalMs = ms;},
+  abort ? AC : undefined, global.setTimeout, global.clearTimeout, XHR);
+const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
+const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00:00:' + String(second).padStart(2, '0') + 'Z',
+  runtime_ok: runtime, clients: [{online: marker === 'newer'}], marker});
+function check(ok, message) { if (!ok) throw Error(message); }
+function gotFresh() { return label.textContent === 'updated'; }
+(async () => {
+  check(intervalMs === 10000, 'default polling cadence changed');
+  if (!abort) {
+    // The XHR fallback physically aborts each hung request at its deadline.
+    tick(); check(requests.length === 2, 'second permanently pending request missing');
+    const id = [...timers.keys()][0]; fireTimer(id);
+    fireTimer([...timers.keys()][0]);
+    await flush();
+    tick(); check(requests.length === 3, 'polling did not recover after XHR abort');
+    requests[2].resolve(data(2)); await flush();
+    tick(); check(requests.length === 4, 'manual/timer polling did not resume after successful recovery');
+    requests[3].resolve(data(3)); await flush();
+    check(gotFresh(), 'no-AbortController successful response was not applied');
+    return;
+  }
+  // Initial success, then concurrent later poll/manual requests. Manual is useful
+  // with one active poll; a full pool remains strictly capped.
+  requests[0].resolve({runtime_ok:false, clients:[]}); await flush();
+  check(label.textContent === 'offline' && !warning.hidden, 'missing generated_at was called fresh or runtime was lost');
+  tick(); requests[1].resolve(data(0)); await flush(); check(gotFresh(), 'initial timestamped success not fresh');
+  tick(); button.click({preventDefault(){}}); check(requests.length === 4, 'manual request did not use free slot');
+  button.click({preventDefault(){}}); check(requests.length === 4, 'manual requests exceeded concurrency cap');
+
+  // Newer success followed by the older request's failure must retain freshness.
+  requests[3].resolve(data(2, false, 'newest')); await flush();
+  check(!warning.hidden && gotFresh(), 'newer runtime state was not displayed');
+  check(online.textContent === 'no poll', 'newer online state was not displayed');
+  requests[2].reject(); await flush();
+  check(gotFresh() && !warning.hidden && online.textContent === 'no poll',
+    'older failure invalidated accepted newer success or changed displayed data');
+
+  // Out-of-order successful responses: newer timestamp wins independent of completion order.
+  tick(); button.click({preventDefault(){}}); check(requests.length === 6, 'second concurrent pair missing');
+  requests[5].resolve(data(4, true, 'newer')); await flush();
+  requests[4].resolve(data(3, false, 'older')); await flush();
+  check(warning.hidden && gotFresh() && online.textContent === '1 / 1',
+    'older success replaced newer runtime/data state');
+
+  // A newer failure does not invalidate a still-pending older request; its
+  // timestamp may still be newer than the last displayed snapshot.
+  tick(); button.click({preventDefault(){}}); check(requests.length === 8, 'failure/old-success pair missing');
+  requests[7].reject(); await flush();
+  check(!gotFresh(), 'newer failure did not mark freshness stale');
+  requests[6].resolve(data(5, true, 'older-but-newer-data')); await flush();
+  check(gotFresh() && warning.hidden, 'pending older success was incorrectly invalidated by newer failure');
+
+  // A timestampless response can initialize an empty page but must not overwrite
+  // an already accepted timestamped state.
+  tick(); requests[8].resolve({runtime_ok:false, clients:[]}); await flush();
+  check(warning.hidden && gotFresh(), 'timestampless response replaced timestamped state');
+
+  // A late resolution/rejection after timeout is ignored; the slot is retained
+  // until the underlying request settles, so physical fetches remain bounded.
+  ignoreAbort = true; tick(); check(requests.length === 10, 'timed request not started');
+  const timeoutID = [...timers.keys()][0]; fireTimer(timeoutID); await flush();
+  check(gotFresh(), 'older timeout invalidated newer accepted success');
+  for (let i=0;i<5;i++) tick();
+  check(requests.length === 11, 'timed-out unresolved fetch slot was released prematurely');
+  requests[9].resolve(data(8, false, 'late')); await flush();
+  check(warning.hidden && gotFresh() && online.textContent === '0 / 1',
+    'late post-timeout response changed displayed state');
+  requests[10].resolve(data(9)); await flush();
+  tick(); check(requests.length === 12, 'polling did not recover after request settled');
+  requests[11].resolve(data(10)); await flush();
+  ignoreAbort = true; tick(); check(requests.length === 13, 'delayed-failure request missing');
+  fireTimer([...timers.keys()][0]);
+  tick(); check(requests.length === 14, 'new request did not start alongside timed-out request');
+  requests[13].resolve(data(12, false)); await flush();
+  requests[12].reject(); await flush();
+  check(!warning.hidden && gotFresh(), 'late post-timeout rejection invalidated newer success');
+  ignoreAbort = false;
+  tick(); check(requests.length === 15, 'latest failure probe request missing');
+  requests[14].reject(); await flush();
+  check(!gotFresh() && !warning.hidden, 'latest failure did not mark freshness stale or changed runtime state');
+
+  // Repeated hangs: the cap is physical while abort is honored; aborted
+  // requests reject, release slots and allow subsequent polling.
+  tick(); tick(); tick(); check(requests.length === 17, 'repeated pending polls exceeded the cap');
+  [...timers.keys()].forEach(fireTimer); await flush();
+  check(requests.filter(r => !r.settled).length <= 2, 'more than two physical requests stayed active');
+  tick(); check(requests.length === 18, 'polling did not recover after aborted hangs');
+})().catch(err => { console.error(err); process.exitCode = 1; });
+`
+	for _, abort := range []bool{true, false} {
+		t.Run(fmt.Sprintf("AbortController=%t", abort), func(t *testing.T) {
+			input, err := json.Marshal(map[string]any{"src": string(src), "abort": abort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(node, "-e", script)
+			cmd.Stdin = strings.NewReader(string(input))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("monitoring lifecycle: %v\n%s", err, out)
 			}
 		})
 	}
@@ -3009,7 +3177,10 @@ func TestQuotaPairDisplay(t *testing.T) {
 		{"gb", 4_200_000_000, 5_000_000_000, "4.2 / 5 GB"},
 		{"mb-used-gb-limit", 1_000_000, 5_000_000_000, "1 / 5000 MB"},
 		{"kb-used-mb-limit", 1_000, 1_000_000, "1 / 1000 KB"},
-		{"byte-used-gb-limit", 1, 5_000_000_000, "1 / 5000000000 B"},
+		{"byte-used-gb-limit", 1, 5_000_000_000, "<0.01 / 5000 MB"},
+		{"large-quota-tiny-used", 1, 1_000_000_000_000_000, "<0.01 / 1000000 GB"},
+		{"large-quota-normal-used", 400_000_000_000_000, 1_000_000_000_000_000, "400000 / 1000000 GB"},
+		{"uint64-max", ^uint64(0), ^uint64(0), "18446744073.71 / 18446744073.71 GB"},
 		{"mb-rounding", 1_236_000, 1_000_000, "1.24 / 1 MB"},
 		{"kb", 512_000, 800_000, "512 / 800 KB"},
 		{"zero-pair", 0, 0, "0"},
@@ -3061,8 +3232,12 @@ func TestQuotaPairDisplay(t *testing.T) {
 	}
 	html := sb.String()
 	mustContain(t, "clients/quota-pair", html, []string{
-		"2.24 / 1 MB · 223%",
+		`<span class="quota-percent mono">223%</span>`,
 		`name="quota_gb" value="0.001"`,
+		`<details class="quota-disclosure">`,
+		`<summary class="quota-nums mono">2.24 / 1 MB</summary>`,
+		`<span class="quota-full-value"><span>Использовано, байт:</span> <bdi>2236704</bdi></span>`,
+		`<span class="quota-full-value"><span>Лимит, байт:</span> <bdi>1000000</bdi></span>`,
 	})
 	if strings.Contains(html, "0.002236704") {
 		t.Error("quota cell must not render the raw GB fraction")
@@ -3077,6 +3252,29 @@ func TestQuotaPairDisplay(t *testing.T) {
 	}
 	if threeDecimals.MatchString(cell) {
 		t.Errorf("quota cell contains a quantity with >2 decimals: %s", cell)
+	}
+}
+
+func TestClientsQuotaFullValuesLocalizedAndDisclosureAccessible(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		data := sampleClients(lang)
+		data.Clients[0].Quota = QuotaInfo{
+			Configured: true, LimitBytes: 1_000_000_000_000_000, UsedBytes: 1,
+			Percent: 123456789, Period: "monthly",
+		}
+		html := mustRenderClients(t, data)
+		mustContain(t, "clients/quota-full/"+string(lang), html, []string{
+			`<summary class="quota-nums mono">&lt;0.01 / 1000000 GB</summary>`,
+			`<span class="quota-percent mono">123456789%</span>`,
+			`<bdi>1</bdi>`,
+			`<bdi>1000000000000000</bdi>`,
+			i18n.T(lang, "clients.quota_used_bytes"),
+			i18n.T(lang, "clients.quota_limit_bytes"),
+			`class="quota-bar"`,
+		})
+		if strings.Contains(html, `class="quota-disclosure" open`) {
+			t.Errorf("%s: exact-value disclosure must not be persistently open", lang)
+		}
 	}
 }
 
@@ -3584,9 +3782,8 @@ func TestServerMutationFormsArePost(t *testing.T) {
 // actionRe — значение action= у формы (проверка набора мутаций).
 var actionRe = regexp.MustCompile(`action="([^"]+)"`)
 
-// TestServerReadinessStates — P4: полоса готовности отвечает «готов ли экспорт
-// и какие изменения безопасны»: ConfigOK, RuntimeOK, Endpoint и RestartRequired
-// дают разные факты; отсутствие опроса — «Нет опроса», никогда «down».
+// TestServerReadinessStates — чипы отражают только наблюдаемые факты:
+// конфигурация, интерфейс, наличие endpoint для экспорта и необходимость restart.
 func TestServerReadinessStates(t *testing.T) {
 	noPoll := i18n.T(i18n.LangRU, "monitoring.no_poll")
 	cases := []struct {
@@ -3598,35 +3795,41 @@ func TestServerReadinessStates(t *testing.T) {
 		want    []string
 		forbid  []string
 	}{
-		{"export-ready", true, true, "vpn.example.org:55424", false,
+		{"export-endpoint-set", true, true, "vpn.example.org:55424", false,
 			[]string{
 				i18n.T(i18n.LangRU, "server.ready.config_found"),
 				i18n.T(i18n.LangRU, "server.ready.iface_ok"),
-				i18n.T(i18n.LangRU, "server.ready.export_ready"),
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_set"),
 				i18n.T(i18n.LangRU, "server.ready.restart_not_required"),
 			},
 			[]string{
-				i18n.T(i18n.LangRU, "server.ready.export_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
 				`href="#endpoint-field"`,
 			}},
 		{"no-endpoint", true, true, "", false,
 			[]string{
-				i18n.T(i18n.LangRU, "server.ready.export_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
 				`href="#endpoint-field"`,
 				i18n.T(i18n.LangRU, "server.ready.export_fix"),
 			},
-			// Значение сверяется с точными границами тега: «Готов» входит
-			// в заголовок «Готовность» и не должен ложнопроходить.
-			[]string{">" + i18n.T(i18n.LangRU, "server.ready.export_ready") + "<"}},
+			[]string{">" + i18n.T(i18n.LangRU, "server.ready.export_endpoint_set") + "<"}},
 		{"no-config", false, true, "", false,
 			[]string{
 				i18n.T(i18n.LangRU, "server.ready.config_missing"),
-				i18n.T(i18n.LangRU, "server.ready.export_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_config_missing"),
 			},
 			[]string{
 				i18n.T(i18n.LangRU, "server.ready.config_found"),
+				`href="#endpoint-field"`,
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
 				"PrivateKey = (hidden)", // шлюз диагностики — ConfigOK
 			}},
+		{"no-config-endpoint-set", false, true, "vpn.example.org", false,
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.config_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_config_missing"),
+			},
+			[]string{`href="#endpoint-field"`}},
 		{"no-poll", true, false, "vpn.example.org", false,
 			[]string{
 				noPoll,
@@ -3645,6 +3848,7 @@ func TestServerReadinessStates(t *testing.T) {
 			data := sampleServer(i18n.LangRU)
 			data.ConfigOK, data.RuntimeOK = tc.config, tc.runtime
 			data.Basic.Endpoint, data.RestartRequired = tc.endp, tc.restart
+			data.ExportEndpointSet = tc.endp != ""
 			html := renderServerPage(t, i18n.LangRU, data)
 			mustContain(t, "server/readiness-"+tc.name, html, tc.want)
 			for _, bad := range tc.forbid {

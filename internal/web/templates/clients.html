@@ -137,10 +137,14 @@
           <span class="limit-rate mono"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
 {{if .Quota.Configured}}          <span class="row-quota" title="{{if eq .Quota.Period "daily"}}{{t "clients.quota_period_daily"}}{{else if eq .Quota.Period "monthly"}}{{t "clients.quota_period_monthly"}}{{else}}{{t "clients.quota_period_none"}}{{end}}">
             <span class="sr-only">{{t "clients.col.quota"}}: </span>
-            <span class="quota-line">
-              <span class="quota-nums mono">{{quotaPair .Quota.UsedBytes .Quota.LimitBytes}} · {{.Quota.Percent}}%</span>
+            <details class="quota-disclosure">
+              <summary class="quota-nums mono">{{quotaPair .Quota.UsedBytes .Quota.LimitBytes}}</summary>
+              <span class="quota-full-value"><span>{{t "clients.quota_used_bytes"}}:</span> <bdi>{{.Quota.UsedBytes}}</bdi></span>
+              <span class="quota-full-value"><span>{{t "clients.quota_limit_bytes"}}:</span> <bdi>{{.Quota.LimitBytes}}</bdi></span>
+            </details>
+            <span class="quota-percent mono">{{.Quota.Percent}}%</span>
 {{if or .Quota.Warned .Quota.AutoDisabled}}              <span class="sr-only">{{if .Quota.Warned}}{{t "clients.quota_warned"}}. {{end}}{{if .Quota.AutoDisabled}}{{t "clients.quota_auto_disabled"}}{{end}}</span>
-{{end}}            </span>
+{{end}}
             <progress class="quota-bar{{if .Quota.AutoDisabled}} quota-bar-err{{else if .Quota.Warned}} quota-bar-warn{{end}}" max="100" value="{{if .Quota.AutoDisabled}}100{{else if gt .Quota.Percent 100}}100{{else}}{{.Quota.Percent}}{{end}}" aria-label="{{t "clients.col.quota"}} {{.Name}}"></progress>
           </span>
 {{else}}          <span class="sr-only">{{t "clients.col.quota"}}: </span><span class="sr-only">{{t "clients.quota_unset"}}</span>

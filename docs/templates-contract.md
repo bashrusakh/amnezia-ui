@@ -93,7 +93,7 @@ Disk — `statfs` каталога состояния AWG (host volume, не ove
 [`ui-presentation-contract.md`](ui-presentation-contract.md) (раздел
 «Представление данных»).
 
-Template-func: `t` (перевод), `bytes` (объём → **десятичные MB/GB adaptive**: `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 знака), `clientMB` (unitless-ячейки MB для заголовка `Трафик, МБ`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (бит/с → **Mbps-only, не более 2 знаков**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 не превращается в ложный `0`, юнитов bps/kbps/Gbps нет), `quotaPair` (used / limit **UNIT**, unit from limit incl. **B** и step-down без ложного `0`; не более 2 знаков; `quota_gb` — точное editable-значение, напр. `0.001`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe). Все отображаемые quantities — max 2 decimals; form values остаются точными; в traffic displays нет KB/KiB/MiB (quota `B` — отдельно). Пустые строковые факты рендерятся как `—`.
+Template-func: `t` (перевод), `bytes` (объём → **десятичные MB/GB adaptive**: `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 знака), `clientMB` (unitless-ячейки MB для заголовка `Трафик, МБ`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (бит/с → **Mbps-only, не более 2 знаков**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 не превращается в ложный `0`, юнитов bps/kbps/Gbps нет), `quotaPair` (used / limit **UNIT**, unit from limit within **B/KB/MB/GB**; step-down preserves precision only while limit stays at most four digits, otherwise nonzero rounded-to-zero used is `<0.01`; exact byte values are available through the closed native Clients quota disclosure; not more than 2 decimals; `quota_gb` remains exact/editable, e.g. `0.001`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe). Все отображаемые quantities — max 2 decimals; form values остаются точными; в traffic displays нет KB/KiB/MiB (quota `B` — отдельно). Пустые строковые факты рендерятся как `—`.
 
 ## 5. Flash и ошибки полей
 
@@ -215,7 +215,7 @@ web.ServerData{ Base;
                 Basic    web.ServerBasicForm;    // форма основных параметров
                 Advanced web.ServerAdvancedForm; // форма Advanced AWG 3.x
                 HPK      web.ServerHPKForm;      // форма регенерации ключа
-                RestartRequired, RuntimeOK, ConfigOK, HPKSet bool;
+                RestartRequired, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
                 AWGVersion string;               // `awg --version`, пусто → «—»
                 Config string }                  // read-only просмотр [Interface]
 
@@ -233,6 +233,7 @@ web.ServerHPKForm{ Confirm string; Errors map[string]string }
 
 - У каждой формы **своя** карта `Errors` (контракт §5): валидация одной формы не перетирает другую. Ключи полей совпадают с именами полей формы (§12.2), `"_form"` — сообщение над формой.
 - `Basic`/`Advanced` при GET содержат **действующие** значения (echo); после неудачного POST в форму возвращаются введённые значения — ввод не теряется (ТЗ §9.3).
+- `ExportEndpointSet` отражает только наличие действующего непустого Endpoint (store, иначе `SERVER_ENDPOINT`); рассчитывается независимо от echo введённых, но не сохранённых значений. В чипе экспортной конфигурации этот факт показывается только при `ConfigOK`; иначе виден статус отсутствующего конфига без ссылки на Endpoint. Это не гарантия успешности экспорта: операция дополнительно проверяет конфиг, endpoint/порт, ключи и данные клиента.
 - `HeaderProtectionKey` в форме отсутствует: ввод запрещён, ключ только регенерируется (§12.5). `HPKSet=true` — ключ в конфиге есть (для предупреждения «S1–S4 ≥ 12»).
 - `Config` — секция `[Interface]` исходными байтами, но со строками `PrivateKey = (hidden)` и `HeaderProtectionKey = (hidden)` (та же маска, что у `awg show`); `[Peer]`-секции в просмотр не входят.
 - `ConfigOK=false` — `awg0.conf` ещё не создан: страница всё равно рендерится (200), причина — в `Basic.Errors["_form"] = err.no_config`; значения полей пустые.

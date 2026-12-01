@@ -181,7 +181,7 @@ tabular-nums у чисел) и JetBrains Mono (`.mono` — IP, порты, кл�
 | Формы | `.form`, `.form-grid`, `.form-row`, `.form-actions`, `.form-group`, `.group-legend`, `.field`, `.field-label`, `.field-hint`, `.field-error`, `.field-wide`, `.input` (+`.mono`), `.input-unit`, `.input-unit-tag`, `.form-error`, `.ack-block` (`.is-required`, `.is-dirty`), `.ack-row`, `.adv-details`, `.adv-summary`, `.adv-group`, `.adv-grid` |
 | Flash, callout, опасное | `.flash` (`.flash-success/info/warning/error`), `.flash-close[data-dismiss]`, `.callout` (`.callout-info/success/warning/danger`), `.danger-zone` |
 | Disclosure и диалоги | `.disclosure > summary` (шеврон), `.create-client`, `.row-manage`, `.manage-*`, `dialog.modal`, `.dialog-actions`, `.qr-dialog`, `.vpn-dialog`, `.hpk-dialog` |
-| Clients | `.clients-panel` (задаёт `--client-cols`), `.clients-grid`, `.roster-head`, `.col-check`, `.clients-toolbar`, `.clients-count`, `.bulk-bar`, `.bulk-check`, `.bulk-label`, `.bulk-selected`, `.bulk-danger`, `.bulk-danger-body`, `.roster`, `.client-row`, `.row-summary`, `.row-check`, `.row-identity`, `.row-name`, `.row-ip`, `.row-status`, `.row-handshake`, `.row-traffic`, `.row-limits`, `.limit-rate`, `.row-quota`, `.quota-line`, `.quota-nums`, `.quota-bar` (`<progress>`) с `.quota-bar-warn`/`.quota-bar-err`, `.row-delivery`, `.qr-thumb`, `.row-delete-form`, `.row-delete`, `.ic-trash`, `.manage-body`, `.manage-block`, `.manage-block-head`, `.manage-title`, `.manage-facts`, `.manage-facts-block`, `.empty-state`, `.empty-state-title` |
+| Clients | `.clients-panel` (задаёт `--client-cols`), `.clients-grid`, `.roster-head`, `.col-check`, `.clients-toolbar`, `.clients-count`, `.bulk-bar`, `.bulk-check`, `.bulk-label`, `.bulk-selected`, `.bulk-danger`, `.bulk-danger-body`, `.roster`, `.client-row`, `.row-summary`, `.row-check`, `.row-identity`, `.row-name`, `.row-ip`, `.row-status`, `.row-handshake`, `.row-traffic`, `.row-limits`, `.limit-rate`, `.row-quota`, `.quota-disclosure`, `.quota-nums`, `.quota-full-value`, `.quota-bar` (`<progress>`) с `.quota-bar-warn`/`.quota-bar-err`, `.row-delivery`, `.qr-thumb`, `.row-delete-form`, `.row-delete`, `.ic-trash`, `.manage-body`, `.manage-block`, `.manage-block-head`, `.manage-title`, `.manage-facts`, `.manage-facts-block`, `.empty-state`, `.empty-state-title` |
 | Dashboard | `.dash-stack`, `.dash-status-strip`, `.dash-resources`, `.dash-resource*`, `.dash-events`, `.block-head`, `.block-title`, `.event-list`, `.system-details`, `.system-facts`, `.system-hint` |
 | Monitoring | `.mon-head`, `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`, `.freshness` (`.is-stale`, `.is-offline`), `.freshness-age`, `.chart-panel`, `.chart`, `.chart-axis`, `.chart-grid`, `.chart-zero`, `.spark-rx`, `.spark-tx`, `.chart-legend`, `.legend-item`, `.legend-line`, `.legend-rx`, `.legend-tx`, `.chart-summary`, `.summary-label`, `.chart-meta`, `.mon-clients-panel`, `.mon-table-wrap`, `.mon-table`, `.client-cell`, `.client-name`, `.client-ip`, `.client-status`, `.mon-line` |
 | Server / Settings | `.server-head`, `.server-chips`, `.server-chip`, `.server-chip-label`, `.server-basic`, `.adv-details`, `.adv-summary`, `.adv-group`, `.adv-grid`, `.hpk-row`, `.hpk-info`, `.hpk-head`, `.hpk-title`, `.hpk-risk`, `.hpk-action`, `.hpk-form`, `.diag-details`, `.config-pre`, `.settings-page`, `.settings-row`, `.settings-section`, `.settings-span`, `.settings-fields`, `.settings-account`, `.settings-appearance`, `.settings-monitoring`, `.settings-backup`, `.settings-restore`, `.settings-about`, `.settings-two`, `.settings-block`, `.restore-consequence` |
@@ -434,12 +434,15 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     один раз на пару); отсутствующее направление — `—` (напр.
     `↓ — / ↑ 10 Mbps`), «Без лимита» — только когда оба направления не заданы.
     `.row-quota`: adaptive `used / limit UNIT`, unit один раз на пару;
-    `UNIT` стартует от лимита — **GB** ≥1e9, **MB** ≥1e6, **KB** ≥1e3, иначе
-    **B**; не более 2 знаков, процент целый. Если nonzero used/limit после
-    2-знакового округления дал бы `0`, шаг вниз по юнитам до правдивого значения —
-    **никакого `0 / 0` и никакого nonzero как `0`**. Примеры:
-    `2.24 / 1 MB · 223%`, `4.2 / 5 GB · 84%`, `0 / 5 GB`,
-    `1 / 5000 MB`, `0 / 1 B`, `1 / 1 B`, `99 / 100 B`. Форма `quota_gb`
+    `UNIT` стартует от лимита — **GB** ≥1e9,
+    **MB** ≥1e6, **KB** ≥1e3, иначе **B**; не более 2 знаков, процент целый.
+    Если nonzero used после округления дал бы `0`, единица шагает вниз, пока
+    предел остаётся не длиннее четырёх цифр; иначе used выводится как `<0.01`.
+    Ложного нуля нет. Закрытое нативное `<details>` показывает полные значения
+    в байтах по активации summary (мышь, touch, клавиатура и AT); постоянной
+    подсказки нет. Примеры:
+    `2.24 / 1 MB`, `4.2 / 5 GB`, `0 / 5 GB`,
+    `1 / 5000 MB`, `<0.01 / 1000000 GB`, `0 / 1 B`, `1 / 1 B`, `99 / 100 B`. Форма `quota_gb`
     остаётся точной (`0.001` для 1 MB). Тон несёт только `.quota-bar` в
     `<progress>`: обычный `--accent`, `.quota-bar-warn` — янтарный при
     `Warned` (порог ≥80%), `.quota-bar-err` — красный при `AutoDisabled`
@@ -503,8 +506,10 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   `aria-label` = `server.ready.title`), а не полоса `.server-readiness` /
   `.fact-strip.server-ready`: Конфигурация (`ConfigOK` → ok «Найдена» /
   absent «Не создана»), Интерфейс (`RuntimeOK` → ok «Доступен» / unknown «Нет
-  опроса»), Экспорт (`ConfigOK && Endpoint` → ok «Готов» / unconfigured
-  «Не настроен» + ссылка `#endpoint-field` «Указать Endpoint»), Перезапуск
+  опроса»), Экспорт показывает только конкретные входные факты: при `ConfigOK`
+  — Endpoint «задан» / «не задан» (ссылка `#endpoint-field` «Указать Endpoint»
+  только когда конфиг доступен); без конфига — «Нет конфига» без неверной ссылки.
+  Это не полная проверка возможности экспорта. Перезапуск
   (`RestartRequired` → degraded «Требуется» / ok «Не требуется»). Чип — 24px,
   с export-ссылкой — 30px; это desktop/table-значения в рамках hard target
   ≤40px (1440/1024). ≤860px чипы переносятся под `h1` и wrap: 52–53px в
@@ -628,8 +633,19 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   горизонтального скролла нет (`.table-wrap` широких таблиц при этом не
   обрезается).
 - **Polling** (`monitoring.js`): `fetch GET /monitoring/data` с каденсом
-  `clamp(HistoryInterval, 5…15)` с, защита от параллельных запросов
-  (`inFlight`), `cache: no-store`; при неуспехе **меняется только
+  `clamp(HistoryInterval, 5…15)` с, не более двух одновременно активных
+  запросов, `cache: no-store`. Запрос, не завершившийся за 45 с, получает
+  сигнал `AbortController`, если API доступен; без него используется нативный
+  `XMLHttpRequest` с физическим `abort()`. Слот освобождается после завершения
+  транспорта, поэтому физические pending-запросы не превышают двух. Ответ
+  после deadline не применяется. Более старый `generated_at` не может заменить отображённый;
+  при одинаковой секундной метке допускается только запрос, начатый позже
+  уже принятого. Порядок старта сам по себе не определяет свежесть. Ручное
+  обновление использует тот же ограниченный пул и игнорируется, если оба
+  слота заняты. Deadline 45 с — три максимальных polling-интервала: он
+  допускает разумно медленные ответы, ограничивая время ожидания при
+  зависании; успешные ответы до deadline не отбрасываются по длительности;
+  при неуспехе **меняется только
   свежесть** — прошлые значения остаются на месте, нули никогда не
   подставляются; успешный JSON-ответ обновляет видимость runtime-warning;
   весь серверный текст пишется через `textContent`/построение

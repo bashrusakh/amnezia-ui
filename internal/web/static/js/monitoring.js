@@ -51,6 +51,7 @@
 
   var none = updated.getAttribute('data-none') || '—';
   var lastSuccess = null;
+  var lastAcceptedRequestId = 0;
   // countersSeen distinguishes "was sampled, now stale" from "never polled".
   // Seed only from the server's true counter-sample marker; note visibility
   // also occurs for the never-polled empty state.
@@ -58,7 +59,13 @@
   var lastHistory = [];
   var lastInterval = parseInt(chart.getAttribute('data-interval'), 10) || 10;
   var rowsById = Object.create(null);
-  var inFlight = false;
+  // Keep physical fetches bounded while allowing one slow success to overlap a
+  // later poll. A timeout signals abort; the slot remains held until fetch
+  // actually settles, including on browsers without AbortController.
+  var activeRequests = Object.create(null);
+  var nextRequestId = 0;
+  var maxActiveRequests = 2;
+  var requestTimeoutMs = 45000;
   var resizeTimer = null;
 
   // Без перезаписи идентичного текста: role="status"-метка свежести
@@ -583,19 +590,72 @@
   }
 
   function fetchData() {
-    if (inFlight) return;
-    inFlight = true;
-    fetch('/monitoring/data', { credentials: 'same-origin', cache: 'no-store' })
+    var activeCount = Object.keys(activeRequests).length;
+    if (activeCount >= maxActiveRequests) return;
+    var id = ++nextRequestId;
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var xhr = !controller && typeof XMLHttpRequest === 'function' ? new XMLHttpRequest() : null;
+    var request = { controller: controller, xhr: xhr, timer: null, released: false, timedOut: false };
+    activeRequests[id] = request;
+
+    function release() {
+      if (request.released) return;
+      request.released = true;
+      if (request.timer !== null) clearTimeout(request.timer);
+      delete activeRequests[id];
+    }
+
+    request.timer = setTimeout(function () {
+      request.timedOut = true;
+      if (controller) controller.abort();
+      else if (xhr) xhr.abort();
+      if (id >= lastAcceptedRequestId &&
+          (!lastSuccess || Date.now() - lastSuccess.getTime() >= requestTimeoutMs)) {
+        setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
+      }
+    }, requestTimeoutMs);
+
+    var options = { credentials: 'same-origin', cache: 'no-store' };
+    if (controller) options.signal = controller.signal;
+    var response = controller || !xhr ? fetch('/monitoring/data', options) : new Promise(function (resolve, reject) {
+      xhr.open('GET', '/monitoring/data', true);
+      xhr.withCredentials = true;
+      xhr.timeout = requestTimeoutMs;
+      xhr.setRequestHeader('Cache-Control', 'no-store');
+      xhr.onload = function () {
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status,
+          json: function () { return Promise.resolve(JSON.parse(xhr.responseText)); } });
+      };
+      xhr.onerror = xhr.ontimeout = xhr.onabort = function () { reject(new Error('monitoring data request failed')); };
+      xhr.send();
+    });
+    response
       .then(function (res) {
         if (!res.ok) throw new Error('monitoring data: ' + res.status);
         return res.json();
       })
       .then(function (data) {
-        inFlight = false;
+        if (request.released) return;
+        release();
+        if (request.timedOut) return;
+        var responseTs = parseTs(data.generated_at);
+        // Request start order is not data freshness: a delayed older snapshot
+        // must never replace a newer snapshot already displayed.
+        if (lastSuccess && !responseTs) return;
+        if (responseTs && lastSuccess &&
+            (responseTs.getTime() < lastSuccess.getTime() ||
+             (responseTs.getTime() === lastSuccess.getTime() && id <= lastAcceptedRequestId))) {
+          return;
+        }
+        if (responseTs) lastAcceptedRequestId = id;
         update(data);
-      }, function () {
-        inFlight = false;
-        setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
+      })
+      .catch(function () {
+        if (request.released) return;
+        release();
+        if (id >= lastAcceptedRequestId) {
+          setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
+        }
       });
   }
 

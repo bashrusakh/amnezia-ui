@@ -256,11 +256,11 @@ func quotaGBValue(n uint64) string {
 	return strconv.FormatFloat(float64(n)/1e9, 'f', -1, 64)
 }
 
-// quotaPair — компактная пара "used / limit UNIT" для ячейки квоты: одна
-// десятичная единица на пару, выбранная по лимиту (GB ≥ 10^9, MB ≥ 10^6,
-// KB ≥ 10^3, иначе B; лимит GB = 10^9 байт). Если ненулевое значение в этой
-// единице округлилось бы до 0, единица шагает вниз (GB→MB→KB→B): 1 MB при
-// лимите 5 GB — это "1 / 5000 MB", а не ложный "0 / 5 GB". Не более двух знаков.
+// quotaPair — компактная пара "used / limit UNIT" для ячейки квоты. Единица
+// выбирается от лимита в установленном диапазоне B/KB/MB/GB. Если ненулевое
+// used округлилось бы до нуля, единица шагает вниз, пока лимит остаётся
+// читаемым (до четырёх цифр); иначе малое значение показывается как <0.01.
+// Точные байты доступны в раскрываемом представлении.
 func quotaPair(used, limit uint64) string {
 	if used == 0 && limit == 0 {
 		return "0"
@@ -275,23 +275,25 @@ func quotaPair(used, limit uint64) string {
 		{1e9, "GB"},
 	}
 	idx := 0
-	switch {
-	case limit >= 1_000_000_000:
-		idx = 3
-	case limit >= 1_000_000:
-		idx = 2
-	case limit >= 1_000:
-		idx = 1
+	for idx+1 < len(units) && limit >= uint64(units[idx+1].div) {
+		idx++
 	}
 	for idx > 0 {
 		usedText := decimal2(float64(used) / units[idx].div)
-		limitText := decimal2(float64(limit) / units[idx].div)
-		if (used == 0 || usedText != "0") && (limit == 0 || limitText != "0") {
+		if used == 0 || usedText != "0" {
+			break
+		}
+		nextLimit := decimal2(float64(limit) / units[idx-1].div)
+		if len(nextLimit) > 4 {
 			break
 		}
 		idx--
 	}
-	return decimal2(float64(used)/units[idx].div) + " / " +
+	usedText := decimal2(float64(used) / units[idx].div)
+	if used > 0 && usedText == "0" {
+		usedText = "<0.01"
+	}
+	return usedText + " / " +
 		decimal2(float64(limit)/units[idx].div) + " " + units[idx].name
 }
 

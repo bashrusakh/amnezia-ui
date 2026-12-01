@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/server"
@@ -102,13 +103,16 @@ func buildServerData(
 			DisableCookies:         adv.DisableCookies,
 			Errors:                 advErrs,
 		},
-		HPK:             web.ServerHPKForm{Errors: hpkErrs},
-		RuntimeOK:       view.RuntimeOK,
-		ConfigOK:        view.ConfigOK,
-		AWGVersion:      awgVersion,
-		Config:          view.Config,
-		HPKSet:          view.HPKSet,
-		RestartRequired: view.RestartRequired,
+		HPK:       web.ServerHPKForm{Errors: hpkErrs},
+		RuntimeOK: view.RuntimeOK,
+		ConfigOK:  view.ConfigOK,
+		// Вычисляется по снимку действующих настроек, до echo pending-значений
+		// в форме после неудачного POST.
+		ExportEndpointSet: strings.TrimSpace(b.Endpoint) != "",
+		AWGVersion:        awgVersion,
+		Config:            view.Config,
+		HPKSet:            view.HPKSet,
+		RestartRequired:   view.RestartRequired,
 	}
 	if pending != nil {
 		data.RestartRequired = data.RestartRequired || server.RestartNeeded(view.Basic, *pending)

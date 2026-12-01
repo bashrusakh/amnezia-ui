@@ -399,15 +399,16 @@ type ServerHPKForm struct {
 // PrivateKey и HeaderProtectionKey (§13).
 type ServerData struct {
 	Base
-	Basic           ServerBasicForm
-	Advanced        ServerAdvancedForm
-	HPK             ServerHPKForm
-	RestartRequired bool
-	RuntimeOK       bool
-	ConfigOK        bool
-	AWGVersion      string
-	Config          string
-	HPKSet          bool
+	Basic             ServerBasicForm
+	Advanced          ServerAdvancedForm
+	HPK               ServerHPKForm
+	RestartRequired   bool
+	RuntimeOK         bool
+	ConfigOK          bool
+	ExportEndpointSet bool
+	AWGVersion        string
+	Config            string
+	HPKSet            bool
 }
 
 // ErrorData — страница ошибки (404/500): в шаблон уходит только код; текст —
