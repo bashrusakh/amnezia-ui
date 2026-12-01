@@ -241,6 +241,7 @@
   var qrDialog = document.getElementById('qr-dialog');
   var qrImg = document.getElementById('qr-dialog-img');
   var qrError = document.getElementById('qr-error');
+  var qrOpening = 0;
 
   function openDialog(dlg) {
     if (!dlg) return false;
@@ -249,11 +250,13 @@
     return false;
   }
 
-  function readQRFailure(url) {
+  function readQRFailure(url, opening) {
     return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) { return res.text(); })
       .catch(function () { return fallbackText(qrError); })
-      .then(function (text) { showQRDialogError(text); });
+      .then(function (text) {
+        if (opening === qrOpening) showQRDialogError(text);
+      });
   }
 
   function showQRDialogError(text) {
@@ -267,6 +270,19 @@
     var link = ev.target && ev.target.closest ? ev.target.closest('[data-qr]') : null;
     if (!link) return;
     var url = attr(link, 'data-qr');
+    var opening = ++qrOpening;
+    // A queued error event belongs to the image element that received it.
+    // Replace the node so an old request cannot report against a newer src.
+    if (qrImg && qrImg.parentNode && qrImg.cloneNode) {
+      var previousImg = qrImg;
+      qrImg = previousImg.cloneNode(false);
+      previousImg.parentNode.replaceChild(qrImg, previousImg);
+      on(qrImg, 'error', function () {
+        if (opening !== qrOpening) return;
+        var failedURL = qrImg.getAttribute('src');
+        if (failedURL) readQRFailure(failedURL, opening);
+      });
+    }
     if (qrError) { qrError.hidden = true; qrError.textContent = ''; }
     if (qrImg) {
       qrImg.hidden = false;
@@ -279,10 +295,7 @@
     if (openDialog(qrDialog)) ev.preventDefault();
   });
 
-  on(qrImg, 'error', function () {
-    var url = qrImg.getAttribute('src');
-    if (url) readQRFailure(url);
-  });
+  on(qrDialog, 'close', function () { qrOpening += 1; });
 
   /* ---------- 8. vpn://: копирование + показ строки ---------- */
 

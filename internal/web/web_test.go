@@ -4619,6 +4619,88 @@ let stage='start';
 	}
 }
 
+func TestClientsQRRequestBehavior(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const nodes={};
+function element(attrs={}) {
+  return {attrs,hidden:false,textContent:'',listeners:{},parentNode:null,
+    getAttribute(k){return k==='src'?(this.src??null):(this.attrs[k]??null);},addEventListener(k,fn){this.listeners[k]=fn;},
+    cloneNode(){const copy=element({...this.attrs});copy.parentNode=this.parentNode;return copy;},showModal(){this.open=true;},close(){this.open=false;this.listeners.close?.();}};
+}
+const dialog=nodes['qr-dialog']=element();
+let current=nodes['qr-dialog-img']=element({id:'qr-dialog-img',alt:'QR',width:'240','aria-label':'QR image','data-fallback':'Localized fallback'});
+const imageParent={replaceChild(next,previous){next.parentNode=this;previous.parentNode=null;current=next;nodes['qr-dialog-img']=next;}};
+current.parentNode=imageParent;
+const error=nodes['qr-error']=element({'data-fallback':'Localized fallback'}); error.hidden=true;
+const document={listeners:{},getElementById(id){return nodes[id]||null;},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}};
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject};}
+const requests=[];
+function fetch(url,options){if(options.cache!=='no-store'||options.credentials!=='same-origin')throw Error('QR fetch options changed');const d=deferred();requests.push({url,options,...d});return d.promise;}
+new Function('document','window','fetch','navigator',src)(document,{},fetch,{});
+const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+function check(v,m){if(!v)throw Error(m);}
+function click(url){const a={getAttribute(k){return k==='data-qr'?url:null;}};let prevented=false;
+ const ev={target:{closest(s){return s==='[data-qr]'?a:null;}},preventDefault(){prevented=true;}};
+ document.listeners.click.forEach(fn=>fn(ev));return prevented;}
+function response(text){return {text:()=>Promise.resolve(text)};}
+let stage='start';
+(async()=>{
+ stage='open-A';check(click('/clients/a/qr'),'QR link did not open dialog');
+ check(current.attrs.id==='qr-dialog-img'&&current.attrs.alt==='QR'&&current.attrs.width==='240'&&current.attrs['aria-label']==='QR image','replacement lost image attributes');
+ check(current.src.startsWith('/clients/a/qr?t=')&&requests.length===0,'fresh cache-busted image request missing');
+ // Exercise actual image error -> pending diagnostic -> close/reopen same client.
+ stage='error-fetch-same-client';
+ let old=current; old.listeners.error();
+ check(requests.length===1&&requests[0].url===old.src,'image error did not fetch its actual source: '+JSON.stringify({n:requests.length,url:requests[0]?.url,src:old.src,keys:Object.keys(old.listeners)}));
+ dialog.close();click('/clients/a/qr');old=current;
+ requests[0].resolve(response('stale diagnostic'));await flush();
+ check(error.hidden&&error.textContent===''&&!current.hidden,'stale same-client result changed new dialog');
+ // Different client; both a late resolve and rejection must be inert.
+ stage='error-fetch-other-client';
+ old=current;old.listeners.error();check(requests.length===2,'second diagnostic missing');
+ click('/clients/b/qr');requests[1].reject(Error('stale network error'));await flush();
+ check(error.hidden&&!current.hidden,'stale rejection changed new dialog');
+ // A queued error event dispatched on the detached old image must not launch
+ // a fetch or affect the current image.
+ stage='late-old-image-error';
+ old.listeners.error();check(requests.length===2&&error.hidden&&!current.hidden,'old image event affected current opening');
+ // Active failure displays server text; active success clears/hides error.
+ stage='active-error';
+ current.listeners.error();check(requests.length===3&&requests[2].options.cache==='no-store','active image error did not no-store fetch');
+ requests[2].resolve(response('active diagnostic'));await flush();
+ check(error.textContent==='active diagnostic'&&!error.hidden&&current.hidden,'active diagnostic was not displayed');
+ stage='active-success';
+ click('/clients/a/qr');check(error.hidden&&!current.hidden,'reopen did not clear prior error');
+ const before=requests.length;current.listeners.error();requests[before].resolve(response(''));await flush();
+ check(error.textContent==='Localized fallback'&&!error.hidden&&current.hidden,'empty active diagnostic did not use localized fallback');
+ // URL with an existing query preserves endpoint parameters and uses & cache bust.
+ stage='query-cache-bust';
+ click('/clients/a/qr?endpoint=current');
+ check(current.src.startsWith('/clients/a/qr?endpoint=current&t=')&&current.src!==old.src,'query endpoint/cache bust mismatch');
+ // Without a dialog, click remains ordinary navigation (non-JS fallback).
+ stage='no-dialog-fallback';
+ dialog.showModal=null;
+ const navigated=click('/clients/fallback/qr');
+ check(!navigated,'missing dialog prevented ordinary QR link navigation');
+})().catch(err=>{console.error(stage,err);process.exitCode=1;});
+`
+	input, err := json.Marshal(map[string]string{"src": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", script)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("QR request behavior: %v\n%s", err, out)
+	}
+}
+
 // TestClientsJSNoInnerHTML — P3: clients.js пишет в DOM только через
 // textContent/созданные узлы; innerHTML с серверными данными запрещён.
 // Ростер, сортировка, выбранные и data-confirm остаются в рабочем наборе.
