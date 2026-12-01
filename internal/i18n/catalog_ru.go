@@ -174,7 +174,7 @@ var catalogRU = map[string]string{
 	"event.client_disabled":               "Клиент %s отключён",
 	"event.quota_warned":                  "Использовано/лимит: %s байт — достигнут порог квоты",
 	"event.quota_exceeded":                "Использовано/лимит: %s байт — квота исчерпана, клиент отключён",
-	"event.peer_orphan":                   "Peer только в конфиге: %s",
+	"event.peer_orphan":                   "Peer в конфиге без записи клиента панели: %s",
 	"event.peer_missing":                  "Клиент %s отмечен включённым, но его peer отсутствует в конфиге",
 	"event.peer_runtime_drift":            "Peer есть в интерфейсе, но отсутствует в конфиге: %s",
 	"event.peer_not_applied":              "Peer есть в конфиге, но не применился в интерфейсе: %s",

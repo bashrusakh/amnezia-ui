@@ -173,7 +173,7 @@ var catalogEN = map[string]string{
 	"event.client_disabled":               "Client %s disabled",
 	"event.quota_warned":                  "Used/limit: %s bytes — quota threshold reached",
 	"event.quota_exceeded":                "Used/limit: %s bytes — quota exhausted, client disabled",
-	"event.peer_orphan":                   "Peer only in the config: %s",
+	"event.peer_orphan":                   "Peer in the config without a panel client record: %s",
 	"event.peer_missing":                  "Client %s is enabled but its peer is missing from the config",
 	"event.peer_runtime_drift":            "Peer is present in the interface but missing from the config: %s",
 	"event.peer_not_applied":              "Peer is in the config but was not applied to the interface: %s",
