@@ -378,14 +378,15 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     отдельным danger-disclosure** `.bulk-danger`: тело — **только кнопка**
     «Удалить» с `data-confirm` (отдельного текста последствия в popover нет;
     текст подтверждения живёт в `data-confirm` и показывается
-    `window.confirm` с JS). `.bulk-danger-body` — **абсолютный popover** под
-    summary (`position:absolute`, `z-index:10`): тело живёт вне потока,
-    высота `.bulk-bar` сохраняется, позиция ростера сохраняется (**Δy = 0**
-    для первой строки и `.clients-grid` на 1440/1024/390). Ширина —
-    `min(460px, 100vw − 28px)`: 460×38px на 1440/1024, 362×38px на 390. На
-    640–1199px popover прижат к правому краю summary, ниже 640px — к левому;
-    он рисуется поверх содержимого (overlay) и остаётся внутри viewport,
-    hscroll = 0.
+    `window.confirm` с JS). `.bulk-danger-body` — **абсолютный popover**
+    (`position:absolute`, `z-index:10`), позиционируемый относительно правого
+    края `.bulk-bar`: тело живёт вне потока, высота `.bulk-bar` сохраняется,
+    позиция ростера сохраняется (**Δy = 0** для первой строки и `.clients-grid`).
+    Он рисуется поверх содержимого (overlay) и остаётся внутри viewport без
+    горизонтального скролла. Прежние alignment-замеры и точные размеры из старых
+    проходов перечислены как исторические в [`ui-measurements.md`](ui-measurements.md)
+    §2.5. Отдельная браузерная проверка текущего worktree, включая измеренные
+    ширины и расположение на 390/639/640/1024/1440, зафиксирована там же.
 - **ARIA-таблица ростера:** `.clients-grid#clients-table` — `role="table"` с
   `aria-label`; `.roster-head` — `role="row"` из семи `role="columnheader"`
   (первая — sr-only «Выбрать»); `.roster#clients-roster` — `role="rowgroup"`;

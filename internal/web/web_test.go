@@ -4831,10 +4831,12 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 	}
 	css := string(raw)
 	for _, want := range []string{
-		".bulk-danger { position: relative; }",
+		".bulk-bar {\n  position: relative;",
+		".bulk-danger { position: static; }",
 		".bulk-danger-body {\n  position: absolute;",
 		"top: calc(100% + 4px);",
-		"left: 0;",
+		"left: auto;",
+		"right: 0;",
 		"z-index: 10;",
 		"width: min(460px, calc(100vw - 28px));",
 		"flex-basis: auto;",

@@ -1546,6 +1546,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 #export-error { margin: 0; }
 .bulk-bar {
+  position: relative;
   display: flex; flex-wrap: wrap; align-items: center;
   gap: 4px 8px; padding: 2px 0;
 }
@@ -1568,12 +1569,12 @@ summary.btn::-webkit-details-marker { display: none; }
 .bulk-danger[open] > summary::after { transform: rotate(225deg); }
 /* Popover: the body leaves the flow so opening the bulk delete disclosure
    never grows the bulk bar or pushes the roster down. */
-.bulk-danger { position: relative; }
+.bulk-danger { position: static; }
 .bulk-danger-body {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
-  right: auto;
+  left: auto;
+  right: 0;
   z-index: 10;
   width: min(460px, calc(100vw - 28px));
   flex-basis: auto;
@@ -1581,12 +1582,6 @@ summary.btn::-webkit-details-marker { display: none; }
   padding: 6px 8px;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
 }
-/* On mid-width layouts the 460px popover is right-aligned to the summary so it
-   stays inside the viewport; narrow layouts keep the left edge under it. */
-@media (min-width: 640px) and (max-width: 1199px) {
-  .bulk-danger-body { left: auto; right: 0; }
-}
-
 .roster-head {
   display: grid;
   grid-template-columns: var(--client-cols);

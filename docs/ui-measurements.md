@@ -2,8 +2,9 @@
 
 **Статус:** implementation-local отчёт о compact/simplification-проходе, не
 независимая сертификация. Размеры Clients row и Monitoring strip на
-861/1024/1440 ниже обновлены по браузерной проверке текущего состояния;
-прочие старые замеры остаются историческими и явно отделены. Дополняет
+861/1024/1440 ниже обновлены по браузерной проверке своего зафиксированного
+состояния; bulk-popover дополнен отдельной проверкой текущего worktree
+(§2.5). Остальные старые замеры остаются историческими и явно отделены. Дополняет
 [`ui-presentation-contract.md`](ui-presentation-contract.md); функциональная
 истина остаётся в [`templates-contract.md`](templates-contract.md). Замеры
 отражают последний simplification-проход: видимые подсказки Clients/Server
@@ -25,7 +26,7 @@ bulk-popover — button-only, Dashboard — без карточки трафик
 - **Viewport:** 1440×900, 1024×900, 861×900, 860×900, 800×900, 768×900,
   390×844. Пары 861/860 взяты намеренно: 861 — последняя ширина табличного
   ростера Clients, 860 — первая карточная. Row-delete и Dashboard-полоса
-  измерены на всех ширинах; manage/bulk/endpoint-замеры §2.5–2.6 сняты на
+  измерены на всех ширинах; прежние manage/bulk/endpoint-замеры §2.5–2.6 сняты на
   1440/1024/390.
 - **Что измерялось:** `getBoundingClientRect()` у реальных узлов
   (`.roster-head`, `.client-row`, `.row-delivery`, `.row-delete-form`,
@@ -43,7 +44,7 @@ bulk-popover — button-only, Dashboard — без карточки трафик
   `2.24 / 1 MB · 223%`, `quota-bar-err` value 100, статус «Отключён»; bob —
   без квоты. Видимого флага квоты нет. В manage-замерах открыто управление
   alice (IP клиента `203.0.113.7`, порт наблюдаемого endpoint — в `title`),
-  в bulk-замерах — `.bulk-danger` (body — одна кнопка); endpoint сервера —
+  в исторических bulk-замерах — `.bulk-danger` (body — одна кнопка); endpoint сервера —
   `vpn.example.org:55424`. Ресурсы в band-замерах: `ЦП 12% · Ядер: 8`,
   `ОЗУ 41% · 1.3 / 3.2 GB`, `Диск 62% · 18.4 / 29.8 GB`; worst-case 390 —
   `1850 / 2000 GB` при 92%.
@@ -232,8 +233,9 @@ Dashboard `.dash-strip-rates`/`.dash-status-strip`, Monitoring
 
 ### 2.5 Clients: управление строкой, per-row delete и bulk
 
-Замеры открытого `.row-manage` первой строки (alice), per-row delete и
-открытого `.bulk-danger` на той же фикстуре. Высоты — px.
+Ниже приведённые замеры открытого `.row-manage` первой строки (alice), per-row
+delete и `.bulk-danger` относятся к историческому состоянию предыдущих
+проходов, не к текущему позиционированию popover. Высоты — px.
 
 | Viewport | `.manage-body` | колонки | row delete (w×h) | `.bulk-bar` | bulk body (w×h) | Δy строки / grid | hscroll |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -267,14 +269,28 @@ Dashboard `.dash-strip-rates`/`.dash-status-strip`, Monitoring
   подтверждение — `data-confirm`. Зазор delete→шеврон управления —
   **10.02 / 2 / 7px** на 1440/1024/861 (в карточке 390 шеврон на следующей
   строке); пересечений действий и шеврона нет, hscroll = 0.
-- **Bulk-удаление:** `.bulk-danger-body` — `position:absolute`, `z-index:10`,
-  **button-only** (одна кнопка «Удалить» 68×24, без текста последствия
-  внутри). Размер — **460×38** на 1440/1024 (на 1024 прижат вправо к summary)
-  и **362×38** на 390 (левое выравнивание). Раскрытие сохраняет `.bulk-bar`
-  (28→28 на 1440/1024, 56→56 на 390) и позицию первой строки и
-  `.clients-grid`: Δy = **0** на всех трёх ширинах. Popover остаётся внутри
-  viewport (`x ≥ 0`, `right ≤ innerWidth`), hscroll = 0; он рисуется поверх
-  содержимого (overlay).
+- **Bulk-удаление (исторические замеры):** `.bulk-danger-body` —
+  `position:absolute`, `z-index:10`, **button-only** (одна кнопка «Удалить»
+  68×24, без текста последствия внутри). Размер — **460×38** на 1440/1024 и
+  **362×38** на 390. Тогдашнее описание привязки к summary и alignment при
+  1024/390 относится только к прежнему CSS и не описывает текущую геометрию.
+
+**Текущая проверка bulk-popover** — независимый реальный browser run на
+зафиксированном tested worktree: branch `feat/compact-panel-resources`,
+`HEAD 3b82762759abe216965ad433d986c3975b2d8484` + unstaged state SHA256
+`aa8b53fc456be5dc169bc175f242b02d9cebd7d0eda2bf43c46760846a467331`;
+CSS `panel.css` SHA256
+`499674bcfd8d648bc346b746eeee642155585e8161ea6806a78fb5810c0f1aa6`.
+Проверена реальная цепочка `web.New` / `RenderPage` / CSS / JS в RU и EN.
+Popover позиционируется относительно правого края `.bulk-bar`, вне потока;
+горизонтального переполнения нет (`scrollWidth` равен ширине viewport).
+Измеренные координаты `x … right`: 390 — `14…376`, 639 — `165…625`,
+640 — `166…626`, 1024 — `542…1002`, 1440 — `942…1402`. Keyboard-поведение
+проверено; отклонение нативного `confirm` не отправляет POST (0 запросов),
+исходная no-JS form markup сохранена. Проверку HTTP CSS/JS hash и RU/EN на
+390/639/640 независимо повторил a11y follow-up. Это свидетельство относится
+только к указанному tested worktree/CSS, не к будущему коммиту. Скринридер и
+физические устройства не проверялись.
 - **Overhang:** на 1024/861 фиксированная колонка действий 156px выходит на
   8/3px в page padding; обрезки, пересечения и hscroll нет — это
   не-блокирующая особенность трека.
@@ -469,10 +485,11 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 Путь: `/tmp/opencode/amnezia-shots/`. Числа §2.2 и §2.5–2.8 относятся к
 Candidate-дереву: новые границы §2.8 сняты на текущем рабочем дереве,
 остальные — на предыдущих проходах этой ветки. Снимки 15:42–15:43 показывают
-per-row trash, quota-tone без флага,
-bulk-popover с одной кнопкой, Dashboard без карточки трафика и Server без
-видимой Endpoint-подсказки. `clients-bulk-delete` подтверждает геометрию
-button-only оверлея; `manage-*` — 212.19/301.91/504.91px и 3/2/1 колонки.
+per-row trash, quota-tone без флага, bulk-popover с одной кнопкой в прежней
+геометрии, Dashboard без карточки трафика и Server без видимой
+Endpoint-подсказки. `clients-bulk-delete` подтверждает геометрию button-only
+оверлея только в том историческом состоянии; alignment не подтверждает
+текущую геометрию. `manage-*` — 212.19/301.91/504.91px и 3/2/1 колонки.
 Старые `settings`/`monitoring` 768/800/860/861 и старые 861/860/800/768 PNG
 не выдаются за текущее визуальное доказательство.
 
@@ -572,15 +589,16 @@ Monitoring («свежесть, история и клиенты»), Server hero
   под значением нет. Это `ClientRow.Endpoint`, отображаемый через
   `clientIP`; публичный `ServerState.Endpoint` живёт в «Данных системы»
   Dashboard.
-- **Bulk и manage:** `.bulk-danger-body` — абсолютный overlay, Δy первой
-  строки и `.clients-grid` = 0; `.manage-body` —
+- **Bulk и manage:** прежние размеры/alignment bulk-body и `.manage-body` —
+  исторические замеры предыдущего CSS; актуальное поведение bulk-popover
+  см. §2.5. `.manage-body` —
   **212.19/301.91/504.91px** и **3/2/1** колонки; опасной зоны в управлении
   нет (`danger 0`), `.field-hint` в теле — 0; hscroll = 0 на 1440/1024/390.
-- **Per-row delete и bulk:** `.row-delete-form` — POST `/clients/{id}/delete`
+- **Per-row delete:** `.row-delete-form` — POST `/clients/{id}/delete`
   внутри `.row-delivery`, вне bulk-формы; `.row-delete` — 24×24 на
   1440/1024/861, 28×24 в карточке 390; колонка действий — 156px; зазор до
-  шеврона — 10.02/2/7px, пересечений нет. Bulk body — button-only,
-  460×38/460×38/362×38; `.bulk-bar` 28/28/56; Δy = 0; hscroll = 0.
+  шеврона — 10.02/2/7px, пересечений нет. Исторические bulk размеры и
+  alignment не описывают текущий CSS; актуальные browser measurements — §2.5.
 - **Clients status/traffic boundaries:** `.row-status` — трек 76px; бейдж
   `нет peer`/`no peer` — 60/53px, зазор до handshake 25/32px на
   861/1024/1440. `.row-traffic` — 112px; 1 TB даёт
