@@ -76,6 +76,11 @@ i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → ключ**
 | `/settings` | `SettingsData` | `PanelVersion`, `AWGVersion` (пусто → «—»), `Errors` |
 | 404/500 (не маршрут) | `ErrorData` | `Status int`; `Base` — `NewBase(PageError, lang, theme)`, `Minimal=true`; `Username`/`Flashes` не заполняются |
 
+**Порядок `Events`.** `DashboardData.Events` — **новые первыми**, ~10. Шаблон
+Dashboard для отображения делает два прохода: сначала `warning`/`error`, затем
+`info`, сохраняя порядок внутри каждой группы; это presentation-группировка,
+а не изменение порядка слайса.
+
 **Примечание (редизайн):** данные `/dashboard` также несут `TrafficStats.At`
 (время последнего успешного опроса счётчиков), `ClientCounts.Online` и
 `ClientCounts.RuntimeOK` — presentation-факты для правдивых подписей
@@ -156,7 +161,7 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 - Домен: `internal/clients.Service` (A7: запись conf → `awg syncconf` → commit store; сбой шага 1/2 → откат файла, сбой шага 3 → откат файла + повторный syncconf; непреодолимый остаток фиксируется реконсиляцией).
 - Аллокация адреса (`Create`): кандидат считается занятым, если он есть в store **или** в `AllowedIPs` любой `[Peer]`-секции awg0.conf **или** (при успешном опросе) у живого peer интерфейса — занятый адрес СДВИГАЕТСЯ, легитимное создание не отклоняется (коллизия /32 молча уводит маршрут у чужого устройства, ТЗ §3.4/§4.1); недоступный опрос runtime созданию не мешает.
 - Реконсиляция берёт тот же `confMu`, что и применение изменений, и держит его на чтении конфига, store и опроса интерфейса — сверка видит согласованный снимок и не пишет ложных `peer_*`-событий из переходного состояния A7.
-- Признак дрейфа в строке: `RuntimeOK && Enabled && !PeerPresent` → бейдж `clients.status.peer_missing` (без опроса и для отключённого клиента бейдж не показывается — отсутствие опроса ≠ дрейф, §3.4).
+- Признак дрейфа в строке: `RuntimeOK && Enabled && !PeerPresent` → короткий бейдж `clients.status.peer_missing_short` (`нет peer` / `no peer`); полные `clients.status.peer_missing` и `_hint` остаются в каталоге, а JS-перерисовка Monitoring читает ту же короткую подпись из `data-peer-missing-label`. Без опроса и для отключённого клиента бейдж не показывается — отсутствие опроса ≠ дрейф, §3.4.
 
 ### 11.2 Маршруты
 

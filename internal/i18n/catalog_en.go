@@ -280,7 +280,7 @@ var catalogEN = map[string]string{
 	"clients.sort_traffic":              "Most traffic",
 	"clients.status.online_short":       "online",
 	"clients.status.offline_short":      "offline",
-	"clients.status.peer_missing_short": "peer missing",
+	"clients.status.peer_missing_short": "no peer",
 	"clients.no_handshake":              "No handshakes yet",
 	"clients.manage_access":             "Access",
 	"clients.manage_limits":             "Limits",

@@ -115,7 +115,6 @@ func funcs(lang string) template.FuncMap {
 		"speed":       humanSpeed,
 		"uptime":      humanUptime,
 		"fieldError":  fieldError,
-		"gb":          humanGB,
 		"gbnum":       quotaGBValue,
 		"quotaPair":   quotaPair,
 		"clientMB":    clientMB,
@@ -244,21 +243,6 @@ func humanUptime(d time.Duration) string {
 		return fmt.Sprintf("%dh %02dm", h, m)
 	default:
 		return fmt.Sprintf("%dm", m)
-	}
-}
-
-// humanGB — объёмы квоты в десятичных единицах (лимит GB = 10^9 байт,
-// контракт §13.2): "4.2 GB", "950 MB"; малые значения — через humanBytes (MB/GB).
-func humanGB(n uint64) string {
-	switch {
-	case n >= 1_000_000_000_000:
-		return fmt.Sprintf("%.1f TB", float64(n)/1e12)
-	case n >= 1_000_000_000:
-		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
-	default:
-		return humanBytes(n)
 	}
 }
 

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"html"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -1186,6 +1188,9 @@ func TestClientsPageStates(t *testing.T) {
 				t.Errorf("runtime-off must not fabricate %q", fabricated)
 			}
 		}
+		if strings.Contains(html, `class="traffic-disclosure"`) {
+			t.Error("unavailable counters must not expose a traffic disclosure")
+		}
 	})
 }
 
@@ -1225,6 +1230,9 @@ func TestClientsRowShowsDriftBadge(t *testing.T) {
 	if html := render(i18n.LangEN, true, true, false); !strings.Contains(html, enBadge) {
 		t.Errorf("drift status not rendered in English")
 	}
+	if badge != "нет peer" || enBadge != "no peer" {
+		t.Errorf("short peer-missing labels = %q/%q, want %q/%q", badge, enBadge, "нет peer", "no peer")
+	}
 	for name, html := range map[string]string{
 		"probe unavailable": render(i18n.LangRU, false, true, false),
 		"disabled client":   render(i18n.LangRU, true, false, false),
@@ -1232,6 +1240,34 @@ func TestClientsRowShowsDriftBadge(t *testing.T) {
 	} {
 		if strings.Contains(html, badge) {
 			t.Errorf("%s must not show the drift status", name)
+		}
+	}
+}
+
+// TestClientsPeerMissingShortLabels — exact RU/EN labels for the compact
+// degraded badge used in the 76px status track. The fixture is an enabled row
+// under a live runtime whose peer is absent.
+func TestClientsPeerMissingShortLabels(t *testing.T) {
+	s := newSite(t)
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "нет peer"},
+		{i18n.LangEN, "no peer"},
+	} {
+		data := ClientsData{
+			Base:      NewBase(PageClients, tc.lang, ThemeSystem),
+			RuntimeOK: true,
+			Clients: []ClientRow{{
+				ID: "0123456789abcdef", Name: "drift", VPNIP: "10.8.1.7",
+				Enabled: true, PeerPresent: false,
+			}},
+		}
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, tc.lang, data); err != nil {
+			t.Fatalf("%s render: %v", tc.lang, err)
+		}
+		want := `class="status status-degraded">` + tc.want + `</span>`
+		if html := sb.String(); !strings.Contains(html, want) {
+			t.Errorf("%s peer-missing short label: missing %q", tc.lang, want)
 		}
 	}
 }
@@ -1265,7 +1301,7 @@ func TestClientsComposedStatus(t *testing.T) {
 	}{
 		{"disabled", true, false, false, false, `class="status status-disabled">Отключён`},
 		{"no-poll", false, true, false, false, `class="status status-unknown">Нет опроса`},
-		{"degraded", true, true, false, false, `class="status status-degraded">peer отсутствует`},
+		{"degraded", true, true, false, false, `class="status status-degraded">нет peer`},
 		{"online", true, true, true, true, `class="status status-ok">онлайн`},
 		{"offline", true, true, false, true, `class="status status-offline">не в сети`},
 	}
@@ -1369,11 +1405,11 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		}
 	}
 	for _, label := range []string{
-		i18n.T(i18n.LangRU, "traffic.upload") + ": ",
-		i18n.T(i18n.LangRU, "traffic.download") + ": ",
+		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi>`,
+		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi>`,
 	} {
-		if got := strings.Count(html, `<span class="sr-only">`+label+`</span>`); got != countersReady {
-			t.Errorf("traffic sr-only label %q appears %d times, want %d", label, got, countersReady)
+		if got := strings.Count(html, `<span class="traffic-full-value"><span>`+label); got != countersReady {
+			t.Errorf("traffic visible label %q appears %d times, want %d", label, got, countersReady)
 		}
 	}
 
@@ -1463,6 +1499,67 @@ func TestClientsCompactUnits(t *testing.T) {
 	})
 	if strings.Contains(bobLimits, `class="row-quota"`) || strings.Contains(visibleText(bobLimits), "—") {
 		t.Error("unset quota must omit the visible dash line")
+	}
+}
+
+// TestClientsTrafficDisclosure — full values are visually available in a
+// native keyboard/touch disclosure; the compact line remains the summary.
+func TestClientsTrafficDisclosure(t *testing.T) {
+	data := sampleClients(i18n.LangRU)
+	data.Clients = data.Clients[:1]
+	c := &data.Clients[0]
+	c.CountersOK = true
+	c.UploadBytes = 1_000_000_000_000
+	c.DownloadBytes = 1_000_000_000_000
+
+	html := mustRenderClients(t, data)
+	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	if trafficAt < 0 {
+		t.Fatal("traffic cell not found")
+	}
+	trafficEnd := strings.Index(html[trafficAt:], `<div class="row-limits"`)
+	if trafficEnd < 0 {
+		t.Fatal("traffic cell is not closed")
+	}
+	traffic := html[trafficAt : trafficAt+trafficEnd]
+	mustContain(t, "clients/traffic/one-tb", traffic, []string{
+		`<details class="traffic-disclosure">`,
+		`<summary aria-label="Трафик, МБ — Upload (RX): 1000000 MB; Download (TX): 1000000 MB">`,
+		`<span aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
+		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi>1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi>1000000 MB</bdi></span>`,
+		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
+	})
+}
+
+func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
+	s := newSite(t)
+	for _, tc := range []struct {
+		lang, upload, download string
+	}{
+		{i18n.LangRU, "Upload (RX)", "Download (TX)"},
+		{i18n.LangEN, "Upload (RX)", "Download (TX)"},
+	} {
+		data := sampleClients(tc.lang)
+		data.Clients = data.Clients[:1]
+		data.Clients[0].CountersOK = true
+		data.Clients[0].UploadBytes = 1_240_000
+		data.Clients[0].DownloadBytes = 950_000_000
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, tc.lang, data); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`<bdi>1.24 MB</bdi>`,
+			`<bdi>950 MB</bdi>`,
+			`<span aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
+			`<span>` + tc.upload + `:</span>`,
+			`<span>` + tc.download + `:</span>`,
+		} {
+			if !strings.Contains(sb.String(), want) {
+				t.Errorf("%s missing %q", tc.lang, want)
+			}
+		}
 	}
 }
 
@@ -1701,6 +1798,115 @@ func renderMonitoringPage(t *testing.T, data MonitoringData) string {
 		t.Fatalf("Render: %v", err)
 	}
 	return sb.String()
+}
+
+func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatalf("node is required for the polling behavior check: %v", err)
+	}
+	src, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "нет peer"},
+		{i18n.LangEN, "no peer"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			data := sampleMonitoring(tc.lang)
+			data.Clients = data.Clients[:1]
+			data.Clients[0].PeerPresent = false
+			page := renderMonitoringPage(t, data)
+			rows := extractIDBlock(t, page, "mon-rows", "</tbody>")
+			want := `class="status status-degraded">` + tc.want + `</span>`
+			if !strings.Contains(rows, want) {
+				t.Fatalf("initial row missing %q", want)
+			}
+			table := extractIDBlock(t, page, "mon-clients", "</table>")
+			attrs := make(map[string]string)
+			for _, m := range regexp.MustCompile(`data-([a-z-]+)="([^"]*)"`).FindAllStringSubmatch(strings.SplitN(table, ">", 2)[0], -1) {
+				attrs[m[1]] = html.UnescapeString(m[2])
+			}
+			input, err := json.Marshal(map[string]any{"src": string(src), "attrs": attrs, "want": tc.want})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(node, "-e", `
+const {src, attrs, want} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const dataset = {};
+for (const [k, v] of Object.entries(attrs))
+  dataset[k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+function cell() {
+  return {
+    children: [], get firstChild() { return this.children[0]; },
+    removeChild() { this.children.shift(); },
+    appendChild(n) { this.children.push(n); }
+  };
+}
+function row(id) {
+  const status = cell();
+  return {
+    id, status, parentNode: null,
+    getAttribute(k) { return k === 'data-id' ? this.id : null; },
+    setAttribute(k, v) { if (k === 'data-id') this.id = v; },
+    querySelector(s) { return s === '[data-mon="status"]' ? status : null; },
+    cloneNode() { return row(''); }
+  };
+}
+const original = row('existing'), rows = [original];
+const tbody = {
+  querySelector() { return null; },
+  querySelectorAll() { return rows; },
+  insertBefore(r) { r.parentNode = this; rows.push(r); },
+  removeChild(r) { rows.splice(rows.indexOf(r), 1); }
+};
+original.parentNode = tbody;
+const chart = { getAttribute() { return null; }, setAttribute() {}, querySelector() { return null; } };
+const nodes = {
+  'mon-chart': chart, 'mon-updated': { getAttribute() { return null; } },
+  'mon-clients': {dataset}, 'mon-rows': tbody,
+  'mon-row-template': {content: {firstElementChild: row('')}}
+};
+const document = {
+  getElementById(id) { return nodes[id] || null; },
+  createElement() { return {}; }
+};
+let tick, payload = {runtime_ok: true, clients: [
+  {id: 'existing', enabled: true, peer_present: false},
+  {id: 'new', enabled: true, peer_present: false}
+]};
+const fetch = () => Promise.resolve({ok: true, json: () => Promise.resolve(payload)});
+const setInterval = fn => { tick = fn; };
+new Function('document', 'window', 'fetch', 'setInterval', src)(document, {}, fetch, setInterval);
+const flush = () => new Promise(resolve => setImmediate(resolve));
+function check(r, state, text) {
+  const span = r.status.children[0];
+  if (!span || span.className !== 'status status-' + state || span.textContent !== text)
+    throw Error(JSON.stringify({id: r.id, state, text, span}));
+}
+(async () => {
+  await flush();
+  if (rows.length !== 2) throw Error('new row not created');
+  for (const r of rows) check(r, 'degraded', want);
+  for (const [runtime, client, state, key] of [
+    [false, {enabled: true, peer_present: false}, 'unknown', 'noPoll'],
+    [true, {enabled: false, peer_present: false}, 'disabled', 'disabledLabel'],
+    [true, {enabled: true, peer_present: true, online: true}, 'ok', 'onlineLabel'],
+    [true, {enabled: true, peer_present: true, online: false}, 'offline', 'offlineLabel']
+  ]) {
+    payload = {runtime_ok: runtime, clients: [{id: 'existing', ...client}]};
+    tick(); await flush();
+    check(original, state, dataset[key].replace(/^["']|["']$/g, ''));
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });
+`)
+			cmd.Stdin = strings.NewReader(string(input))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("polling behavior: %v\n%s", err, out)
+			}
+		})
+	}
 }
 
 // TestMonitoringPageStates — состояния страницы Monitoring (ТЗ §9.1/§10):
@@ -2538,15 +2744,16 @@ func TestHumanSpeedMbpsOnly(t *testing.T) {
 // "<0.01" for nonzero below 0.01 MB and "0" for zero.
 func TestClientMB(t *testing.T) {
 	cases := map[uint64]string{
-		0:             "0",
-		1:             "<0.01",
-		1536:          "<0.01",
-		9_999:         "<0.01",
-		10_000:        "0.01",
-		1_048_576:     "1.05",
-		1_240_000:     "1.24",
-		950_000_000:   "950",
-		5_000_000_000: "5000",
+		0:                 "0",
+		1:                 "<0.01",
+		1536:              "<0.01",
+		9_999:             "<0.01",
+		10_000:            "0.01",
+		1_048_576:         "1.05",
+		1_240_000:         "1.24",
+		950_000_000:       "950",
+		5_000_000_000:     "5000",
+		1_000_000_000_000: "1000000",
 	}
 	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
 	for n, want := range cases {
@@ -2677,13 +2884,12 @@ func TestHumanBytesMBGB(t *testing.T) {
 }
 
 // TestDisplayQuantitiesMaxTwoDecimals — общий аудит форматтеров количеств:
-// байты/GB/KB/скорости/квота не выводят больше двух знаков. Версии, IP и
+// объёмы (MB/GB), скорости и квота не выводят больше двух знаков. Версии, IP и
 // точные form values (quotaGBValue) сюда намеренно не входят.
 func TestDisplayQuantitiesMaxTwoDecimals(t *testing.T) {
 	values := []string{
 		humanBytes(0), humanBytes(1536), humanBytes(1_048_576),
 		humanBytes(950_000_000), humanBytes(5_000_000_000),
-		humanGB(950_000_000), humanGB(4_200_000_000),
 		clientMB(1536), clientMB(10_485_760), clientMB(5_000_000_000),
 		humanSpeed(760), humanSpeed(1_200_000), humanSpeed(12_350_000),
 		quotaPair(2_236_704, 1_000_000), quotaPair(4_200_000_000, 5_000_000_000),
@@ -3898,6 +4104,12 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster {", ".client-row {", ".row-summary {",
 		"--client-cols:", "grid-template-columns: var(--client-cols);",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px; line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  min-width: 0;\n}",
+		".traffic-disclosure[open] {",
+		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
+		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
+		".traffic-disclosure > summary:focus-visible {",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
 		".create-client > summary", ".bulk-danger-body {",
 		// WCAG 2.2 compact targets.
@@ -3948,6 +4160,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster-head { display: none; }",
 		"grid-template-columns: 24px minmax(0, 1fr) auto;",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
 	} {
 		if !strings.Contains(block, want) {
@@ -4020,7 +4233,7 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
 		".row-handshake .mono { font-size: 1em; }",
 		".row-delivery .mono { font-size: 1em; }",
-		".row-traffic {\n  grid-column: 5; font-size: 11px;",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
 		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
 		".limit-rate {\n  color: var(--text); font-size: 1em;",
 		".quota-nums {\n  color: var(--text); font-size: 11px;",

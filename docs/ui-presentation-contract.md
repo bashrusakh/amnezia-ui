@@ -132,18 +132,20 @@ button-only, Dashboard — без карточки трафика). **Владе
 переходит в карточки уже на ≤860px — семиколоночная сетка не помещается в
 узкий icon-rail. Точные высоты — [`ui-measurements.md`](ui-measurements.md).
 
-**Жёсткие цели (desktop/table):** server readiness (`.server-chips`) ≤40px,
-dashboard strip (`.dash-status-strip`) ≤64px, monitoring now (`.mon-strip`)
-≤64px, clients table row (`.client-row`) ≤48px. Они принимаются только для
-1440/1024 и клиентской таблицы ≥861 (861 — table-reference для dashboard
-strip). Это **не** распространяется на responsive-состояния 390/800/768: они
-намеренно wrap/stack, и их числа не сравниваются с desktop-порогами. На 390px
-server chips — 52–53px (86px с export-fix link), monitoring strip — 94.8px,
-clients cards — 129.1px (alice/carol) и 124.1px (bob), dashboard strip —
-48.2px; на 800/768 server chips — 24px normal / 58px с export-fix link,
-monitoring strip — 55px, dashboard strip — 40px, clients cards — 129.1px
-(alice/carol) и 124.1px (bob). Горизонтального скролла нет; мобильные значения
-не объявляются соответствующими desktop-целям.
+**Жёсткие цели (desktop/table, 1440/1024; Clients — ≥861):** server readiness
+(`.server-chips`) ≤40px, dashboard strip (`.dash-status-strip`) ≤64px,
+monitoring now (`.mon-strip`) ≤64px, clients table row (`.client-row`) ≤48px.
+Они принимаются только для 1440/1024 и клиентской таблицы ≥861 (861 —
+table-reference для dashboard strip). Это **не** распространяется на
+responsive-состояния 390/800/768: они намеренно wrap/stack, их числа не
+сравниваются с desktop-порогами и не считаются провалом этих целей. На 390px
+server chips — 52–53px (86px с export-fix link), monitoring strip — 94.8px
+(responsive-значение, не провал desktop-цели ≤64px), clients cards —
+129.1px (alice/carol) и 124.1px (bob), dashboard strip — 48.2px; на 800/768
+server chips — 24px normal / 58px с export-fix link, monitoring strip — 55px,
+dashboard strip — 40px, clients cards — 129.1px (alice/carol) и 124.1px (bob).
+Горизонтального скролла нет; мобильные значения не объявляются
+соответствующими desktop-целям.
 
 ## 4. Токены и примитивы (`panel.css`)
 
@@ -213,7 +215,7 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
 | Ключ | Класс | Точка | Смысл (примеры использования) |
 |---|---|---|---|
 | `state.ok` | `.status-ok` | зелёная | подтверждённый факт в норме: интерфейс поднят, клиент online, экспорт готов |
-| `state.degraded` | `.status-degraded` | янтарная | проблема при подтверждённом опросе: peer отсутствует, требуется перезапуск |
+| `state.degraded` | `.status-degraded` | янтарная | проблема при подтверждённом опросе: включённая запись без peer в интерфейсе (короткая подпись «нет peer»), требуется перезапуск |
 | `state.unknown` | `.status-unknown` | серая | опрос недоступен — состояние неизвестно («Нет опроса») |
 | `state.absent` | `.status-absent` | серая | факт проверен: объекта нет (интерфейс не поднят, конфиг не создан) |
 | `state.stale` | `.status-stale` | янтарная | устаревший снимок: Dashboard — `At` ненулевое при `CountersOK=false`; Monitoring — последний успешный ответ, текущий опрос не удался |
@@ -256,7 +258,7 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
 | `CountersOK=false` | нули не показываются. Dashboard: ненулевое `At` → `state.stale` «Данные устарели», время последнего успешного опроса — в `title`, прошлые значения не выводятся; нулевой `At` → `.dash-strip-muted` «Трафик недоступен» с `title` «Счётчики ещё не опрошены», без ложного `0 Mbps`. Monitoring: после успешного счётчика в сессии → «Данные устарели», без времени; иначе → «Счётчики ещё не опрошены» |
 | `ConfigOK=false` | готовность — «Не создана» (`state.absent`); диагностика — пустое состояние, `Config` не показывается |
 | `HandshakeOK=false` | время handshake не рисуется («—» либо «Рукопожатий не было») |
-| `PeerPresent=false` | enabled-строка — `state.degraded` «peer отсутствует», **не** offline и не для отключённых |
+| `PeerPresent=false` | enabled-строка — `state.degraded` «нет peer» (`clients.status.peer_missing_short`; EN «no peer»), **не** offline и не для отключённых; полные `clients.status.peer_missing`/`_hint` не меняются |
 | `Quota.Configured=false` | полоса и процент не рисуются; видимого значения нет, причина — sr-only «Квота не задана» |
 
 - **Ни одного ложного «down».** Отсутствие опроса ≠ обрыв: причина на Dashboard
@@ -319,7 +321,10 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
 - **События** (`.dash-events`): карточка на всю ширину; один список
   `.event-list` — сначала `warning`/`error`, затем `info`; сообщение не
   дублируется между блоками (`TestDashboardEventsNotDuplicated`); пусто —
-  «Событий пока нет». Отдельных `.attention-block`/`.events-block` больше нет.
+  «Событий пока нет». Источник — `DashboardData.Events` в порядке **новые
+  первыми**; шаблон делает два прохода (warning/error, затем info) и сохраняет
+  порядок внутри каждой группы — это только порядок вывода, не изменение
+  данных. Отдельных `.attention-block`/`.events-block` больше нет.
   Отдельной карточки трафика нет: скорости остаются только в
   `.dash-strip-rates` статусной полосы.
 - **Данные системы** — `<details class="disclosure system-details">` (без
@@ -398,7 +403,8 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   - `.row-identity` — имя и IP `.mono`; заметки живут в `title`,
     `data-search` и `sr-only`-тексте;
   - `.row-status` — **короткая** подпись в фиксированном порядке:
-    `Отключён` → (нет опроса) `Нет опроса` → `peer отсутствует` (degraded) →
+    `Отключён` → (нет опроса) `Нет опроса` → `нет peer` (degraded;
+    `clients.status.peer_missing_short`, EN `no peer`) →
     `онлайн` (ok) → `не в сети` (offline);
   - `.row-handshake` — `0 s` при валидном нулевом handshake; секунды <60 —
     `N s`; иначе `uptime`; без handshake — «—» с `title`/`sr-only`
@@ -407,7 +413,22 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     единица один раз в заголовке, ячейки содержат только число — `0`, `<0.01`,
     `1.05`, `5000`. Значение — decimal MB (`clientMB`, max 2; nonzero <0.01 →
     `<0.01`); в traffic displays нет KB/KiB/MiB. При `!CountersOK` — «Нет опроса» либо
-    «Данных нет» (`state.no_data`);
+    «Данных нет» (`state.no_data`). В таблице ячейка занимает 112px; в карточке
+    действует `max-width:112px` (на 1 TB фактическая ширина — 112px). Строка
+    `↑ <up> · ↓ <down>` не переносится, при переполнении обрезается
+    (summary использует `overflow:hidden; text-overflow:ellipsis`); при `CountersOK` нативный
+    `<details class="traffic-disclosure">` даёт фокусируемое summary с
+    полным доступным именем и раскрываемые видимые Upload/Download значения
+    (decimal MB). Клавиатурное открытие/закрытие и касание summary используют
+    нативное disclosure; во всех layouts раскрытие остаётся в потоке строки:
+    в таблице увеличивает высоту строки, в карточке — высоту карточки. Соседние
+    данные квоты и действия не перекрываются. Иконки направления
+    декоративны. Пример 1 TB:
+    `↑ 1000000 · ↓ 1000000` (157px с indicator) обрезается в 112px summary; при
+    раскрытии видны оба `1000000 MB`. Табличная строка увеличивается по высоте,
+    не перекрывая квоту/действия; в карточке лимиты и действия сдвигаются вниз.
+    Страничного
+    горизонтального скролла нет на 861/1024/1440/390;
   - `.row-limits` — лимиты направлений **`↓ X / ↑ Y Mbps`** (единица `Mbps`
     один раз на пару); отсутствующее направление — `—` (напр.
     `↓ — / ↑ 10 Mbps`), «Без лимита» — только когда оба направления не заданы.
@@ -583,7 +604,10 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   трафик, скорость; строки `data-mon-row` + `<template
   id="mon-row-template">` для появившихся клиентов, `data-mon-empty` — пустая
   таблица). Статусы — та же логика приоритета, что в Clients (§6.2), с
-  подписями `monitoring.client_online`/`offline`; `0 s` — валидное
+  подписями `monitoring.client_online`/`offline`; статический peer-бейдж —
+  `clients.status.peer_missing_short` (`нет peer`/`no peer`), а JS-перерисовка
+  читает ту же короткую подпись из `data-peer-missing-label`;
+  `0 s` — валидное
   рукопожатие; при `!CountersOK` трафик/скорость — «Данных нет»; трафик —
   `bytes` (MB/GB adaptive, max 2), скорость — `speed` (Mbps-only); стрелки ↑/↓ —
   `aria-hidden`, рядом `sr-only` Upload/Download. Контейнер
@@ -850,6 +874,9 @@ Advanced — при ошибках своих полей, управление �
     `TestPanelCSSDashboardResources` (3 колонки, 4px meter, ≤480 без stack),
     `TestHumanSpeedMbpsOnly` / `TestMonitoringSpeedFormattingMbps`
     (Mbps-only max-2 и `<0.01 Mbps`), `TestClientMB` (unitless MB-ячейки),
+    `TestClientsPeerMissingShortLabels` (короткий `нет peer`/`no peer`),
+    `TestClientsTrafficDisclosure` (1 TB → визуально раскрываемые полные
+    значения, компактная строка не расширяет ячейку),
     `TestClientsQuotaTone` (тон полосы normal/warn/err, флага нет, sr-only
     причина), `TestQuotaPairDisplay` (adaptive unit/step-down/no false zero),
     `TestDisplayQuantitiesMaxTwoDecimals` (max-2), `TestSettingsCompactLayout`

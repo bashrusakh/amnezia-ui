@@ -281,7 +281,7 @@ var catalogRU = map[string]string{
 	"clients.sort_traffic":              "Больше трафика",
 	"clients.status.online_short":       "онлайн",
 	"clients.status.offline_short":      "не в сети",
-	"clients.status.peer_missing_short": "peer отсутствует",
+	"clients.status.peer_missing_short": "нет peer",
 	"clients.no_handshake":              "Рукопожатий не было",
 	"clients.manage_access":             "Доступ",
 	"clients.manage_limits":             "Ограничения",

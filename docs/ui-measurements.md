@@ -11,9 +11,13 @@ bulk-popover — button-only, Dashboard — без карточки трафик
 
 ## 1. Состояние и методика
 
-- **Состояние:** `master @ b5e16d7f` + незакоммиченный simplification-проход
-  (текущее рабочее дерево). Замеры сняты с этого рабочего дерева; docs-пакет
-  меняет только `docs/*` и `docs/assets/*`, не README/шаблоны/CSS/JS/тесты.
+- **Историческое состояние замеров:** новые границы статуса/трафика (§2.8)
+  сняты в рабочем дереве ветки `feat/compact-panel-resources` на базе HEAD
+  `1556ad1`, вместе с тогдашними незакоммиченными правками (короткий
+  peer-статус `нет peer`/`no peer`, компактное traffic-disclosure). Это
+  описание исходного измеренного состояния, а не утверждение о замерах на
+  последующем коммите. Остальные замеры относятся к предыдущим проходам этой
+  ветки; их источник и время указаны в §5.
 - **Инструмент:** локальный Chromium через Playwright (Node), full-page
   screenshots, локальные шрифты, `waitUntil: 'networkidle'`.
 - **Viewport:** 1440×900, 1024×900, 861×900, 860×900, 800×900, 768×900,
@@ -64,7 +68,8 @@ monitoring strip — 94.8px, clients cards — 129.1px (alice/carol) и 124.1px
 58px с export-fix link, monitoring strip — 55px, dashboard strip — 40px,
 clients cards — 129.1px (alice/carol) и 124.1px (bob). Горизонтального
 скролла нет. Эти responsive-значения не являются доказательством того, что
-мобильные состояния укладываются в desktop-цели.
+мобильные состояния укладываются в desktop-цели; в частности, 94.8px
+Monitoring на 390 — responsive-состояние, а не провал цели ≤64px.
 
 ### 2.2 Замеры по viewport
 
@@ -100,7 +105,7 @@ hard target можно только строки 1440/1024 и Clients ≥861.
   §2.4), в фикстуре одновременно `4.2 / 5 GB · 84%` и `2.24 / 1 MB · 223%`.
   В карточках 390/860 верхние края текста лимита и квоты совпадают
   (`0.00px`, было `-2.50px`); progress-bar сохранился. Горизонтального
-  скролла нет ни в одном режиме.
+  скролла нет ни в одном режиме. Границы статуса и трафика — §2.8.
 - **Server chips:** 24px в обычном состоянии; добавление ссылки «Указать
   Endpoint» увеличивает чип до 30px на широких экранах и до 58px на 800/768,
   где контейнер переносится. На 390px контейнер занимает 52–53px без ссылки
@@ -291,6 +296,45 @@ Dashboard `.dash-strip-rates`/`.dash-status-strip`, Monitoring
   подсказок и порогов нет. RU/EN-геометрия совпадает; EN — `CPU`, `RAM`,
   `Disk`, `Cores: 8`, `Server resources`.
 
+### 2.8 Clients: статус и трафик в Candidate-дереве
+
+Peer badge geometry — `/tmp/opencode/peer-traffic-harness/verify-final.json`
+(Chromium/Playwright; 861/1024/1440/390, RU и EN на 861/1024/1440).
+Traffic disclosure проверен на текущем дереве Chromium/Playwright live
+harness: 861/1024/1440/390, RU/EN, обычные значения и 1 TB, с keyboard и
+touch-equivalent open/close. Это boundary-проверки, **не** новые hard
+targets: 861/1024/1440 — desktop/table, 390 — карточное responsive-состояние;
+числа 390 не сравниваются с desktop-порогами.
+
+| Viewport | RU badge | EN badge | gap до handshake, RU/EN | traffic box | traffic text | gap до limits | hscroll |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 861 | 60 | 53 | 25 / 32 | 112 | 157 | 9 | 0 |
+| 1024 | 60 | 53 | 25 / 32 | 112 | 157 | 9 | 0 |
+| 1440 | 60 | 53 | 25 / 32 | 112 | 157 | 9 | 0 |
+| 390 | 60 | — | card: отдельные строки | 112 | 157 | limits ниже (3px) | 0 |
+
+EN badge geometry на 390 в исходном прогоне не входила; RU/EN traffic
+disclosure проверен на всех четырёх ширинах. Все числа — px.
+
+- **Статус:** в табличном ростере трек `.row-status` — **76px** в
+  `--client-cols`; бейдж `нет peer` занимает **60px** (RU) / **53px** (EN),
+  пересечения с `.row-handshake` нет. На 861/1024/1440 зазор до handshake —
+  **25/32px** (RU/EN). На 390 карточка переносит status и handshake в разные
+  grid-области, поэтому этот зазор к ней не применяется.
+- **Трафик:** `.row-traffic` — **112px** на фикстуре 1 TB (`clientWidth` 112;
+  в карточке summary ограничено `max-width`); текст `↑ 1000000 · ↓ 1000000` имеет
+  `scrollWidth` **157** (включая indicator), summary обрезается через `overflow:hidden` и
+  `text-overflow:ellipsis`; полные значения остаются в потоке строки.
+  Нативный focusable `<details>` summary раскрывает оба полных значения
+  (`1000000 MB`) видимо; summary содержит оба полных значения в accessible
+  name. На всех ширинах открытое disclosure находится в потоке: табличная
+  строка и карточка увеличиваются по высоте вместо перекрытия лимитов/квоты или
+  hit-area действий. Зазор до `.row-limits` в закрытом состоянии — **9px** на
+  861/1024/1440; на 390 limits идут следующей строкой карточки (вертикальный
+  gap 3px). Страничного горизонтального скролла нет на всех четырёх ширинах.
+- **Границы:** это регрессионные границы компактной строки, а не расширение
+  §2.1; monitoring strip 94.8px на 390 остаётся responsive-значением.
+
 ## 3. Цели касания
 
 Минимальная hit-area — 24×24px. Нативные `input[type=checkbox]` остаются
@@ -349,11 +393,17 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 - `monitoring`, `settings`: `1440/1024/390` — 15:19/15:23;
   `768/800/860/861` — 12:26 (старые);
 - `manage` и `clients-bulk-delete`: `1440/1024/390` — 15:42;
-- `dashboard-system-open-1440` — 15:19; `login`, `clients-create` — прошлый
-  проход (login в этом пакете не обновлялся).
+- `dashboard-system-open-1440` — 15:19; `clients-create` — прошлый проход.
+  `login.jpg` входит в Candidate diff (1440×900, compact auth) — см. таблицу
+  ассетов.
+- **Границы статуса/трафика (§2.8):**
+  `/tmp/opencode/peer-traffic-harness/verify-final.json` — Chromium/Playwright,
+  RU/EN, 861/1024/1440/390.
 
-Путь: `/tmp/opencode/amnezia-shots/`. Числа §2.2 и §2.5–2.7 сняты на текущем
-исходнике; снимки 15:42–15:43 показывают per-row trash, quota-tone без флага,
+Путь: `/tmp/opencode/amnezia-shots/`. Числа §2.2 и §2.5–2.8 относятся к
+Candidate-дереву: новые границы §2.8 сняты на текущем рабочем дереве,
+остальные — на предыдущих проходах этой ветки. Снимки 15:42–15:43 показывают
+per-row trash, quota-tone без флага,
 bulk-popover с одной кнопкой, Dashboard без карточки трафика и Server без
 видимой Endpoint-подсказки. `clients-bulk-delete` подтверждает геометрию
 button-only оверлея; `manage-*` — 212.19/301.91/504.91px и 3/2/1 колонки.
@@ -367,23 +417,29 @@ button-only оверлея; `manage-*` — 212.19/301.91/504.91px и 3/2/1 ко�
 | `docs/assets/server.jpg` | `server-1440.png` (hero, 1440×900, 15:42; без видимой Endpoint-подсказки) |
 | `docs/assets/clients.jpg` | `clients-1440.png` (1440×900, 15:42; per-row trash, quota-tone, bulk-popover закрыт) |
 | `docs/assets/dashboard.jpg` | `dashboard-light-1440.png` (1440×900, light; статусная полоса, полоса ресурсов, события; без карточки трафика) |
-| `docs/assets/monitoring.jpg` | `monitoring-1440.png` (1440×900, исходник 15:19; ассет 14:44, в этом проходе не пересобирался; удалённого UI нет) |
-| `docs/assets/login.jpg` | `login-1440.png` (прошлый проход; не менялся) |
+| `docs/assets/monitoring.jpg` | `monitoring-1440.png` (1440×900, исходник 15:19; **добавлен в Candidate diff**, 0 → 76 808 B; удалённого UI нет) |
+| `docs/assets/login.jpg` | compact auth, 1440×900; **входит в Candidate diff** (19 437 → 24 304 B), не прежний spacious-кадр |
 | `docs/assets/settings.jpg` | `settings-1440.png` (1440×998, 15:23; Settings page, **не** README `server-settings.jpg`) |
-| `docs/assets/server-settings.jpg` | crop прежнего `server-1440.png` (y=400…900): Advanced + HPK + диагностика; в этом проходе не пересобирался, отдельного 1440-кадра server-settings в пакете нет |
-| `docs/assets/export.jpg` | **не compact и не обновлён**: подходящего compact-кадра экспорта в пакете нет; остаётся прежняя spacious-вёрстка, подпись README при этом остаётся верной |
+| `docs/assets/server-settings.jpg` | crop `server-1440.png` (y=400…900): Advanced + HPK + диагностика; **входит в Candidate diff** (91 585 → 27 388 B); отдельного 1440-кадра server-settings в пакете нет |
+| `docs/assets/export.jpg` | **входит в Candidate diff** (75 802 → 73 939 B), но кадр остаётся прежней spacious-вёрсткой (Clients + QR): подходящего compact-кадра экспорта в пакете нет; подпись README описывает только его содержимое |
 
 `settings-1440.png` в README не включён: слот `server-settings` занят
 compact-фрагментом серверной страницы, а не экраном «Настройки».
+
+**Candidate diff ассетов** (`b5e16d7..1556ad1`): добавлены `dashboard`,
+`monitoring`, `settings`; изменены `clients`, `export`, `login`, `server`,
+`server-settings`. Поэтому ни один из этих файлов не описывается как
+«вне diff» или «не менялся».
 
 `docs/assets/settings.jpg` добавлен как docs-asset, но **не** вставлен в
 README; README использует `dashboard`, `clients`, `monitoring`, `server`,
 `server-settings`, `login` и `export`.
 
-`docs/assets/login.jpg` не переснимался в этом проходе: он относится к
-предыдущему снимку, подпись «Вход — авторизация администратора и сессии»
-остаётся верной. `docs/assets/export.jpg` — известный старый spacious-ассет,
-не compact; подпись описывает только его содержимое.
+`docs/assets/login.jpg` входит в Candidate diff (1440×900, compact auth);
+подпись «Вход — авторизация администратора и сессии» остаётся верной.
+`docs/assets/export.jpg` также входит в Candidate diff (1440×900), но его
+содержимое — прежняя spacious-вёрстка Clients + QR, не compact; подпись
+описывает только это содержимое.
 
 `clients.jpg`, `dashboard.jpg`, `server.jpg` и `settings.jpg` пересобраны
 из текущих 1440 PNG (PIL, quality 85, progressive): `clients.jpg` — per-row
@@ -391,8 +447,8 @@ trash и quota `4.2 / 5 GB · 84%` (warn) / `2.24 / 1 MB · 223%` (err), без
 флага; `dashboard.jpg` — текущий light-кадр 1440×900: статусная полоса,
 полоса ресурсов и события на всю ширину, без карточки трафика; `server.jpg` —
 без видимой Endpoint-подсказки;
-`settings.jpg` — 1440×998. `monitoring.jpg` не менялся в этом проходе (в нём
-нет удалённого UI).
+`settings.jpg` — 1440×998. `monitoring.jpg` добавлен в Candidate diff;
+удалённого UI в нём нет.
 
 Подписи README сверены с 1440-кадрами: Dashboard («статусная полоса, трафик и
 события»), Clients («компактный ростер, статусы и массовые действия»),
@@ -433,6 +489,16 @@ Monitoring («свежесть, история и клиенты»), Server hero
   1440/1024/861, 28×24 в карточке 390; колонка действий — 156px; зазор до
   шеврона — 10.02/2/7px, пересечений нет. Bulk body — button-only,
   460×38/460×38/362×38; `.bulk-bar` 28/28/56; Δy = 0; hscroll = 0.
+- **Clients status/traffic boundaries:** `.row-status` — трек 76px; бейдж
+  `нет peer`/`no peer` — 60/53px, зазор до handshake 25/32px на
+  861/1024/1440. `.row-traffic` — 112px; 1 TB даёт
+  `↑ 1000000 · ↓ 1000000` (`scrollWidth` 157) с ellipsis и раскрываемыми
+  видимыми полными значениями;
+  зазор до limits в закрытом состоянии — 9px на 861/1024/1440, на 390 limits
+  идут следующей строкой карточки (3px вертикально); открытие в потоке
+  увеличивает высоту строки/карточки; hscroll = 0 на всех четырёх ширинах.
+  Источник — `verify-final.json`; это регрессионные границы, не новые hard
+  targets (§2.8).
 - **Dashboard без карточки:** `.dash-events` — 1124/740/362px на
   1440/1024/390 (низ 365.58/363.58/473.77), отдельной карточки трафика нет; в
   `.dash-status-strip` одна строка скоростей (`.dash-strip-rates`), высота

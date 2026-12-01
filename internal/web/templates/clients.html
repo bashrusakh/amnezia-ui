@@ -124,7 +124,11 @@
 
         <span class="row-traffic mono" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
           <span class="sr-only">{{t "clients.col.traffic_kb"}}: </span>
-{{if .CountersOK}}          <span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{clientMB .UploadBytes}} · <span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{clientMB .DownloadBytes}}
+{{if .CountersOK}}          <details class="traffic-disclosure">
+            <summary aria-label="{{t "clients.col.traffic_kb"}} — {{t "traffic.upload"}}: {{clientMB .UploadBytes}} MB; {{t "traffic.download"}}: {{clientMB .DownloadBytes}} MB"><span aria-hidden="true">↑ {{clientMB .UploadBytes}} · ↓ {{clientMB .DownloadBytes}}</span></summary>
+            <span class="traffic-full-value"><span>{{t "traffic.upload"}}:</span> <bdi>{{clientMB .UploadBytes}} MB</bdi></span>
+            <span class="traffic-full-value"><span>{{t "traffic.download"}}:</span> <bdi>{{clientMB .DownloadBytes}} MB</bdi></span>
+          </details>
 {{else}}          {{if not $rt}}{{t "monitoring.no_poll"}}{{else}}{{t "state.no_data"}}{{end}}
 {{end}}        </span>
 
