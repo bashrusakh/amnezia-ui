@@ -58,20 +58,13 @@
       </div>
 {{if .Events}}
       <ul class="events event-list">
-{{range .Events}}{{if or (eq .Severity "warning") (eq .Severity "error")}}
+{{range .Events}}
         <li class="event event-{{.Severity}}">
           <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{.Ts.Format "02.01 15:04"}}</time>
-          <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else}}{{t "severity.warning"}}{{end}}</span>
+          <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else if eq .Severity "warning"}}{{t "severity.warning"}}{{else if eq .Severity "info"}}{{t "severity.info"}}{{else}}{{.Severity}}{{end}}</span>
           <span class="event-msg">{{.Message}}</span>
         </li>
-{{end}}{{end}}
-{{range .Events}}{{if eq .Severity "info"}}
-        <li class="event event-info">
-          <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{.Ts.Format "02.01 15:04"}}</time>
-          <span class="event-sev">{{t "severity.info"}}</span>
-          <span class="event-msg">{{.Message}}</span>
-        </li>
-{{end}}{{end}}
+{{end}}
       </ul>
 {{else}}
       <p class="empty">{{t "dash.events_empty"}}</p>

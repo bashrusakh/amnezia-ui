@@ -107,11 +107,12 @@
 
         <div class="row-status" role="cell">
           <span class="sr-only">{{t "clients.col.status"}}: </span>
-{{if not .Enabled}}          <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
-{{else if not $rt}}          <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
-{{else if not .PeerPresent}}          <span class="status status-degraded">{{t "clients.status.peer_missing_short"}}</span>
+{{if .Enabled}}          <span class="status status-enabled">{{t "clients.status.enabled"}}</span>
+{{else}}          <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
+{{end}}{{if $rt}}{{if and .Enabled (not .PeerPresent)}}          <span class="status status-degraded">{{t "clients.status.peer_missing_short"}}</span>
 {{else if .Online}}          <span class="status status-ok">{{t "clients.status.online_short"}}</span>
-{{else}}          <span class="status status-offline">{{t "clients.status.offline_short"}}</span>
+{{else if .Enabled}}          <span class="status status-offline">{{t "clients.status.offline_short"}}</span>
+{{end}}{{else if .Enabled}}          <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
 {{end}}        </div>
 
         <span class="row-handshake" role="cell" data-label="{{t "clients.col.last_handshake"}}">

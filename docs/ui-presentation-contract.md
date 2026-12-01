@@ -254,11 +254,11 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
 
 | Флаг | Следствие для вывода |
 |---|---|
-| `RuntimeOK=false` | runtime-зависимые статусы/handshake/online — «Нет опроса» (`state.unknown`); известное `Enabled=false` остаётся «Отключён», online **не** «0»: Dashboard-полоса показывает `ОНЛАЙН` + `monitoring.no_poll` «Нет опроса», предупреждение `monitoring.runtime_off` соответствует текущему runtime |
+| `RuntimeOK=false` | runtime-зависимые статусы/handshake/online — «Нет опроса» (`state.unknown`); сохранённый enabled/disabled остаётся видимым независимо. Online неизвестен, не offline и не «0»; Dashboard-полоса показывает `ОНЛАЙН` + `monitoring.no_poll` «Нет опроса», предупреждение `monitoring.runtime_off` соответствует текущему runtime |
 | `CountersOK=false` | нули не показываются. Dashboard: ненулевое `At` → `state.stale` «Данные устарели», время последнего успешного опроса — в `title`, прошлые значения не выводятся; нулевой `At` → `.dash-strip-muted` «Трафик недоступен» с `title` «Счётчики ещё не опрошены», без ложного `0 Mbps`. Monitoring: после успешного счётчика в сессии → «Данные устарели», без времени; иначе → «Счётчики ещё не опрошены» |
 | `ConfigOK=false` | готовность — «Не создана» (`state.absent`); диагностика — пустое состояние, `Config` не показывается |
 | `HandshakeOK=false` | время handshake не рисуется («—» либо «Рукопожатий не было») |
-| `PeerPresent=false` | enabled-строка — `state.degraded` «нет peer» (`clients.status.peer_missing_short`; EN «no peer»), **не** offline и не для отключённых; полные `clients.status.peer_missing`/`_hint` не меняются |
+| `PeerPresent=false` | enabled-строка при доступном runtime — `state.degraded` «нет peer» (`clients.status.peer_missing_short`; EN «no peer»), **не** offline; не выводится для отключённых. Факт `Enabled` остаётся видимым отдельно от runtime-состояния |
 | `Quota.Configured=false` | полоса и процент не рисуются; видимого значения нет, причина — sr-only «Квота не задана» |
 
 - **Ни одного ложного «down».** Отсутствие опроса ≠ обрыв: причина на Dashboard
@@ -319,12 +319,11 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   (`internal/sysinfo`, снимок обновляется ~2s; полоса перерисовывается вместе
   с 10s-фрагментом).
 - **События** (`.dash-events`): карточка на всю ширину; один список
-  `.event-list` — сначала `warning`/`error`, затем `info`; сообщение не
-  дублируется между блоками (`TestDashboardEventsNotDuplicated`); пусто —
-  «Событий пока нет». Источник — `DashboardData.Events` в порядке **новые
-  первыми**; шаблон делает два прохода (warning/error, затем info) и сохраняет
-  порядок внутри каждой группы — это только порядок вывода, не изменение
-  данных. Отдельных `.attention-block`/`.events-block` больше нет.
+  `.event-list` — события выводятся **новые первыми** в переданном порядке,
+  независимо от severity, без дублирования (`TestDashboardEventsPreserveOrder`);
+  известные метки severity локализованы, неожиданные значения не отбрасываются;
+  пусто — «Событий пока нет». Отдельных `.attention-block`/`.events-block`
+  больше нет.
   Отдельной карточки трафика нет: скорости остаются только в
   `.dash-strip-rates` статусной полосы.
 - **Данные системы** — `<details class="disclosure system-details">` (без
@@ -352,8 +351,9 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   компактный popover под summary (без тени), ≤639px — статика во всю ширину;
   ≤860px шапка страницы одноколоночная.
 - При `RuntimeOK=false` — callout «Опрос AWG недоступен: runtime-статусы,
-  handshake и трафик не отображаются»; известное `Enabled=false` по-прежнему
-  показывается как «Отключён».
+  handshake и трафик не отображаются»; сохранённое `Enabled` видно независимо.
+  Для включённой записи строка отдельно показывает «Нет опроса», неизвестный
+  runtime не превращается в offline.
 - Секция `.clients-panel` (плоская, без `.section.panel`/карточки):
   - `<noscript>` с `clients.no_js`: без JS работают все формы и ссылки; поиск,
     фильтр, сортировка и подтверждения — с JavaScript.
@@ -403,10 +403,14 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     `aria-label="Выбрать <имя>"`;
   - `.row-identity` — имя и IP `.mono`; заметки живут в `title`,
     `data-search` и `sr-only`-тексте;
-  - `.row-status` — **короткая** подпись в фиксированном порядке:
-    `Отключён` → (нет опроса) `Нет опроса` → `нет peer` (degraded;
-    `clients.status.peer_missing_short`, EN `no peer`) →
-    `онлайн` (ok) → `не в сети` (offline);
+  - `.row-status` — компактные независимые подписи: сначала сохранённое
+    `Включён`/`Отключён`, затем только подтверждённое runtime-состояние.
+    Для включённого клиента это `Нет опроса`, `нет peer` (degraded;
+    `clients.status.peer_missing_short`, EN `no peer`), `онлайн` (ok) или
+    `не в сети` (offline); peer-missing сохраняет приоритет над offline/online.
+    Для отключённого дополнительно отображается только подтверждённый online;
+    offline для него не выводится. Два чипа располагаются вертикально и не
+    увеличивают закрытую desktop/table-строку сверх 48px;
   - `.row-handshake` — `0 s` при валидном нулевом handshake; секунды <60 —
     `N s`; иначе `uptime`; без handshake — «—» с `title`/`sr-only`
     «Рукопожатий не было»; без опроса — «Нет опроса»;
@@ -611,13 +615,14 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   `.table.mon-table` (`th scope=col`: клиент, статус, последнее рукопожатие,
   трафик, скорость; строки `data-mon-row` + `<template
   id="mon-row-template">` для появившихся клиентов, `data-mon-empty` — пустая
-  таблица). Статусы — та же логика приоритета, что в Clients (§6.2): при
-  недоступном runtime известное отключение остаётся «Отключён», а включённый
-  клиент и runtime-зависимые поля показывают «Нет опроса»; при доступном
-  опросе используются подписи `monitoring.client_online`/`offline`;
+  таблица). Статусы передают те же независимые факты, что Clients (§6.2):
+  Enabled/disabled сохраняется при любом runtime, неизвестный runtime не
+  отображается как offline, а подтверждённый online виден и у отключённой
+  записи. Для включённой записи peer-missing сохраняет приоритет;
+  server-render и polling используют одинаковую подпись online/offline;
   статический peer-бейдж —
-  `clients.status.peer_missing_short` (`нет peer`/`no peer`), а JS-перерисовка
-  читает ту же короткую подпись из `data-peer-missing-label`;
+  `clients.status.peer_missing_short` (`нет peer`/`no peer`); JS-перерисовка
+  сохраняет то же состояние и короткую подпись;
   `0 s` — валидное
   рукопожатие; при `!CountersOK` трафик/скорость — «Данных нет»; трафик —
   `bytes` (MB/GB adaptive, max 2), скорость — `speed` (Mbps-only); стрелки ↑/↓ —

@@ -113,6 +113,8 @@
            data-no-poll="{{t "monitoring.no_poll"}}"
            data-enabled-label="{{t "clients.status.enabled"}}"
            data-disabled-label="{{t "clients.status.disabled"}}"
+           data-online-short-label="{{t "clients.status.online_short"}}"
+           data-offline-short-label="{{t "clients.status.offline_short"}}"
            data-online-label="{{t "monitoring.client_online"}}"
            data-offline-label="{{t "monitoring.client_offline"}}"
            data-peer-missing-label="{{t "clients.status.peer_missing_short"}}"
@@ -134,14 +136,12 @@
             <span class="client-ip mono" data-mon="ip">{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</span>
           </td>
           <td class="client-status" data-mon="status" data-label="{{t "clients.col.status"}}">
-{{if $rt}}
-{{if not .Enabled}}            <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
-{{else if not .PeerPresent}}            <span class="status status-degraded">{{t "clients.status.peer_missing_short"}}</span>
-{{else if .Online}}            <span class="status status-ok">{{t "monitoring.client_online"}}</span>
-{{else}}            <span class="status status-offline">{{t "monitoring.client_offline"}}</span>
-{{end}}
-{{else if not .Enabled}}            <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
-{{else}}            <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
+{{if .Enabled}}            <span class="status status-enabled">{{t "clients.status.enabled"}}</span>
+{{else}}            <span class="status status-disabled">{{t "clients.status.disabled"}}</span>
+{{end}}{{if $rt}}{{if and .Enabled (not .PeerPresent)}}            <span class="status status-degraded">{{t "clients.status.peer_missing_short"}}</span>
+{{else if .Online}}            <span class="status status-ok">{{t "clients.status.online_short"}}</span>
+{{else if .Enabled}}            <span class="status status-offline">{{t "clients.status.offline_short"}}</span>
+{{end}}{{else if .Enabled}}            <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
 {{end}}
           </td>
           <td class="mono" data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}">{{if $rt}}{{if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}{{printf "%.0f s" .LastHandshake.Seconds}}{{else if and .HandshakeOK .LastHandshake}}{{uptime .LastHandshake}}{{else}}—{{end}}{{else}}{{t "monitoring.no_poll"}}{{end}}</td>

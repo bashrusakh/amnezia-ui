@@ -299,31 +299,27 @@
   function updateStatus(tr, c, runtime) {
     var cell = tr.querySelector('[data-mon="status"]');
     if (!cell) return;
-    var text, state;
-    if (!runtime && !c.enabled) {
-      text = label('disabledLabel', '');
-      state = 'disabled';
-    } else if (!runtime) {
-      text = label('noPoll', none);
-      state = 'unknown';
-    } else if (!c.enabled) {
-      text = label('disabledLabel', '');
-      state = 'disabled';
-    } else if (!c.peer_present) {
-      text = label('peerMissingLabel', '');
-      state = 'degraded';
-    } else if (c.online) {
-      text = label('onlineLabel', '');
-      state = 'ok';
-    } else {
-      text = label('offlineLabel', '');
-      state = 'offline';
-    }
     while (cell.firstChild) cell.removeChild(cell.firstChild);
-    var span = document.createElement('span');
-    span.className = 'status status-' + state;
-    span.textContent = text;
-    cell.appendChild(span);
+    var hasStatus = false;
+    function append(text, state) {
+      if (hasStatus) cell.appendChild(document.createTextNode(' '));
+      var span = document.createElement('span');
+      span.className = 'status status-' + state;
+      span.textContent = text;
+      cell.appendChild(span);
+      hasStatus = true;
+    }
+    append(label(c.enabled ? 'enabledLabel' : 'disabledLabel', ''),
+      c.enabled ? 'enabled' : 'disabled');
+    if (!runtime) {
+      if (c.enabled) append(label('noPoll', none), 'unknown');
+    } else if (c.enabled && !c.peer_present) {
+      append(label('peerMissingLabel', ''), 'degraded');
+    } else if (c.online) {
+      append(label('onlineShortLabel', label('onlineLabel', '')), 'ok');
+    } else if (c.enabled) {
+      append(label('offlineShortLabel', label('offlineLabel', '')), 'offline');
+    }
   }
 
   function updateRow(tr, c, runtime) {

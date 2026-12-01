@@ -1283,10 +1283,9 @@ func TestClientsPeerMissingShortLabels(t *testing.T) {
 	}
 }
 
-// TestClientsComposedStatus — составной статус строки P3: текст + точка,
-// пять состояний (отключён / нет опроса / degraded / онлайн / не в сети),
-// каждое с видимым текстом, а не только с цветом или title.
-func TestClientsComposedStatus(t *testing.T) {
+// TestClientsIndependentStatusFacts — saved enabled and observed runtime state
+// remain distinct; unknown runtime and disabled/offline are never inferred.
+func TestClientsIndependentStatusFacts(t *testing.T) {
 	s := newSite(t)
 	render := func(rt, enabled, online, present bool) string {
 		t.Helper()
@@ -1308,18 +1307,28 @@ func TestClientsComposedStatus(t *testing.T) {
 	cases := []struct {
 		name             string
 		rt, en, on, pres bool
-		want             string
+		want, absent     []string
 	}{
-		{"disabled", true, false, false, false, `class="status status-disabled">Отключён`},
-		{"no-poll", false, true, false, false, `class="status status-unknown">Нет опроса`},
-		{"degraded", true, true, false, false, `class="status status-degraded">нет peer`},
-		{"online", true, true, true, true, `class="status status-ok">онлайн`},
-		{"offline", true, true, false, true, `class="status status-offline">не в сети`},
+		{"disabled", true, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer"}},
+		{"disabled-online", true, false, true, true, []string{`class="status status-disabled">Отключён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
+		{"disabled-unknown", false, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer", "онлайн"}},
+		{"enabled-unknown", false, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-unknown">Нет опроса`}, []string{"не в сети"}},
+		{"degraded", true, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-degraded">нет peer`}, []string{"не в сети"}},
+		{"online", true, true, true, true, []string{`class="status status-enabled">Включён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
+		{"offline", true, true, false, true, []string{`class="status status-enabled">Включён`, `class="status status-offline">не в сети`}, []string{"нет peer"}},
 	}
 	for _, tc := range cases {
 		html := render(tc.rt, tc.en, tc.on, tc.pres)
-		if !strings.Contains(html, tc.want) {
-			t.Errorf("%s: missing composed status %q", tc.name, tc.want)
+		row := extractIDBlock(t, html, "clients-roster", "</ul>")
+		for _, want := range tc.want {
+			if !strings.Contains(row, want) {
+				t.Errorf("%s: missing status %q", tc.name, want)
+			}
+		}
+		for _, absent := range tc.absent {
+			if strings.Contains(row, absent) {
+				t.Errorf("%s: fabricated status %q", tc.name, absent)
+			}
 		}
 	}
 
@@ -1850,7 +1859,8 @@ function cell() {
   return {
     children: [], get firstChild() { return this.children[0]; },
     removeChild() { this.children.shift(); },
-    appendChild(n) { this.children.push(n); }
+    appendChild(n) { this.children.push(n); },
+    get textContent() { return this.children.map(n => n.textContent || '').join(''); }
   };
 }
 function row(id) {
@@ -1882,35 +1892,44 @@ const nodes = {
 };
 const document = {
   getElementById(id) { return nodes[id] || null; },
-  createElement() { return {}; }
+  createElement() { return {textContent: ''}; },
+  createTextNode(text) { return {textContent: text}; }
 };
 let tick, payload = {runtime_ok: true, clients: [
-  {id: 'existing', enabled: true, peer_present: false},
-  {id: 'new', enabled: true, peer_present: false}
+  {id: 'existing', enabled: true, peer_present: false, online: true},
+  {id: 'new', enabled: true, peer_present: false, online: true}
 ]};
 const fetch = () => Promise.resolve({ok: true, json: () => Promise.resolve(payload)});
 const setInterval = fn => { tick = fn; };
 new Function('document', 'window', 'fetch', 'setInterval', src)(document, {}, fetch, setInterval);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function check(r, state, text) {
-  const span = r.status.children[0];
-  if (!span || span.className !== 'status status-' + state || span.textContent !== text)
-    throw Error(JSON.stringify({id: r.id, state, text, span}));
+  const spans = r.status.children;
+  if (!spans.some(span => span.className === 'status status-' + state && span.textContent === text))
+    throw Error(JSON.stringify({id: r.id, state, text, spans}));
 }
 (async () => {
   await flush();
   if (rows.length !== 2) throw Error('new row not created');
-  for (const r of rows) check(r, 'degraded', want);
-  for (const [runtime, client, state, key] of [
-    [false, {enabled: true, peer_present: false}, 'unknown', 'noPoll'],
-    [false, {enabled: false, peer_present: false}, 'disabled', 'disabledLabel'],
-    [true, {enabled: false, peer_present: false}, 'disabled', 'disabledLabel'],
-    [true, {enabled: true, peer_present: true, online: true}, 'ok', 'onlineLabel'],
-    [true, {enabled: true, peer_present: true, online: false}, 'offline', 'offlineLabel']
+  for (const r of rows) {
+    check(r, 'enabled', dataset.enabledLabel.replace(/^["']|["']$/g, ''));
+    check(r, 'degraded', want);
+  }
+  for (const [runtime, client, state, key, enabledState, enabledKey, expectedText] of [
+    [false, {enabled: true, peer_present: false}, 'unknown', 'noPoll', 'enabled', 'enabledLabel', 'enabledLabel noPoll'],
+    [false, {enabled: false, peer_present: false}, null, null, 'disabled', 'disabledLabel', 'disabledLabel'],
+    [true, {enabled: false, peer_present: false}, null, null, 'disabled', 'disabledLabel', 'disabledLabel'],
+    [true, {enabled: false, peer_present: true, online: true}, 'ok', 'onlineShortLabel', 'disabled', 'disabledLabel', 'disabledLabel onlineShortLabel'],
+    [true, {enabled: true, peer_present: true, online: true}, 'ok', 'onlineShortLabel', 'enabled', 'enabledLabel', 'enabledLabel onlineShortLabel'],
+    [true, {enabled: true, peer_present: true, online: false}, 'offline', 'offlineShortLabel', 'enabled', 'enabledLabel', 'enabledLabel offlineShortLabel']
   ]) {
     payload = {runtime_ok: runtime, clients: [{id: 'existing', ...client}]};
     tick(); await flush();
-    check(original, state, dataset[key].replace(/^["']|["']$/g, ''));
+    check(original, enabledState, dataset[enabledKey].replace(/^["']|["']$/g, ''));
+    if (state) check(original, state, dataset[key].replace(/^["']|["']$/g, ''));
+    const text = expectedText.split(' ').map(key => dataset[key].replace(/^["']|["']$/g, '')).join(' ');
+    if (original.status.textContent !== text)
+      throw Error('status text boundary lost: ' + JSON.stringify(original.status.textContent));
     if (nodes['mon-runtime-warning'].hidden !== runtime)
       throw Error('runtime warning visibility does not match runtime_ok=' + runtime);
     if (!runtime && nodes['mon-runtime-warning'].textContent !== runtimeOff)
@@ -1921,6 +1940,73 @@ function check(r, state, text) {
 			cmd.Stdin = strings.NewReader(string(input))
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("polling behavior: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestMonitoringServerIndependentStatusFacts(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleMonitoring(lang)
+			data.Clients = []MonitorRow{
+				{ID: "disabled-online", Name: "off", Enabled: false, PeerPresent: true, Online: true},
+				{ID: "enabled-missing", Name: "missing", Enabled: true, PeerPresent: false},
+				{ID: "enabled-offline", Name: "quiet", Enabled: true, PeerPresent: true},
+			}
+			html := renderMonitoringPage(t, data)
+			rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+			check := func(id string, want, absent []string) {
+				t.Helper()
+				start := strings.Index(rows, `data-id="`+id+`"`)
+				if start < 0 {
+					t.Fatalf("row %q missing", id)
+				}
+				end := strings.Index(rows[start:], "</tr>")
+				if end < 0 {
+					t.Fatalf("row %q missing", id)
+				}
+				row := rows[start : start+end]
+				for _, text := range want {
+					if !strings.Contains(row, text) {
+						t.Errorf("%s row %s missing %q", lang, id, text)
+					}
+				}
+				for _, text := range absent {
+					if strings.Contains(row, text) {
+						t.Errorf("%s row %s fabricated %q", lang, id, text)
+					}
+				}
+			}
+			check("disabled-online", []string{
+				i18n.T(lang, "clients.status.disabled"),
+				i18n.T(lang, "clients.status.online_short"),
+			}, []string{
+				i18n.T(lang, "clients.status.offline_short"),
+				i18n.T(lang, "clients.status.peer_missing_short"),
+			})
+			check("enabled-missing", []string{
+				i18n.T(lang, "clients.status.enabled"),
+				i18n.T(lang, "clients.status.peer_missing_short"),
+			}, []string{i18n.T(lang, "clients.status.offline_short")})
+			check("enabled-offline", []string{
+				i18n.T(lang, "clients.status.enabled"),
+				i18n.T(lang, "clients.status.offline_short"),
+			}, []string{i18n.T(lang, "clients.status.peer_missing_short")})
+
+			data.RuntimeOK = false
+			data.Clients = data.Clients[:2]
+			data.Clients[0].Online = true // cached fact is not trusted without RuntimeOK.
+			html = renderMonitoringPage(t, data)
+			rows = extractIDBlock(t, html, "mon-rows", "</tbody>")
+			if !strings.Contains(rows, i18n.T(lang, "clients.status.disabled")) ||
+				!strings.Contains(rows, i18n.T(lang, "clients.status.enabled")) ||
+				!strings.Contains(rows, i18n.T(lang, "monitoring.no_poll")) {
+				t.Errorf("%s server render lost stored enabled/runtime-unknown facts", lang)
+			}
+			if strings.Contains(rows, ">"+i18n.T(lang, "clients.status.online_short")+"</span>") ||
+				strings.Contains(rows, ">"+i18n.T(lang, "clients.status.offline_short")+"</span>") {
+				t.Errorf("%s server render inferred runtime state while polling was unavailable:\n%s", lang, rows)
 			}
 		})
 	}
@@ -2272,7 +2358,7 @@ func TestMonitoringJSNoInnerHTML(t *testing.T) {
 // data-online-label как JS-значение (attrType: срезает data-, on* → script),
 // поэтому в raw HTML атрибут приходит как &#34;онлайн&#34;, а dataset отдаёт
 // кавычки буквально. label() снимает одну пару surrounding quotes: серверный
-// рендер и статус после polling читаются одинаково («Включён · онлайн»).
+// рендер и статус после polling сохраняют одинаковые доступные подписи.
 func TestMonitoringJSLabelQuoteStrip(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
@@ -4102,10 +4188,9 @@ func extractEventList(t *testing.T, html string) string {
 	return html[start : at+end+len("</ul>")]
 }
 
-// TestDashboardEventsNotDuplicated — события живут в одном компактном списке:
-// warning/error идут первыми, info — следом; одно сообщение не повторяется,
-// отдельные блоки внимания/последних событий и их прозаические заглушки удалены.
-func TestDashboardEventsNotDuplicated(t *testing.T) {
+// TestDashboardEventsPreserveOrder — события живут в одном компактном списке,
+// сохраняя порядок источника и понятные метки severity.
+func TestDashboardEventsPreserveOrder(t *testing.T) {
 	s := newSite(t)
 	render := func(data DashboardData) string {
 		t.Helper()
@@ -4119,8 +4204,16 @@ func TestDashboardEventsNotDuplicated(t *testing.T) {
 	fail := "ошибка применения"
 	info := "клиент создан"
 
-	t.Run("mixed", func(t *testing.T) {
-		html := render(sampleDashboard(i18n.LangRU))
+	t.Run("new-info-before-old-warning-and-error", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangRU)
+		// Это именно порядок от ListEvents: новое info перед старыми
+		// warning/error; шаблон не должен сортировать по severity.
+		data.Events = []EventItem{
+			{Ts: time.Date(2026, 11, 23, 21, 8, 0, 0, time.UTC), Severity: "info", Message: info},
+			{Ts: time.Date(2026, 11, 23, 21, 6, 0, 0, time.UTC), Severity: "warning", Message: warning},
+			{Ts: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC), Severity: "error", Message: fail},
+		}
+		html := render(data)
 		events := extractEventList(t, html)
 		mustContain(t, "events/single-list", events,
 			[]string{warning, fail, info, "Предупреждение", "Ошибка", "Инфо"})
@@ -4129,9 +4222,9 @@ func TestDashboardEventsNotDuplicated(t *testing.T) {
 				t.Errorf("%q rendered %d times in the single event list, want 1", msg, n)
 			}
 		}
-		if strings.Index(events, warning) > strings.Index(events, info) ||
-			strings.Index(events, fail) > strings.Index(events, info) {
-			t.Error("warnings/errors must precede info events")
+		if !(strings.Index(events, info) < strings.Index(events, warning) &&
+			strings.Index(events, warning) < strings.Index(events, fail)) {
+			t.Error("events must preserve the input newest-first order")
 		}
 		for _, gone := range []string{`class="attention-block"`, `class="events-block"`} {
 			if strings.Contains(html, gone) {
@@ -4140,40 +4233,38 @@ func TestDashboardEventsNotDuplicated(t *testing.T) {
 		}
 	})
 
-	t.Run("warnings-only", func(t *testing.T) {
-		data := sampleDashboard(i18n.LangRU)
-		data.Events = data.Events[1:] // только warning и error
-		events := extractEventList(t, render(data))
-		for _, msg := range []string{warning, fail} {
-			if !strings.Contains(events, msg) {
-				t.Errorf("%q must stay in the event list", msg)
-			}
-		}
-		if strings.Contains(events, info) ||
-			strings.Contains(events, i18n.T(i18n.LangRU, "dash.no_info")) {
-			t.Error("warnings-only list must not add info text")
-		}
-	})
-
-	t.Run("info-only", func(t *testing.T) {
-		data := sampleDashboard(i18n.LangRU)
-		data.Events = data.Events[:1] // только info
-		events := extractEventList(t, render(data))
-		mustContain(t, "events/info-only", events, []string{info})
-		if strings.Contains(events, i18n.T(i18n.LangRU, "dash.no_warnings")) {
-			t.Error("info-only list must not add a warnings placeholder")
-		}
-	})
-
-	t.Run("no-events", func(t *testing.T) {
+	t.Run("new-warning-and-error-before-old-info", func(t *testing.T) {
 		data := sampleDashboard(i18n.LangEN)
-		data.Events = nil
-		html := render(data)
-		mustContain(t, "events/empty", html, []string{
-			i18n.T(i18n.LangEN, "dash.events_empty"),
-		})
-		if strings.Contains(html, `class="events event-list"`) {
-			t.Error("empty journal must not render an empty event list")
+		data.Events = []EventItem{
+			{Severity: "warning", Message: "new warning"},
+			{Severity: "error", Message: "new error"},
+			{Severity: "info", Message: "old info"},
+		}
+		events := extractEventList(t, render(data))
+		if !(strings.Index(events, "new warning") < strings.Index(events, "new error") &&
+			strings.Index(events, "new error") < strings.Index(events, "old info")) {
+			t.Error("warning/error events must not move ahead of newer/older events")
+		}
+	})
+
+	t.Run("unknown-severity-kept", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Events = []EventItem{{Severity: "notice", Message: "unexpected event"}}
+		events := extractEventList(t, render(data))
+		mustContain(t, "events/unknown-severity", events, []string{"notice", "unexpected event"})
+	})
+
+	t.Run("empty-localized", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangEN, i18n.LangRU} {
+			data := sampleDashboard(lang)
+			data.Events = nil
+			html := render(data)
+			mustContain(t, "events/empty/"+lang, html, []string{
+				i18n.T(lang, "dash.events_empty"),
+			})
+			if strings.Contains(html, `class="events event-list"`) {
+				t.Errorf("%s: empty journal must not render an empty event list", lang)
+			}
 		}
 	})
 }
