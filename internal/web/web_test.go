@@ -928,6 +928,16 @@ func TestDashboardResourceBand(t *testing.T) {
 	}
 }
 
+func TestDashboardResourceLongValuesRemainInRenderedText(t *testing.T) {
+	data := sampleDashboard(i18n.LangRU)
+	data.System.RAM.UsedBytes = 1_234_560_000_000
+	data.System.RAM.TotalBytes = 2_199_020_000_000
+	band := dashboardResourceBand(t, renderDashboardPage(t, data))
+	mustContain(t, "dashboard/resources-long-values", band, []string{
+		`<span class="dash-resource-total">1234.56 / 2199.02 GB</span>`,
+	})
+}
+
 // TestClientsPageStates — состояния страницы Clients (ТЗ §4.2/§4.3):
 // наполненный список со всеми действиями, пустой список без опроса AWG и
 // ошибки формы по контракту §5.
@@ -4808,6 +4818,7 @@ func TestPanelCSSDashboardResources(t *testing.T) {
 	css := string(raw)
 	for _, want := range []string{
 		".dash-resources {\n  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 0 16px;\n  padding: 8px 12px;\n  background: var(--surface);\n}",
+		".dash-resource-total {\n  color: var(--text-2); font-size: 11px; line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n  min-width: 0;\n  white-space: normal; overflow-wrap: anywhere;\n}",
 		".dash-resource-head {\n  display: flex; align-items: baseline; justify-content: flex-start;\n  gap: 8px; min-width: 0; line-height: 1.2;\n}",
 		".dash-resource-meter {\n  display: block; width: 100%; height: 4px; margin: auto 0 0;",
 		"background: var(--surface-2);\n  overflow: hidden;",

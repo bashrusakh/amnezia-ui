@@ -1490,7 +1490,8 @@ summary.btn::-webkit-details-marker { display: none; }
 .dash-resource-total {
   color: var(--text-2); font-size: 11px; line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal; overflow-wrap: anywhere;
 }
 .dash-resource-meter {
   display: block; width: 100%; height: 4px; margin: auto 0 0;
