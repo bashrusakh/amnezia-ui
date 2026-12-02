@@ -66,13 +66,13 @@
 
 {{if $hasClients}}
   <form id="clients-bulk" class="bulk-bar" method="post" action="/clients/bulk">
-    <label class="bulk-check">
+    <label class="bulk-check" id="clients-select-visible" hidden>
       <input type="checkbox" id="clients-all" form="clients-bulk" aria-label="{{t "clients.select_visible"}}">
       <span class="bulk-label">{{t "clients.select_visible"}}</span>
     </label>
     <button class="btn btn-sm" type="submit" name="action" value="enable">{{t "clients.enable"}}</button>
     <button class="btn btn-sm" type="submit" name="action" value="disable">{{t "clients.disable"}}</button>
-    <span class="bulk-selected" id="clients-selected" aria-live="polite" data-count-tpl="{{t "clients.selected"}}">{{t "clients.selected" 0}}</span>
+    <span class="bulk-selected" id="clients-selected" aria-live="polite" data-count-tpl="{{t "clients.selected"}}" hidden>{{t "clients.selected" 0}}</span>
     <details class="bulk-danger">
       <summary class="btn btn-sm btn-destructive">{{t "clients.delete"}}</summary>
       <div class="bulk-danger-body">

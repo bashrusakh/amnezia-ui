@@ -538,14 +538,17 @@ func TestSharedStateVocabulary(t *testing.T) {
 	}
 }
 
-// TestSetupTokenHintUsesCLICommand — токен печатает команда из README,
-// а не docker logs (исправленная подсказка в обоих языках).
+// TestSetupTokenHintUsesCLICommand — подсказка содержит правильную команду и
+// объясняет, как использовать нестандартное имя контейнера.
 func TestSetupTokenHintUsesCLICommand(t *testing.T) {
 	const command = "docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token"
 	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 		hint := i18n.T(lang, "setup.token_hint")
 		if !strings.Contains(hint, command) {
 			t.Errorf("%s: token hint does not contain the CLI command: %q", lang, hint)
+		}
+		if !strings.Contains(hint, "CONTAINER_NAME") || !strings.Contains(hint, "amnezia-ui") {
+			t.Errorf("%s: token hint does not explain custom container names: %q", lang, hint)
 		}
 		if strings.Contains(hint, "docker logs") {
 			t.Errorf("%s: token hint still points at docker logs", lang)
@@ -1399,9 +1402,10 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		`<ul class="roster" id="clients-roster" role="rowgroup" data-runtime="1">`,
 		`<li class="client-row" role="row"`,
 		`<label class="row-check" role="cell">`,
-		`<label class="bulk-check">`,
+		`<label class="bulk-check" id="clients-select-visible" hidden>`,
 		`id="clients-all" form="clients-bulk" aria-label="` + i18n.T(i18n.LangRU, "clients.select_visible") + `"`,
 		`<span class="bulk-label">` + i18n.T(i18n.LangRU, "clients.select_visible") + `</span>`,
+		`id="clients-selected" aria-live="polite" data-count-tpl="` + i18n.T(i18n.LangRU, "clients.selected") + `" hidden>`,
 		`<span class="sr-only">` + i18n.T(i18n.LangRU, "field.notes") + `: дом</span>`,
 		`title="дом"`,
 		`<span title="` + i18n.T(i18n.LangRU, "clients.no_handshake") + `">—</span><span class="sr-only"> ` + i18n.T(i18n.LangRU, "clients.no_handshake") + `</span>`,

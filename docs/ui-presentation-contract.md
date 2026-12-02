@@ -896,7 +896,10 @@ Advanced — при ошибках своих полей, управление �
 
 ## 10. Верификация
 
-- **Go-тесты:** `go test -race ./...`. Ключевые проверки презентации:
+- **Свежая автоматическая проверка:** independent tester сообщил PASS для
+  `go test -race -count=1 ./...`, `go vet ./...`, `go build ./...`,
+  `node --check` и `node --test` на corrected dirty worktree. Ключевые Go
+  проверки презентации:
   - `internal/web/web_test.go` — утверждения по разметке: `TestShellStructure`
     (состав оболочки, порядок навигации, ровно один `aria-current`,
     minimal-shell), `TestSharedStateVocabulary` (ключи `state.*` в обоих
@@ -937,23 +940,25 @@ Advanced — при ошибках своих полей, управление �
   - `internal/panel` — факты данных и HTTP: `dashboard_facts_test.go`
     (действующий endpoint, enabled ≠ online, `Traffic.At`), тесты маршрутов,
     303/flash, ошибок форм.
-- **JS-фреймворка/раннера тестов нет** — `panel.js`/`clients.js`/`server.js`/
-  `monitoring.js` — vanilla JS без зависимостей; их покрытие — только
-  markup-тестами шаблонов и ручной проверкой в браузере.
-- **Браузерная проверка:** implementation-local Chromium/Playwright: замеры
-  всех ширин 1440/1024/861/860/800/768/390; текущие full-page снимки —
-  1440/1024/390 (плюс clients/dashboard/server 768/800/860/861, manage и
-  clients-bulk-delete 1440/1024/390 — 15:42–15:43; dashboard-system-open-1440
-  и 1440 login — прошлый проход). Settings снят на 1440/1024/390 в 15:23;
-  monitoring — 15:19. Старые 860/800/768 PNG settings/monitoring не выдаются
-  за текущее визуальное доказательство. Измерения, таргеты, контраст и
-  границы доказательств —
-  [`ui-measurements.md`](ui-measurements.md). Это не сертификация
-  скринридером. Файлы 1440px в `README.md`/`docs/assets` — ассеты
-  Dashboard/Clients/Monitoring/Server/Settings; один экспортный кадр
-  остаётся в прежней spacious-вёрстке (см. `ui-measurements.md`).
-- **Чего Go-тесты не доказывают:** фактический рендер на брейкпоинтах,
-  поведение JS в браузере (polling, диалоги, график, буфер обмена), реальный
+- **JavaScript:** production-код остаётся vanilla JS без framework. Отдельный
+  Node regression harness `tests/clients-regression.test.cjs` исполняет
+  реальный `clients.js` в минимальном DOM mock и проверяет сортировку, фильтр,
+  выбор и разметку/options/localization; это не браузер и не live E2E.
+- **Браузерная проверка:** свежий независимый Chromium/Playwright pass
+  corrected dirty worktree зафиксирован в документации и assets
+  [`ui-measurements.md`](ui-measurements.md). Он покрывает 5 страниц на
+  RU screenshots 1440/1024/390 и EN render/layout checks на всех 15 сочетаниях
+  страницы/ширины; проверялись overflow, язык, main visibility и desktop
+  geometry. Fixtures синтетические, не live E2E. Отдельный a11y-reviewer
+  подтвердил JS/no-JS массовый выбор и фактические ID в fixture POST. Browser
+  pass сам POST не отправлял. Это не полная WCAG/скринридерная сертификация и
+  не проверка реального пользователя/устройства. QR-dialog кадр не включён в
+  актуальные assets: endpoint выдавал placeholder PNG 1×1.
+- **Пределы автоматических тестов:** Go/Node tests и browser fixture не
+  доказывают живой polling на production, работу с реальными AWG данными,
+  физическое touch-поведение или полное соответствие WCAG.
+- **Чего Go/Node-тесты не доказывают:** фактический рендер на брейкпоинтах,
+  поведение JS в настоящем браузере (polling, диалоги, график, буфер обмена), реальный
   клавиатурный/focus-опыт и работу со скринридером, визуальную иерархию и
   контраст — это закрывается только браузерной проверкой (и независимой
   проверкой, если она назначена).

@@ -21,6 +21,7 @@
   var noMatch = document.getElementById('clients-no-match');
   var resetBtn = document.getElementById('clients-reset');
   var selectAll = document.getElementById('clients-all');
+  var selectVisible = document.getElementById('clients-select-visible');
   var bulkForm = document.getElementById('clients-bulk');
   var selectedOut = document.getElementById('clients-selected');
   var exportError = document.getElementById('export-error');
@@ -389,5 +390,9 @@
      счётчиков/выбора ---------- */
 
   applySort((sortSel && sortSel.value) || 'created-desc');
+  // These controls depend on script-maintained state; reveal only after the
+  // first calculation below has produced a truthful selection count.
   applyFilters();
+  if (selectVisible) selectVisible.hidden = false;
+  if (selectedOut) selectedOut.hidden = false;
 })();

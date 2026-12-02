@@ -38,7 +38,7 @@ var catalogEN = map[string]string{
 
 	"setup.title":      "Initial setup",
 	"setup.sub":        "Create the panel administrator account.",
-	"setup.token_hint": "The container command prints the token: docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token",
+	"setup.token_hint": "Get the token with: docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token. If you set a custom CONTAINER_NAME, use that name instead of amnezia-ui.",
 	"setup.submit":     "Set up the panel",
 
 	"login.title":             "Sign in",

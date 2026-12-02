@@ -39,7 +39,7 @@ var catalogRU = map[string]string{
 
 	"setup.title":      "Первичная настройка",
 	"setup.sub":        "Создайте учётную запись администратора панели.",
-	"setup.token_hint": "Токен печатает команда в контейнере: docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token",
+	"setup.token_hint": "Получите токен командой: docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token. Если задано своё CONTAINER_NAME, укажите его вместо amnezia-ui.",
 	"setup.submit":     "Настроить панель",
 
 	"login.title":             "Вход в панель",

@@ -22,8 +22,6 @@
 
 </div>
 
-![Раздел «Сервер»: готовность, публикация и базовые параметры интерфейса](docs/assets/server.jpg)
-
 ## Зачем это
 
 AmneziaWG — VPN-протокол на базе WireGuard. Панель закрывает повседневную рутину вокруг сервера: клиенты и ключи, конфиги, лимиты, мониторинг и бэкапы. Работает поверх официального AmneziaWG runtime — отдельная инфраструктура не нужна.
@@ -47,38 +45,21 @@ AmneziaWG — VPN-протокол на базе WireGuard. Панель зак�
 
 ## Скриншоты
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/dashboard.jpg" alt="Обзор: статусная полоса, ресурсы ЦП, ОЗУ и диска, трафик и события" width="100%"><br>
-      <sub><b>Обзор</b> — состояние сервера, ресурсы ЦП, ОЗУ и диска (загрузка и занято/всего), текущий трафик и события.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/clients.jpg" alt="Клиенты: компактный ростер, статусы и массовые действия" width="100%"><br>
-      <sub><b>Клиенты</b> — статусы, выдача конфигов и массовые действия.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/monitoring.jpg" alt="Мониторинг: свежесть, короткая история и клиенты" width="100%"><br>
-      <sub><b>Мониторинг</b> — свежесть, история и клиенты.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/server-settings.jpg" alt="Сервер: HeaderProtectionKey и раздел диагностики" width="100%"><br>
-      <sub><b>Сервер</b> — HPK и раздел диагностики текущего конфига.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/export.jpg" alt="QR-код конфигурации" width="100%"><br>
-      <sub><b>Экспорт</b> — QR-код, <code>.conf</code> и ссылка <code>vpn://</code>.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/login.jpg" alt="Вход в панель" width="100%"><br>
-      <sub><b>Вход</b> — авторизация администратора и сессии.</sub>
-    </td>
-  </tr>
-</table>
+Ниже — RU Chromium fixture captures на синтетических данных, не live-инстанс.
+Каждая иллюстрация показывает 1440px; ссылки рядом ведут к кадрам той же
+страницы на 390px и 1024px. EN-представления проверены отдельно на всех трёх
+ширинах; браузерный проход и ограничения описаны в
+[`docs/ui-measurements.md`](docs/ui-measurements.md). QR-код не показан:
+тестовый endpoint фикстуры возвращает placeholder 1×1, поэтому проверена лишь
+геометрия открытого диалога, не кодирование или сканирование.
+
+| Страница | RU, 1440px | Другие RU ширины |
+|---|---|---|
+| Обзор | ![Обзор 1440](docs/assets/dashboard.jpg) | [390px](docs/assets/current/dashboard-390-ru.png) · [1024px](docs/assets/current/dashboard-1024-ru.png) |
+| Клиенты | ![Клиенты 1440](docs/assets/clients.jpg) | [390px](docs/assets/current/clients-390-ru.png) · [1024px](docs/assets/current/clients-1024-ru.png) |
+| Сервер | ![Сервер 1440](docs/assets/server.jpg) | [390px](docs/assets/current/server-390-ru.png) · [1024px](docs/assets/current/server-1024-ru.png) |
+| Мониторинг | ![Мониторинг 1440](docs/assets/monitoring.jpg) | [390px](docs/assets/current/monitoring-390-ru.png) · [1024px](docs/assets/current/monitoring-1024-ru.png) |
+| Настройки | ![Настройки 1440](docs/assets/settings.jpg) | [390px](docs/assets/current/settings-390-ru.png) · [1024px](docs/assets/current/settings-1024-ru.png) |
 
 ## Быстрый старт
 

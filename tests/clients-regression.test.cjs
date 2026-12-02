@@ -50,6 +50,7 @@ function harness(initialRows, runtime = '1') {
   const row = (data) => {
     const el = new Element(data);
     el.checkbox = new Element();
+    el.checkbox.name = 'id';
     el.checkbox.checked = false;
     return el;
   };
@@ -66,6 +67,8 @@ function harness(initialRows, runtime = '1') {
   const selected = new Element({ 'data-count-tpl': '%d selected' });
   const noMatch = new Element();
   const selectAll = new Element();
+  const selectVisible = new Element();
+  selectVisible.hidden = true;
   const bulkForm = new Element();
   const buttons = [new Element(), new Element()];
   buttons.forEach((btn) => { btn.attrs = { name: 'action' }; });
@@ -74,6 +77,7 @@ function harness(initialRows, runtime = '1') {
     'clients-roster': roster, 'clients-search': search, 'clients-filter': filter,
     'clients-sort': sort, 'clients-count': count, 'clients-no-match': noMatch,
     'clients-all': selectAll, 'clients-bulk': bulkForm,
+    'clients-select-visible': selectVisible,
     'clients-selected': selected,
   };
   const document = {
@@ -81,7 +85,7 @@ function harness(initialRows, runtime = '1') {
     addEventListener() {},
   };
   vm.runInNewContext(script, { document, window: {}, navigator: {} });
-  return { rows, roster, search, filter, sort, noMatch, selectAll, selected, buttons };
+  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons };
 }
 
 const record = (id, fields = {}) => ({
@@ -166,6 +170,20 @@ test('offline filter includes only enabled, peer-present offline clients and cle
   h.search.dispatch('input');
   assert.deepEqual(h.roster.children.filter((r) => !r.hidden).map((r) => r.getAttribute('data-name')), ['eligible']);
   assert.equal(h.rows[1].checkbox.checked, false);
+});
+
+test('script-managed bulk selection controls appear with a truthful initial count', () => {
+  const h = harness([record('one'), record('two')]);
+  assert.equal(h.selectVisible.hidden, false);
+  assert.equal(h.selected.hidden, false);
+  assert.equal(h.selected.textContent, '0 selected');
+  h.rows[1].checkbox.checked = true;
+  h.roster.dispatch('change', h.rows[1].checkbox);
+  assert.equal(h.selected.textContent, '1 selected');
+  h.selectAll.checked = true;
+  h.selectAll.dispatch('change');
+  assert.deepEqual(h.roster.children.filter((r) => r.checkbox.checked).map((r) => r.getAttribute('data-name')), ['one', 'two']);
+  assert.equal(h.selected.textContent, '2 selected');
 });
 
 test('runtime-off online/offline filters never claim unknown states are offline', () => {

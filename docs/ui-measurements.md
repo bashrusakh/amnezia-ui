@@ -1,7 +1,7 @@
 # Замеры compact/simplification-вёрстки
 
 **Статус:** implementation-local отчёт о compact/simplification-проходе, не
-независимая сертификация. Размеры Clients row и Monitoring strip на
+независимая сертификация. Исторические размеры Clients row и Monitoring strip на
 861/1024/1440 ниже обновлены по браузерной проверке своего зафиксированного
 состояния; bulk-popover дополнен отдельной проверкой текущего worktree
 (§2.5). Остальные старые замеры остаются историческими и явно отделены. Дополняет
@@ -11,6 +11,35 @@
 убраны, видимый флаг квоты заменён тоном полосы, удаление клиента — per-row,
 bulk-popover — button-only, Dashboard — без карточки трафика, с полосой
 ресурсов между статусной полосой и событиями.
+
+### Свежий corrected-worktree fixture pass (3 декабря 2026)
+
+Независимый Chromium/Playwright pass проверил исправленный dirty worktree
+ветки `feat/compact-panel-resources` на HEAD
+`b0c2a0c3e6740a43dfdef6bcea1608ee9159ad38`; до docs-only обновления его
+полный diff имел SHA-256
+`4e7158f813fe1335b8349ffefb0cd84c7e6483ff1a98aefa00681b58ae13b349`.
+Фикстура вызвала `web.New()`, `RenderPage()` и `Static()` с текущим embedded
+кодом; source hashes подтверждены tester report. RU кадры пяти страниц
+сохранены в `docs/assets/*.jpg` (1440px) и `docs/assets/current/*-390-ru.png` /
+`*-1024-ru.png`. EN прошёл render/layout проверки в 15 комбинациях страница ×
+ширина, без EN screenshots. Это синтетические данные, не live-сервер.
+
+Проверены нулевой горизонтальный overflow на всех страницах/ширинах, language
+и main visibility, desktop geometry thresholds (1440/1024), видимость
+Dashboard events/resources/status. Clients JS controls/filter и no-JS markup
+проверены в рамках fixture, но он не отправлял формы и не проверял POST body.
+Отдельный reviewer сообщил, что JS/no-JS массовый выбор и фактические ID в
+fixture POST проверены; это отдельный результат, не часть browser-pass.
+QR-диалог открыт и проверена его геометрия, но QR endpoint вернул тестовый
+1×1 PNG placeholder: изображение не доказывает генерацию или сканируемость
+кода и не используется как актуальный QR screenshot.
+
+Набор — ограниченное browser fixture evidence: не live E2E, не физические
+устройства и не полная WCAG/скринридерная оценка. Полный вывод pass и
+screenshots manifest были получены в рабочей среде; PNG для всех трёх ширин
+включены в repository, так что `/tmp`-артефакты не являются единственным
+доступным визуальным доказательством.
 
 ## 1. Состояние и методика
 
@@ -88,7 +117,7 @@ hard target можно только строки 1440/1024 и Clients ≥861.
 | 860 | — / 129.1 | 24.0 (30.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
 | 800 | — / 129.1 | 24.0 (58.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
 | 768 | — / 129.1 | 24.0 (58.0) | 55.0 / 44.0 | 40.0 / 401.6 | 0 |
-| 390 | — / 129.09 | 52–53 (86.0) | 94.8‡ / 244.3 | 48.19 / 487.8 | 0 |
+| 390 | — / 130.09 | 52 (86.0) | 94.75‡ / 244.3 | 48.19 / 487.8 | 0 |
 
 `†` Текущая implementation-local проверка после независимого enabled/runtime
 статуса: закрытая строка с двумя вертикальными чипами измерена Chromium/
@@ -468,106 +497,42 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 
 ## 5. Скриншоты и ассеты
 
-Источник — локальные снимки пакета:
+README использует актуальные RU fixture captures текущего corrected worktree:
+пять 1440px JPEG (`docs/assets/{dashboard,clients,server,monitoring,settings}.jpg`)
+и PNG на 390/1024px в `docs/assets/current/`. PNG скопированы без изменения из
+browser-pass; 1440 кадры сконвертированы из соответствующих PNG в JPEG через
+Pillow (quality 90, optimized, progressive). Все фикстурные данные синтетические.
+EN на всех 15 page/viewport combinations прошёл render/layout checks, но EN
+скриншоты не делались. Сводка и ограничения browser-pass описаны в начале
+документа; исходный отчёт и screenshot manifest находятся в временном каталоге
+tester-а, однако сами кадры и их SHA-256 доступны в репозитории ниже.
 
-- `clients`, `server`: текущий проход — `1440/1024/861/860/800/768/390`
-  (15:42–15:43);
-- `dashboard`: `dashboard-light-1440.png` — текущий light-кадр `1440×900`
-  с полосой ресурсов (см. таблицу ассетов);
-- `monitoring`, `settings`: `1440/1024/390` — 15:19/15:23;
-  `768/800/860/861` — 12:26 (старые);
-- `manage` и `clients-bulk-delete`: `1440/1024/390` — 15:42;
-- `dashboard-system-open-1440` — 15:19; `clients-create` — прошлый проход.
-  `login.jpg` входит в Candidate diff (1440×900, compact auth) — см. таблицу
-  ассетов.
-- **Границы статуса/трафика (§2.8):**
-  `/tmp/opencode/peer-traffic-harness/verify-final.json` — Chromium/Playwright,
-  RU/EN, 861/1024/1440/390.
+Существующий `docs/assets/export.jpg` не включён в актуальную галерею: это кадр
+старого Clients UI. Новый fixture QR-dialog показал только открытое состояние и
+геометрию; endpoint отдал тестовый 1×1 PNG placeholder, поэтому актуальный QR
+не публикуется и кодирование/сканируемость не утверждаются. Также не заменяются
+legacy `login.jpg` и `server-settings.jpg`; README не представляет их как
+свежие кадры.
 
-Путь: `/tmp/opencode/amnezia-shots/`. Числа §2.2 и §2.5–2.8 относятся к
-Candidate-дереву: новые границы §2.8 сняты на текущем рабочем дереве,
-остальные — на предыдущих проходах этой ветки. Снимки 15:42–15:43 показывают
-per-row trash, quota-tone без флага, bulk-popover с одной кнопкой в прежней
-геометрии, Dashboard без карточки трафика и Server без видимой
-Endpoint-подсказки. `clients-bulk-delete` подтверждает геометрию button-only
-оверлея только в том историческом состоянии; alignment не подтверждает
-текущую геометрию. `manage-*` — 212.19/301.91/504.91px и 3/2/1 колонки.
-Старые `settings`/`monitoring` 768/800/860/861 и старые 861/860/800/768 PNG
-не выдаются за текущее визуальное доказательство.
+SHA-256 фактических файлов в README:
 
-Ассеты пакета:
-
-| Ассет | Источник |
+| Asset | SHA-256 |
 |---|---|
-| `docs/assets/server.jpg` | Обновлённый захват `web.New`/`RenderPage` ниже (1440×900, Endpoint в поле и readiness-чипе) |
-| `docs/assets/clients.jpg` | Обновлённый захват `web.New`/`RenderPage` ниже (1440×900, независимые enabled/runtime статусы; не доказательство геометрии 47px) |
-| `docs/assets/dashboard.jpg` | `dashboard-light-1440.png` (1440×900, light; статусная полоса, полоса ресурсов, события; без карточки трафика) |
-| `docs/assets/monitoring.jpg` | `monitoring-1440.png` (1440×900, исходник 15:19; **добавлен в Candidate diff**, 0 → 76 808 B; удалённого UI нет) |
-| `docs/assets/login.jpg` | compact auth, 1440×900; **входит в Candidate diff** (19 437 → 24 304 B), не прежний spacious-кадр |
-| `docs/assets/settings.jpg` | `settings-1440.png` (1440×998, 15:23; Settings page, **не** README `server-settings.jpg`) |
-| `docs/assets/server-settings.jpg` | crop `server-1440.png` (y=400…900): Advanced + HPK + диагностика; **входит в Candidate diff** (91 585 → 27 388 B); отдельного 1440-кадра server-settings в пакете нет |
-| `docs/assets/export.jpg` | **входит в Candidate diff** (75 802 → 73 939 B), но кадр остаётся прежней spacious-вёрсткой (Clients + QR): подходящего compact-кадра экспорта в пакете нет; подпись README описывает только его содержимое |
-
-`settings-1440.png` в README не включён: слот `server-settings` занят
-compact-фрагментом серверной страницы, а не экраном «Настройки».
-
-**Candidate diff ассетов** (`b5e16d7..1556ad1`): добавлены `dashboard`,
-`monitoring`, `settings`; изменены `clients`, `export`, `login`, `server`,
-`server-settings`. Поэтому ни один из этих файлов не описывается как
-«вне diff» или «не менялся».
-
-`docs/assets/settings.jpg` добавлен как docs-asset, но **не** вставлен в
-README; README использует `dashboard`, `clients`, `monitoring`, `server`,
-`server-settings`, `login` и `export`.
-
-`docs/assets/login.jpg` входит в Candidate diff (1440×900, compact auth);
-подпись «Вход — авторизация администратора и сессии» остаётся верной.
-`docs/assets/export.jpg` также входит в Candidate diff (1440×900), но его
-содержимое — прежняя spacious-вёрстка Clients + QR, не compact; подпись
-описывает только это содержимое.
-
-`clients.jpg`, `dashboard.jpg`, `server.jpg` и `settings.jpg` пересобраны
-из текущих 1440 PNG (PIL, quality 85, progressive): `clients.jpg` — per-row
-trash и quota `4.2 / 5 GB · 84%` (warn) / `2.24 / 1 MB · 223%` (err), без
-флага; `dashboard.jpg` — текущий light-кадр 1440×900: статусная полоса,
-полоса ресурсов и события на всю ширину, без карточки трафика; `server.jpg` —
-без видимой Endpoint-подсказки;
-`settings.jpg` — 1440×998. `monitoring.jpg` добавлен в Candidate diff;
-удалённого UI в нём нет.
-
-### Обновлённые PR screenshots (2 декабря 2026)
-
-`docs/assets/clients.jpg` и `docs/assets/server.jpg` пересняты локально для
-актуального дерева. Временный harness в `/tmp/opencode/pr-doc-shot/` вызывает
-`web.New`, а маршруты страниц используют `Site.RenderPage`; CSS и прочая
-статика отдаются через `Site.Static()` из текущего embedded `internal/web`
-(включая `panel.css`). Снимки получены локальным Playwright с установленным
-Chromium, viewport 1440×900, RU, light theme, `fullPage: true`; JPEG создан
-из PNG через Pillow (quality 88, optimize, progressive). В production и
-тесты harness не добавлялся.
-
-Фикстуры вымышленные: Clients содержит `lumen`, `orbit`, `spruce`,
-зарезервированные адреса `10.8.1.x` и `203.0.113.7`, и тестовые объёмы;
-строки показывают enabled/runtime независимо (lumen: включён + онлайн,
-spruce: включён + не в сети, orbit: отключён). Server endpoint —
-`vpn.example.org:55424`, остальные поля — локальные примеры. Config содержит
-только `(hidden)` для ключей. Имя пользователя `demo-admin`. Для миниатюр QR
-в harness возвращался QR-код только для `amnezia-demo://fixture`; ни реальные
-данные, ни секреты, ни внешняя сеть/хостинг не использовались.
-
-Оба JPEG визуально осмотрены: статусы Clients различимы и читаемы; на Server
-видны строка `vpn.example.org:55424` и чип экспорта `Endpoint задан`.
-Изображения имеют размер 1440×900 и не содержат персональных данных. Это
-иллюстрации актуального рендера, не подтверждение точных геометрических
-замеров или доступности.
-
-Подписи README сверены с 1440-кадрами: Dashboard («статусная полоса, трафик и
-события»), Clients («компактный ростер, статусы и массовые действия»),
-Monitoring («свежесть, история и клиенты»), Server hero («готовность,
-публикация и базовые параметры интерфейса»), Server-settings («HPK и раздел
-диагностики») и Login («авторизация администратора и сессии») описывают то,
-что видно на снимках. Export — исключение по вёрстке: старый spacious-кадр,
-подпись описывает только его содержимое и не заявляет compact.
+| `docs/assets/dashboard.jpg` | `54ea0f529581c85748732f34d20c8f7470e03ddc8e55fbf6f944764ce943521f` |
+| `docs/assets/clients.jpg` | `d74a26b4825cb857e934751b89f3e18c069248cc1b6ae7cae4279d6eab3054dc` |
+| `docs/assets/server.jpg` | `be733fbc937c97c8ccc22e9809970110f4c6fee3e20d79d47144bc47c9641897` |
+| `docs/assets/monitoring.jpg` | `e5598645213b2960eaa6e113b71278e7b12a4ec81798b70e721204fa78fc7de1` |
+| `docs/assets/settings.jpg` | `395ae08bb771d5825728d436b263e7bfd7f5eb1737754fe07d9817ee271ddc61` |
+| `docs/assets/current/dashboard-390-ru.png` | `83bc97a1fcbf441a3b96f69f4bfe776b65245364e600138f8aac029b5e8a8447` |
+| `docs/assets/current/dashboard-1024-ru.png` | `c2259043de5a502b894db231ea1f73b5528c11e620bb6c5ccfecf8f5f94d85a4` |
+| `docs/assets/current/clients-390-ru.png` | `d981f12c20e2f18b90a149f3f6f8ca0965d57c319e6c37b9e33fa0c2e2f06754` |
+| `docs/assets/current/clients-1024-ru.png` | `7686aa7b3821b7713b73f466dddb78b334641a3883a0a99b98f1d91d5e379692` |
+| `docs/assets/current/server-390-ru.png` | `9dc4008944137ce39784e8377d75f317842f51cd1376627d4e76be30389ae089` |
+| `docs/assets/current/server-1024-ru.png` | `c5cff01cb72a55993f2a1f9ebbaa39f64a36066ba0322a671941299c37df4c79` |
+| `docs/assets/current/monitoring-390-ru.png` | `f7b6f45ac05e7c386030eac70bcf3d43aa6c1f330496c3ec9ae582dff636e6ac` |
+| `docs/assets/current/monitoring-1024-ru.png` | `e2083996beb0e827c47d12baa79d31d81410b7d40a4646b8ba7e0b51d506eadb` |
+| `docs/assets/current/settings-390-ru.png` | `027e66d94c827257fdad6c02477f3c940086921594f545ec012e39e0f37b3528` |
+| `docs/assets/current/settings-1024-ru.png` | `0cb00dd3e9df638915c89af823366e8fef2a3401e49c100612aa9cd6b399fb4a` |
 
 ## 6. Проверенные свойства и границы доказательств
 
@@ -655,5 +620,6 @@ Monitoring («свежесть, история и клиенты»), Server hero
   таблица — измерения на фикстуре, а не константа вёрстки; hard target
   применяется только к 1440/1024 и Clients ≥861, responsive-значения
   390/800/768 не являются acceptance против desktop-чисел;
-- `docs/assets/export.jpg` — единственный ассет с прежней (spacious) вёрсткой;
+- `docs/assets/export.jpg` — исторический кадр прежней spacious-вёрстки
+  Clients + QR, не используемый в актуальной README gallery;
   `server-settings.jpg` — crop, а не отдельный снимок viewport.
