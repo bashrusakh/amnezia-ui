@@ -34,6 +34,22 @@ func requireNode(t *testing.T) string {
 	return node
 }
 
+func TestClientsRegressionScenarios(t *testing.T) {
+	node := requireNode(t)
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working directory: %v", err)
+	}
+	script := "../../tests/clients-regression.test.cjs"
+	cmd := exec.Command(node, script)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clients regression scenarios failed: %v\n%s", err, out)
+	} else {
+		t.Logf("clients regression scenarios:\n%s", out)
+	}
+}
+
 func mustContain(t *testing.T, name string, html string, subs []string) {
 	t.Helper()
 	for _, sub := range subs {
@@ -972,8 +988,11 @@ func TestClientsPageStates(t *testing.T) {
 			`id="qr-dialog"`, `id="vpn-dialog"`, `data-confirm="`,
 			// Поиск/фильтр/сортировка (§4.2): сортировка — select, не заголовки.
 			`id="clients-search"`, `id="clients-filter"`, `id="clients-sort"`,
-			`<option value="created" selected>`, `<option value="name">`,
-			`<option value="handshake">`, `<option value="traffic">`,
+			`<option value="created-desc" selected>`, `<option value="created-asc">`,
+			`<option value="name-asc">`, `<option value="ip-asc">`,
+			`<option value="handshake-asc">`, `<option value="rx-desc">`,
+			`<option value="tx-desc">`, `<option value="traffic-desc">`,
+			`data-peer="1"`, `data-peer="0"`,
 			// Недоступные значения — честные «—».
 			"—", `10.8.1.5`,
 		})
@@ -2894,10 +2913,11 @@ function check(key, want) {
   applySort(key);
   if (ordered.join(',') !== want) throw Error(key + ': ' + ordered + ' != ' + want);
 }
-check('handshake', 'zero,fresh,old,unknownA,unknownB');
-check('created', 'unknownB,fresh,old,unknownA,zero');
-check('name', 'fresh,unknownA,unknownB,old,zero');
-check('traffic', 'unknownB,unknownA,old,fresh,zero');
+check('handshake-asc', 'zero,fresh,old,unknownA,unknownB');
+check('handshake-desc', 'old,fresh,zero,unknownA,unknownB');
+check('created-desc', 'unknownB,fresh,old,unknownA,zero');
+check('name-asc', 'fresh,unknownA,unknownB,old,zero');
+check('traffic-desc', 'unknownB,unknownA,old,fresh,zero');
 `)
 	cmd.Stdin = strings.NewReader(string(input))
 	if out, err := cmd.CombinedOutput(); err != nil {

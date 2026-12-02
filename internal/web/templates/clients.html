@@ -45,10 +45,19 @@
       <option value="offline"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}>{{t "clients.filter_offline"}}</option>
     </select>
     <select class="input" id="clients-sort" aria-label="{{t "clients.sort_label"}}">
-      <option value="created" selected>{{t "clients.sort_created"}}</option>
-      <option value="name">{{t "clients.sort_name"}}</option>
-      <option value="handshake">{{t "clients.sort_handshake"}}</option>
-      <option value="traffic">{{t "clients.sort_traffic"}}</option>
+      <option value="created-desc" selected>{{t "clients.sort_created"}}</option>
+      <option value="created-asc">{{t "clients.sort_created_oldest"}}</option>
+      <option value="name-asc">{{t "clients.sort_name_asc"}}</option>
+      <option value="name-desc">{{t "clients.sort_name_desc"}}</option>
+      <option value="ip-asc">{{t "clients.sort_ip_asc"}}</option>
+      <option value="ip-desc">{{t "clients.sort_ip_desc"}}</option>
+      <option value="handshake-asc">{{t "clients.sort_handshake"}}</option>
+      <option value="handshake-desc">{{t "clients.sort_handshake_oldest"}}</option>
+      <option value="rx-desc">{{t "clients.sort_rx_desc"}}</option>
+      <option value="rx-asc">{{t "clients.sort_rx_asc"}}</option>
+      <option value="tx-desc">{{t "clients.sort_tx_desc"}}</option>
+      <option value="tx-asc">{{t "clients.sort_tx_asc"}}</option>
+      <option value="traffic-desc">{{t "clients.sort_traffic"}}</option>
     </select>
     <p class="clients-count" id="clients-count" data-count-tpl="{{t "clients.shown"}}">{{t "clients.shown" (len .Clients) (len .Clients)}}</p>
   </div>
@@ -90,6 +99,7 @@
         data-name="{{.Name}}" data-ip="{{.VPNIP}}"
         data-enabled="{{if .Enabled}}1{{else}}0{{end}}"
         data-online="{{if .Online}}1{{else}}0{{end}}"
+        data-peer="{{if .PeerPresent}}1{{else}}0{{end}}"
         data-created="{{.CreatedAt.Unix}}"
         data-handshake="{{if .HandshakeOK}}{{.LastHandshake.Seconds}}{{else}}-1{{end}}"
         data-rx="{{.RXBytes}}" data-tx="{{.TXBytes}}">

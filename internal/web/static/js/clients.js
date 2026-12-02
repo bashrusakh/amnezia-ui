@@ -105,7 +105,9 @@
       } else if (ok && f === 'online') {
         ok = attr(row, 'data-online') === '1';
       } else if (ok && f === 'offline') {
-        ok = attr(row, 'data-online') === '0';
+        ok = attr(row, 'data-enabled') === '1' &&
+          attr(row, 'data-peer') === '1' &&
+          attr(row, 'data-online') === '0';
       }
       row.hidden = !ok;
       if (ok) shown++;
@@ -126,36 +128,41 @@
     if (search) search.focus();
   });
 
-  /* ---------- 2. Сортировка: выбор в #clients-sort, не клики по заголовкам.
-     Дефолт рендера — «сначала новые» (created desc); name — по имени A→Z,
-     handshake — по возрасту (меньше = свежее), traffic — по убыванию.
-     Неизвестный handshake (-1) остаётся в конце. Поиск строки не пересортировывает. ---------- */
+  /* ---------- 2. Сортировка: выбор в #clients-sort. Неизвестный handshake
+     остаётся в конце в обоих направлениях; поиск строки не пересортировывает. ---------- */
 
   function sortValue(row, key) {
-    if (key === 'traffic') return num(attr(row, 'data-rx')) + num(attr(row, 'data-tx'));
     if (key === 'name') return attr(row, 'data-name') || '';
+    if (key === 'ip') {
+      return String(attr(row, 'data-ip') || '').split('.').reduce(function (n, part) {
+        return n * 256 + (parseInt(part, 10) || 0);
+      }, 0);
+    }
     if (key === 'handshake') {
       var age = parseFloat(attr(row, 'data-handshake'));
-      return isNaN(age) || age < 0 ? -1 : age;
+      return isNaN(age) || age < 0 ? null : age;
     }
+    if (key === 'traffic') return num(attr(row, 'data-rx')) + num(attr(row, 'data-tx'));
     return num(attr(row, 'data-' + key));
   }
 
-  function applySort(key) {
+  function applySort(value) {
     if (!roster) return;
-    var byName = key === 'name';
+    var parts = String(value || 'created-desc').split('-');
+    var key = parts[0];
+    var descending = parts[1] !== 'asc';
+    if (key === 'created' && parts.length === 1) descending = true;
     rows.sort(function (a, b) {
       var va = sortValue(a, key);
       var vb = sortValue(b, key);
-      if (byName) {
-        return String(va).toLowerCase().localeCompare(String(vb).toLowerCase());
-      }
       if (key === 'handshake') {
-        if (va < 0) return vb < 0 ? 0 : 1;
-        if (vb < 0) return -1;
-        return va - vb;
+        if (va === null) return vb === null ? 0 : 1;
+        if (vb === null) return -1;
       }
-      return vb - va; // новые / больший трафик — вперёд
+      var cmp = key === 'name'
+        ? String(va).toLowerCase().localeCompare(String(vb).toLowerCase())
+        : va - vb;
+      return descending ? -cmp : cmp;
     });
     rows.forEach(function (row) { roster.appendChild(row); });
   }
@@ -381,6 +388,6 @@
   /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт
      счётчиков/выбора ---------- */
 
-  applySort((sortSel && sortSel.value) || 'created');
+  applySort((sortSel && sortSel.value) || 'created-desc');
   applyFilters();
 })();

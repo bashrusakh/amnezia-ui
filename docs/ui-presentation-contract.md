@@ -359,14 +359,17 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     фильтр, сортировка и подтверждения — с JavaScript.
   - Тулбар `.clients-toolbar`: поиск (`type=search`), фильтр «Статус»
     (Все/Включённые/Отключённые/Online/Не в сети; при `RuntimeOK=false`
-    online/offline-опции **disabled**), сортировка (Сначала новые / По имени /
-    Свежие рукопожатия / Больше трафика), счётчик «Показано X из Y»
+    online/offline-опции **disabled**; «Не в сети» — только включённые клиенты
+    с присутствующим peer и подтверждённым offline), сортировка (создание,
+    имя, numeric IPv4, handshake, RX/Upload, TX/Download — каждое в обоих
+    направлениях; также суммарный трафик по убыванию), счётчик «Показано X из Y»
     (`data-count-tpl`). **ZIP всех клиентов** (`/clients/zip`, `download`) —
     ровно одна ссылка, в шапке страницы, не в тулбаре.
-  - **Сортировка по умолчанию:** `<option value="created" selected>` — это
-    выбранная подпись «Сначала новые», а не гарантия серверного порядка.
+  - **Сортировка по умолчанию:** `<option value="created-desc" selected>` — это
+    выбранная подпись «Дата создания: новые → старые», а не гарантия серверного
+    порядка.
     Без JS сервер отдаёт порядок store (по `client_id`); с JS
-    `applySort('created')` при загрузке сортирует по `data-created` по
+    `applySort('created-desc')` при загрузке сортирует по `data-created` по
     убыванию. Поиск/фильтр строку не пересортировывают.
   - Ошибка экспорта — `#export-error.form-error[role=alert]` (с JS текст
     сервера, напр. 409 без endpoint, либо `data-fallback`).
@@ -468,8 +471,9 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     имена включают имя клиента. Подписи RX/TX поясняет `title` заголовка
     трафика (`clients.rx_note`), а не нижняя сноска.
   - Данные для JS: `data-search/data-name/data-ip/data-enabled/data-online/
-    data-created/data-handshake/data-rx/tx`; у неизвестного handshake —
-    сентинел `-1`, у реального 0 s — `0`.
+    data-peer/data-created/data-handshake/data-rx/tx`; offline-фильтр требует
+    `enabled=1`, `peer=1`, `online=0`. У неизвестного handshake — сентинел
+    `-1` (остаётся последним в обоих направлениях), у реального 0 s — `0`.
 - **Одна** раскрываемая секция управления на строку — `<details class="row-
   manage disclosure">`, открытая сервером, когда ошибки получила форма этой
   строки (метаданные/лимиты/квота). Блоки: **Доступ** (вкл./выкл. + форма
