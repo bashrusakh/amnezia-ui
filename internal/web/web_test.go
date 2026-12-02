@@ -1020,7 +1020,7 @@ func TestClientsPageStates(t *testing.T) {
 		})
 		// Квота: бейджи + видимый прогресс с процентом.
 		mustContain(t, "clients/quota-progress", html, []string{
-			`class="quota-bar quota-bar-err"`, `value="100"`,
+			`class="quota-bar quota-bar-err"`, `value="84"`,
 			i18n.T(i18n.LangRU, "clients.quota_warned"),
 			i18n.T(i18n.LangRU, "clients.quota_auto_disabled"),
 		})
@@ -3146,9 +3146,8 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
-// TestClientsQuotaTone — quota state is carried by the progress bar only:
-// normal accent, warned amber, auto-disabled red/full; no visible flag marker;
-// the sr-only reason and auto-disabled status stay.
+// TestClientsQuotaTone — quota tone stays on the progress bar, while its
+// numeric value continues to represent actual usage (capped at max).
 func TestClientsQuotaTone(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -3158,50 +3157,77 @@ func TestClientsQuotaTone(t *testing.T) {
 		percent int
 		class   string
 		value   string
-		reason  string
 	}{
-		{"normal", false, false, true, 84, `class="quota-bar"`, `value="84"`, ""},
-		{"warn", true, false, true, 84, `class="quota-bar quota-bar-warn"`, `value="84"`, i18n.T(i18n.LangRU, "clients.quota_warned")},
-		{"auto", true, true, false, 100, `class="quota-bar quota-bar-err"`, `value="100"`, i18n.T(i18n.LangRU, "clients.quota_auto_disabled")},
+		{"normal", false, false, true, 84, `class="quota-bar"`, `value="84"`},
+		{"warn", true, false, true, 84, `class="quota-bar quota-bar-warn"`, `value="84"`},
+		{"auto", true, true, false, 84, `class="quota-bar quota-bar-err"`, `value="84"`},
+		{"rollover-auto-zero", false, true, false, 0, `class="quota-bar quota-bar-err"`, `value="0"`},
+		{"exhausted-auto-capped", true, true, false, 223, `class="quota-bar quota-bar-err"`, `value="100"`},
 	}
-	for _, tc := range cases {
-		data := sampleClients(i18n.LangRU)
-		data.Clients[0].Enabled = tc.enabled
-		data.Clients[0].Quota = QuotaInfo{
-			Configured: true, LimitBytes: 5_000_000_000, UsedBytes: 4_200_000_000,
-			Percent: tc.percent, Period: "monthly", Warned: tc.warned, AutoDisabled: tc.auto,
-		}
-		html := mustRenderClients(t, data)
-		if strings.Contains(html, "quota-flag") {
-			t.Errorf("%s: quota flag markup must be gone", tc.name)
-		}
-		at := strings.Index(html, `class="row-quota"`)
-		if at < 0 {
-			t.Fatalf("%s: quota row missing", tc.name)
-		}
-		end := strings.Index(html[at:], "</div>")
-		if end < 0 {
-			t.Fatalf("%s: quota row is not closed", tc.name)
-		}
-		quota := html[at : at+end]
-		mustContain(t, "clients/quota-tone/"+tc.name, quota, []string{tc.class, tc.value})
-		if tc.reason == "" {
-			if strings.Contains(quota, "Близко к лимиту") || strings.Contains(quota, "Автоотключён") {
-				t.Errorf("%s: normal quota must not render a quota reason", tc.name)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			for _, tc := range cases {
+				data := sampleClients(lang)
+				data.Clients[0].Enabled = tc.enabled
+				data.Clients[0].Quota = QuotaInfo{
+					Configured: true, LimitBytes: 5_000_000_000, UsedBytes: 4_200_000_000,
+					Percent: tc.percent, Period: "monthly", Warned: tc.warned, AutoDisabled: tc.auto,
+				}
+				html := mustRenderClients(t, data)
+				if strings.Contains(html, "quota-flag") {
+					t.Errorf("%s: quota flag markup must be gone", tc.name)
+				}
+				at := strings.Index(html, `class="row-quota"`)
+				if at < 0 {
+					t.Fatalf("%s: quota row missing", tc.name)
+				}
+				end := strings.Index(html[at:], "</div>")
+				if end < 0 {
+					t.Fatalf("%s: quota row is not closed", tc.name)
+				}
+				quota := html[at : at+end]
+				mustContain(t, "clients/quota-tone/"+tc.name, quota, []string{tc.class, tc.value})
+				mustContain(t, "clients/quota-tone/"+tc.name+"/plain-percent", quota, []string{
+					fmt.Sprintf(`<span class="quota-percent mono">%d%%</span>`, tc.percent),
+				})
+				progressAt := strings.Index(quota, "<progress ")
+				if progressAt < 0 {
+					t.Fatalf("%s: quota progress element is missing", tc.name)
+				}
+				progressEnd := strings.Index(quota[progressAt:], ">")
+				if progressEnd < 0 {
+					t.Fatalf("%s: quota progress element is not closed", tc.name)
+				}
+				if strings.Contains(quota[progressAt:progressAt+progressEnd], `title=`) {
+					t.Errorf("%s: progress bar must not add a tooltip", tc.name)
+				}
+				if !tc.warned && !tc.auto {
+					if strings.Contains(quota, i18n.T(lang, "clients.quota_warned")) ||
+						strings.Contains(quota, i18n.T(lang, "clients.quota_auto_disabled")) {
+						t.Errorf("%s: normal quota must not render a quota reason", tc.name)
+					}
+				} else {
+					reasons := make([]string, 0, 2)
+					if tc.warned {
+						reasons = append(reasons, i18n.T(lang, "clients.quota_warned"))
+					}
+					if tc.auto {
+						reasons = append(reasons, i18n.T(lang, "clients.quota_auto_disabled"))
+					}
+					mustContain(t, "clients/quota-tone/"+tc.name+"/reason", quota, reasons)
+				}
+				if tc.auto {
+					rowAt := strings.Index(html, `data-name="alice"`)
+					rowEnd := strings.Index(html[rowAt:], "</li>")
+					if rowAt < 0 || rowEnd < 0 {
+						t.Fatal("auto-disabled client row not found")
+					}
+					mustContain(t, "clients/quota-tone/auto/status", html[rowAt:rowAt+rowEnd], []string{
+						`class="status status-disabled">` + i18n.T(lang, "clients.status.disabled"),
+					})
+				}
 			}
-		} else {
-			mustContain(t, "clients/quota-tone/"+tc.name+"/reason", quota, []string{tc.reason})
-		}
-		if tc.auto {
-			rowAt := strings.Index(html, `data-name="alice"`)
-			rowEnd := strings.Index(html[rowAt:], "</li>")
-			if rowAt < 0 || rowEnd < 0 {
-				t.Fatal("auto-disabled client row not found")
-			}
-			mustContain(t, "clients/quota-tone/auto/status", html[rowAt:rowAt+rowEnd], []string{
-				`class="status status-disabled">Отключён`,
-			})
-		}
+		})
 	}
 }
 
@@ -4853,6 +4879,7 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 		".row-delete {",
 		".row-delete .ic { width: 14px; height: 14px; }",
 		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
+		".quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }",
 		".quota-bar-err::-moz-progress-bar { background: var(--err); }",
 	} {
 		if !strings.Contains(css, want) {

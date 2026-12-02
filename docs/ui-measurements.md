@@ -41,7 +41,7 @@ bulk-popover — button-only, Dashboard — без карточки трафик
   `0 Mbps` (alice/server totals не менялись). Поле `interface.peers`
   остаётся в JSON/диагностике, но в UI не выводится: в полосе Monitoring —
   только порт. alice — quota `4.2 / 5 GB · 84%` (`quota-bar-warn`), carol —
-  `2.24 / 1 MB · 223%`, `quota-bar-err` value 100, статус «Отключён»; bob —
+  `2.24 / 1 MB · 223%`, `quota-bar-err` value capped at 100, статус «Отключён»; bob —
   без квоты. Видимого флага квоты нет. В manage-замерах открыто управление
   alice (IP клиента `203.0.113.7`, порт наблюдаемого endpoint — в `title`),
   в исторических bulk-замерах — `.bulk-danger` (body — одна кнопка); endpoint сервера —
@@ -210,8 +210,10 @@ label→input 4px, input→hint 4px, hint→legend 9px, legend→label 5px.
 **Quota tone:** видимого флага нет; состояние несёт только `.quota-bar` в
 `<progress>`. Normal — `class="quota-bar"` (accent; тестовый кейс
 `value="84"`); alice в фикстуре — `quota-bar-warn` (янтарный, `Warned` при
-≥80%), `value="84"`; carol — `quota-bar-err` (красный, `AutoDisabled`),
-`value="100"`, статус остаётся «Отключён». Процент и `used / limit` —
+≥80%), `value="84"`; carol — `quota-bar-err` (красный, `AutoDisabled`), статус
+остаётся «Отключён». Значение progress отражает отображаемый процент и
+ограничено 100; при rollover и usage=0 красная обводка остаётся видимой при
+нулевом заполнении и accessible value 0. Процент и `used / limit` —
 обычный текст `--text`, без цветового флага. Полные byte values открываются
 с клавиатуры, touch и мышью через summary; постоянной подсказки нет. Причины — sr-only «Близко к
 лимиту» / «Автоотключён»; у строки без квоты видимого значения и полосы
@@ -615,7 +617,8 @@ Monitoring («свежесть, история и клиенты»), Server hero
   40/40/48.19px. `.dash-resources` — 51.58px, 3 колонки, 4px meters,
   Δ событий 65.58px, hscroll 0 (в т.ч. worst-case 390 `1850 / 2000 GB`,
   §2.7; `TestDashboardResourceBand`, `TestPanelCSSDashboardResources`).
-- **Quota tone:** alice — `quota-bar-warn` 84, carol — `quota-bar-err` 100,
+- **Quota tone:** alice — `quota-bar-warn` 84, carol — `quota-bar-err` (процент
+  актуального usage, max 100; rollover/0 остаётся value 0 с красной обводкой),
   normal — `quota-bar`; видимого флага нет; процент — обычный текст,
   причины — sr-only «Близко к лимиту»/«Автоотключён»; статус carol остаётся
   «Отключён» (`TestClientsQuotaTone`).

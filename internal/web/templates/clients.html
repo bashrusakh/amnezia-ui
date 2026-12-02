@@ -146,7 +146,7 @@
             <span class="quota-percent mono">{{.Quota.Percent}}%</span>
 {{if or .Quota.Warned .Quota.AutoDisabled}}              <span class="sr-only">{{if .Quota.Warned}}{{t "clients.quota_warned"}}. {{end}}{{if .Quota.AutoDisabled}}{{t "clients.quota_auto_disabled"}}{{end}}</span>
 {{end}}
-            <progress class="quota-bar{{if .Quota.AutoDisabled}} quota-bar-err{{else if .Quota.Warned}} quota-bar-warn{{end}}" max="100" value="{{if .Quota.AutoDisabled}}100{{else if gt .Quota.Percent 100}}100{{else}}{{.Quota.Percent}}{{end}}" aria-label="{{t "clients.col.quota"}} {{.Name}}"></progress>
+            <progress class="quota-bar{{if .Quota.AutoDisabled}} quota-bar-err{{else if .Quota.Warned}} quota-bar-warn{{end}}" max="100" value="{{if gt .Quota.Percent 100}}100{{else}}{{.Quota.Percent}}{{end}}" aria-label="{{t "clients.col.quota"}} {{.Name}}"></progress>
           </span>
 {{else}}          <span class="sr-only">{{t "clients.col.quota"}}: </span><span class="sr-only">{{t "clients.quota_unset"}}</span>
 {{end}}        </div>

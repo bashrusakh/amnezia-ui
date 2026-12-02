@@ -1724,6 +1724,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .quota-bar { grid-column: 1 / -1; width: 100%; height: 3px; margin: 1px 0 0; }
 .quota-bar-warn::-webkit-progress-value { background: var(--warn); }
 .quota-bar-warn::-moz-progress-bar { background: var(--warn); }
+.quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }
 .quota-bar-err::-webkit-progress-value { background: var(--err); }
 .quota-bar-err::-moz-progress-bar { background: var(--err); }
 .row-delivery {
