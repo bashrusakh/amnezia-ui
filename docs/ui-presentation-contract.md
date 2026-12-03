@@ -944,16 +944,17 @@ Advanced — при ошибках своих полей, управление �
   Node regression harness `tests/clients-regression.test.cjs` исполняет
   реальный `clients.js` в минимальном DOM mock и проверяет сортировку, фильтр,
   выбор и разметку/options/localization; это не браузер и не live E2E.
-- **Браузерная проверка:** свежая независимая проверка интегрированного
-  worktree на HEAD `6af2e8d142a4a3abc893ac4c3d3909c67d531329` описана в
-  [`ui-measurements.md`](ui-measurements.md). RU synthetic-fixture screenshots:
-  пять страниц × 1440/1024/390; EN прошёл 15 render/layout checks без кадров.
-  Текущая проверка охватила Dashboard 10-second polling failure/recovery и
-  unavailable metrics, Server missing-endpoint и overflow. Отдельный
-  a11y-reviewer подтвердил доступное имя ссылки/клавиатуру/focus на RU/EN и
-  800px strip 39px; предшествующая Server проверка до 640px относится к
-  предыдущему diff. Ничто из этого не является live AWG/E2E или полной WCAG/
-  screen-reader оценкой; QR scan, другие браузеры и фактический zoom не проверены.
+- **Исторические браузерные проверки:** результаты более раннего состояния,
+  включая Dashboard polling/error recovery, Server missing-endpoint, EN
+  render/layout и a11y-reviewer observations, описаны в
+  [`ui-measurements.md`](ui-measurements.md) с их историческими SHA и
+  ограничениями. Они не являются независимой проверкой текущего candidate.
+  Текущие RU synthetic-fixture screenshots охватывают пять экранов ×
+  1440/1024/390; локально проверены нулевой page overflow, изображения, ответы
+  Monitoring fragment и синтетический PNG QR response для отображения Clients
+  thumbnails. Это implementation-local визуальная проверка, не live AWG/E2E,
+  production authentication или QR scan, и не полная WCAG/screen-reader оценка.
+  EN screenshots, другие браузеры и фактический zoom не проверены.
 - **Пределы автоматических тестов:** Go/Node tests и browser fixture не
   доказывают живой polling на production, работу с реальными AWG данными,
   физическое touch-поведение или полное соответствие WCAG.
@@ -974,5 +975,6 @@ Advanced — при ошибках своих полей, управление �
   `templates-contract.md` (маршруты, имена полей, echo ошибок, flash,
   auth/сессии, экспорт): настоящий документ описывает, **как** это выводится,
   но не меняет, **что** выводится и обрабатывается.
-- README — витрина: утверждения остаются верными без правок; скриншоты и
-  `docs/assets` обновляются в docs-пакете, не меняя README-текст.
+- README — витрина: утверждения должны соответствовать candidate и фактическим
+  captures. Обновление документации может менять README и `docs/assets`, не
+  меняя функциональный контракт приложения.

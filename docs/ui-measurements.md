@@ -1,10 +1,11 @@
 # Замеры compact/simplification-вёрстки
 
 **Статус:** implementation-local отчёт о compact/simplification-проходе, не
-независимая сертификация. Исторические размеры Clients row и Monitoring strip на
-861/1024/1440 ниже обновлены по браузерной проверке своего зафиксированного
-состояния; bulk-popover дополнен отдельной проверкой текущего worktree
-(§2.5). Остальные старые замеры остаются историческими и явно отделены. Дополняет
+независимая сертификация. Числовые замеры ниже относятся к указанным в каждом
+разделе историческим состояниям; они не являются новыми результатами проверки
+текущего candidate. Свежие 1440px Dashboard/Monitoring synthetic captures
+сняты на текущих шаблонах, CSS и JS 4 декабря 2026 года; детали — ниже и в §5.
+Дополняет
 [`ui-presentation-contract.md`](ui-presentation-contract.md); функциональная
 истина остаётся в [`templates-contract.md`](templates-contract.md). Замеры
 отражают последний simplification-проход: видимые подсказки Clients/Server
@@ -12,40 +13,61 @@
 bulk-popover — button-only, Dashboard — без карточки трафика, с полосой
 ресурсов между статусной полосой и событиями.
 
-### Свежая независимая проверка интегрированного worktree (3 декабря 2026)
+### Candidate captures (4 декабря 2026)
 
-Tester session `ses_dc5ac41ecffehk5fuxGm7D47hH` проверил ветку
-`feat/compact-panel-resources`, HEAD `6af2e8d142a4a3abc893ac4c3d3909c67d531329`,
-с tracked code diff из семи файлов и SHA-256
-`8d84391974c5fd3ec23f8b28360bad328161931a1e42cb27651ee2a861d5cce3`.
-Визуальная RU-фикстура собрана по текущему коду и использовала `web.New()`,
-`RenderPage`, `RenderFragment` и `Static`; это synthetic fixture, не live AWG и
-не production E2E. В репозитории сохранены 15 кадров (пять экранов × 1440/1024/390),
-EN прошёл 15 render/layout combinations без EN screenshots. Во всех базовых
-кадрах проверены нулевой page overflow и отсутствие page errors.
+Состояние источника: ветка `feat/compact-panel-resources`, HEAD
+`2f50432e205fb8ced62356585953e99473be0d0b` плюс уже имеющиеся локальные правки
+реализации. До этого docs/screenshot обновления tracked diff SHA был
+`d67a74005e16db348c1f74887376c4733ad58b57d6d12996b1fc02957824c7ad`; four
+pre-existing untracked file hashes были сверены до mutation и сохранены. Эти
+кадры не доказывают работу production runtime. Для RU-фикстур
+использованы существующие `sampleDashboard`, `sampleClients`, `sampleServer`,
+`sampleMonitoring` и Settings fixture из
+`internal/web/web_test.go` и текущие `web.Site.Render` шаблоны. Локальный
+Chromium через Playwright снимал полные страницы 1440×900, 1024×900 и 390×900,
+с текущими локальными CSS, шрифтами и JS. Все 15 сочетаний проверены: page
+horizontal overflow = 0, нет ошибок страницы/консоли, неуспешных network
+requests или сломанных видимых изображений. Controls не скрывались для кадра.
+Dashboard показывает resource band; Monitoring chart отрисован из локально
+отрендеренного polling fragment. Для Clients локальная подстановка ответа
+`GET /clients/{id}/qr` отдала настоящий PNG QR, сгенерированный уже имеющейся
+зависимостью `go-qrcode`; его synthetic payload не является `.conf` реального
+клиента. В каждом viewport оба QR thumbnail загрузились как 320×320 PNG.
+Это подтверждает только корректное изображение/рендер, не чтение или scan QR.
 
-Dashboard: свежесть polling каждые 10 секунд проверена при HTTP 500, transport
-abort и успешном recovery; прежний status content сохранялся, error body не
-попадал в `#dash-status`, stale notice появлялся/сбрасывался. Дополнительно
-проверена недоступность метрик. Server: missing-endpoint действие проверено на
-1024 и доступно на RU/EN 1440/1024/390; текст 12px, один desktop-ряд 24/26px,
-390px — две строки, без overflow. Это synthetic evidence. QR не сканировался.
+Данные страниц — тестовые фикстуры, CSS/JS и HTML — из текущего worktree;
+никаких production данных или внешних сервисов. Это implementation-local
+визуальное свидетельство, не независимая проверка, live AWG/E2E, production
+authentication или runtime-installed `ip`. EN screenshots, другие браузеры,
+screen reader/AT и фактический zoom не проверялись. Ниже сохранены исторические
+замеры и результаты более ранней независимой проверки с отдельной идентичностью.
 
-Тесты tester-а: `go test -race -count=1 ./...`, `go vet ./...`, `go build ./...`,
-`node --check internal/web/static/js/panel.js`,
-`node tests/clients-regression.test.cjs` и `git diff --check` — PASS. Независимый
-a11y-reviewer сообщил accessible link name/keyboard/focus
-для RU/EN и 800px strip 39px, где действие переносится внутри одного факта.
-Ранее, на предыдущем Server diff, tester `ses_dc5c8bb0effe03uxFB6y2Aj5Yv`
-подтвердил Server ширины до 640px. Результат a11y reviewer относится к текущему worktree; проверка Server до 640px —
-историческая и относится к предыдущему diff, а не к HEAD выше.
+### Ранее опубликованная независимая проверка (3 декабря 2026)
 
-Ограничения: изображения показывают synthetic fixture RU, не live AWG/E2E/WCAG.
-Не подтверждены живое сканирование QR, другие браузеры, screen reader/AT и
-фактический zoom. EN — layout checks, не скриншоты. Полный вспомогательный отчёт
-и browser/matrix JSON сохранены tester-ом в
-`/tmp/opencode/amnezia-ui-verify-20261203/`, но опубликованные кадры и hashes
-находятся в repo, поэтому временный путь не является единственным артефактом.
+Tester session `ses_dc5ac41ecffehk5fuxGm7D47hH` проверила ветку
+`feat/compact-panel-resources`, HEAD
+`6af2e8d142a4a3abc893ac4c3d3909c67d531329`, с tracked code diff из семи файлов
+и SHA-256 `8d84391974c5fd3ec23f8b28360bad328161931a1e42cb27651ee2a861d5cce3`.
+Визуальная RU-фикстура использовала `web.New()`, `RenderPage`, `RenderFragment` и
+`Static`; в том worktree было 15 кадров (пять экранов × 1440/1024/390), EN
+прошёл 15 render/layout combinations без EN screenshots. Во всех базовых кадрах
+были проверены нулевой page overflow и отсутствие page errors. Эти бинарные
+кадры впоследствии заменены текущими выше; результат остаётся historical
+evidence для указанного SHA, не для текущего candidate.
+
+В той проверке Dashboard polling каждые 10 секунд проверялся при HTTP 500,
+transport abort и успешном recovery; прежний status content сохранялся, error
+body не попадал в `#dash-status`, stale notice появлялся/сбрасывался. Также
+проверялась недоступность метрик. Server missing-endpoint проверялся на 1024 и
+RU/EN 1440/1024/390; сообщались текст 12px, один desktop-ряд 24/26px, две строки
+на 390px без overflow. Тесты tester-а: `go test -race -count=1 ./...`,
+`go vet ./...`, `go build ./...`, `node --check internal/web/static/js/panel.js`,
+`node tests/clients-regression.test.cjs` и `git diff --check` — PASS. QR scan не
+проверялся. A11y reviewer отдельно сообщал accessible link name/keyboard/focus
+для RU/EN и 800px strip 39px; предшествующая Server проверка до 640px относилась
+к предыдущему diff; tester `ses_dc5c8bb0effe03uxFB6y2Aj5Yv` также сообщил такую
+Server проверку в том прежнем состоянии. Все эти результаты имеют только
+приведённую историческую идентичность.
 
 ## 1. Состояние и методика
 
@@ -503,35 +525,38 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 
 ## 5. Скриншоты и ассеты
 
-README и PR используют актуальные RU synthetic-fixture captures из проверенного
-worktree: 1440px JPEG (`docs/assets/*.jpg`) и PNG 390/1024px
-(`docs/assets/current/`). Пять 1440 PNG преобразованы Pillow в JPEG (quality 90,
-optimized, progressive); все кадры локальны и доступны по repo-relative ссылкам.
-EN прошёл render/layout checks (15 комбинаций), но EN screenshots не снимались.
+README показывает обновлённые RU synthetic-fixture captures:
+1440×900 JPEG для пяти экранов; 390px/1024px PNG в
+`docs/assets/current/` содержат соответствующие текущие captures для всех
+пяти экранов. Все файлы сняты с текущих шаблонов/CSS/JS candidate. Monitoring
+fixture fragment обслуживался локально; Clients QR endpoint отвечал локально
+PNG с synthetic payload. Нет production config/credentials и внешнего сервиса.
+EN screenshots не снимались.
 
 `docs/assets/export.jpg` — исторический кадр старого Clients UI и не входит в
-галерею; QR placeholder не считается QR-доказательством. Legacy `login.jpg` и
-`server-settings.jpg` не представлены как свежие кадры.
+галерею. Текущий `clients.jpg` показывает рабочие PNG thumbnails, но их
+synthetic payload не считается реальным конфигом или QR-scan доказательством.
+Legacy `login.jpg` и `server-settings.jpg` не представлены как свежие кадры.
 
-SHA-256 актуальных gallery-файлов (сверены после копирования/конвертации):
+SHA-256 актуальных gallery-файлов (сверены после capture):
 
 | Asset | SHA-256 |
 |---|---|
-| `docs/assets/dashboard.jpg` | `54ea0f529581c85748732f34d20c8f7470e03ddc8e55fbf6f944764ce943521f` |
-| `docs/assets/clients.jpg` | `d74a26b4825cb857e934751b89f3e18c069248cc1b6ae7cae4279d6eab3054dc` |
-| `docs/assets/server.jpg` | `1577cbfedfbc97807e5b39cc0794c3e9bb87701ab53634e7a10831f6820d8633` |
-| `docs/assets/monitoring.jpg` | `0a4557f04b4167bd6eac20895659de07f86ce614ea2bb2e7189e58f77ba62b55` |
-| `docs/assets/settings.jpg` | `395ae08bb771d5825728d436b263e7bfd7f5eb1737754fe07d9817ee271ddc61` |
-| `docs/assets/current/dashboard-390-ru.png` | `83bc97a1fcbf441a3b96f69f4bfe776b65245364e600138f8aac029b5e8a8447` |
-| `docs/assets/current/dashboard-1024-ru.png` | `c2259043de5a502b894db231ea1f73b5528c11e620bb6c5ccfecf8f5f94d85a4` |
-| `docs/assets/current/clients-390-ru.png` | `d981f12c20e2f18b90a149f3f6f8ca0965d57c319e6c37b9e33fa0c2e2f06754` |
-| `docs/assets/current/clients-1024-ru.png` | `7686aa7b3821b7713b73f466dddb78b334641a3883a0a99b98f1d91d5e379692` |
-| `docs/assets/current/server-390-ru.png` | `1ab082ed9a9493e8a1cb6e3be024a59b29be9af1021f805bb33d9a82d125a975` |
-| `docs/assets/current/server-1024-ru.png` | `fb046a3a9100522df1421bbad01fe1d3fe0c87ced255dbb4c8e5d5fa349a43ac` |
-| `docs/assets/current/monitoring-390-ru.png` | `024bc888b9d0d0c9201c8478ad39806b9b486818c5cf6b0589a3bedae697a8fc` |
-| `docs/assets/current/monitoring-1024-ru.png` | `8660931bbed464dd51e424655d401227fa9ef3ea40c45185941b80b10a829ff3` |
-| `docs/assets/current/settings-390-ru.png` | `027e66d94c827257fdad6c02477f3c940086921594f545ec012e39e0f37b3528` |
-| `docs/assets/current/settings-1024-ru.png` | `0cb00dd3e9df638915c89af823366e8fef2a3401e49c100612aa9cd6b399fb4a` |
+| `docs/assets/dashboard.jpg` | `d08c810fa59b7ba5c52c687bcc814fa7dbad846cb111fdedf65908ec786b2c22` |
+| `docs/assets/clients.jpg` | `1a6bbbac1c701099a773aa34f9ef6b785258ddb89c421a347e8a903efbc834cd` |
+| `docs/assets/server.jpg` | `4995cdd65b6eb2b93f3d099c97df6bb908085685e7c81399450f076a458aa0a7` |
+| `docs/assets/monitoring.jpg` | `f2fd9d2c41afac0fb9cb1262eb0ed6d87397cfc16bec7d95b023160f9bd0dcaf` |
+| `docs/assets/settings.jpg` | `5db5281fdbcb6f712e312dfc735ae5f584ac420d8d58964572c6b9c023f57179` |
+| `docs/assets/current/dashboard-390-ru.png` | `994a5bbf0e539b25c444f13363cf0e7a751139239892a7b677030b72ac347fd7` |
+| `docs/assets/current/dashboard-1024-ru.png` | `c407d89b9ea395cb25085c372f37d0844190c2d6343134125080e64c86945f7f` |
+| `docs/assets/current/clients-390-ru.png` | `49a2bd669edcf4809ef9fecd85a142a8830089c02f253d21e9d39bfd48124757` |
+| `docs/assets/current/clients-1024-ru.png` | `c317ab8b126486acc5f5802ce972964e44ae3cdf880b593ab381d16924f2a491` |
+| `docs/assets/current/server-390-ru.png` | `0174a386939b5a0b789897ba16c44986df19a9e7da8e78dc395c0838e99a3731` |
+| `docs/assets/current/server-1024-ru.png` | `b56d61c3256eae4347bb521eff258505fb798bee7e9a3153e8cf0ce5b516522f` |
+| `docs/assets/current/monitoring-390-ru.png` | `aae1995cb0e00726c8fd8115bba7a523adc6cb3bb6b5b34a007536d0862a01cc` |
+| `docs/assets/current/monitoring-1024-ru.png` | `5e40228f47bc5356f1f396af7b76b66ec99a501938502f954d098cedb8d283b2` |
+| `docs/assets/current/settings-390-ru.png` | `0211db5918e38f8a94841179c8f092fa2fcffbded907ee8eea6f4a6280596c09` |
+| `docs/assets/current/settings-1024-ru.png` | `e9655c1ad77218b7f48110b439a8c40f749f470a0d4a8e57dc6b5c27aceb9af4` |
 
 ## 6. Проверенные свойства и границы доказательств
 
