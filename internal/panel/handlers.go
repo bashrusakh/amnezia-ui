@@ -98,11 +98,12 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	}
 
 	server := web.ServerState{
-		InterfaceUp: st.Present,
-		Version:     a.awgVersion,
-		Uptime:      time.Since(a.startedAt),
-		Endpoint:    endpoint,
-		Port:        st.ListenPort,
+		InterfaceUp:    st.Present,
+		InterfaceKnown: st.Known,
+		Version:        a.awgVersion,
+		Uptime:         time.Since(a.startedAt),
+		Endpoint:       endpoint,
+		Port:           st.ListenPort,
 	}
 	if st.Present {
 		server.Interface = awg.DefaultInterface

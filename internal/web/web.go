@@ -40,7 +40,8 @@ var pageFiles = map[string]string{
 
 // fragmentFiles — файл фрагмента (обычный HTML без base-layout) для HTMX.
 var fragmentFiles = map[string]string{
-	"dashboard-status": "templates/fragments/dashboard-status.html",
+	"dashboard-status":  "templates/fragments/dashboard-status.html",
+	"monitoring-status": "templates/fragments/monitoring-status.html",
 }
 
 // Site — распарсенные шаблоны (страницы и фрагменты × языки) и статический хендлер.
@@ -73,7 +74,7 @@ func New() (*Site, error) {
 	for name := range fragmentFiles {
 		byLang := make(map[string]*template.Template, len(langs))
 		for _, lang := range langs {
-			t, err := parseSet(lang, fragmentFiles[name])
+			t, err := parseSet(lang, "templates/partials/*.html", fragmentFiles[name])
 			if err != nil {
 				return nil, fmt.Errorf("web: parse fragment %s (%s): %w", name, lang, err)
 			}

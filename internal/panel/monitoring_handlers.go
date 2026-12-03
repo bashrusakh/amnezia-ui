@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strconv"
@@ -28,6 +29,25 @@ func (a *App) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleMonitoringFragment — GET /monitoring/fragment: компактный HTML для
+// обновления текущих фактов Monitoring; JSON polling endpoint остается отдельным.
+func (a *App) handleMonitoringFragment(w http.ResponseWriter, r *http.Request) {
+	data, err := a.monitoringData(r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	var body bytes.Buffer
+	if err := a.site.RenderFragment(&body, "monitoring-status", a.lang(r), data); err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body.Bytes())
+}
+
 // monitoringData — данные страницы из снимка домена (свежий опрос + скорости
 // последнего тика + история).
 func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
@@ -46,7 +66,8 @@ func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
 			HandshakeOK: c.HandshakeOK, LastHandshake: c.LastHandshake,
 			UploadBytes: c.UploadBytes, DownloadBytes: c.DownloadBytes,
 			UploadBps: c.UploadBps, DownloadBps: c.DownloadBps,
-			CountersOK: c.CountersOK,
+			RuntimeUploadBps: c.RuntimeUploadBps, RuntimeDownloadBps: c.RuntimeDownloadBps,
+			CountersOK: c.CountersOK, RateAvailable: c.RateAvailable,
 		})
 	}
 	history := make([]web.MetricPoint, 0, len(snap.History))
@@ -57,7 +78,7 @@ func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
 	return web.MonitoringData{
 		Base:            a.baseFor(r, web.PageMonitoring),
 		RuntimeOK:       snap.RuntimeOK,
-		Interface:       web.MonitorInterface{Present: snap.Interface.Present, Name: snap.Interface.Name, ListenPort: snap.Interface.ListenPort, Peers: snap.Interface.Peers},
+		Interface:       web.MonitorInterface{Known: snap.Interface.Known, Present: snap.Interface.Present, Name: snap.Interface.Name, ListenPort: snap.Interface.ListenPort, Peers: snap.Interface.Peers},
 		Server:          a.trafficStats(snap.Totals),
 		Clients:         rows,
 		History:         history,
@@ -73,8 +94,10 @@ func (a *App) trafficStats(r traffic.Rates) web.TrafficStats {
 	return web.TrafficStats{
 		RXBytes: r.RXBytes, TXBytes: r.TXBytes,
 		RxBps: r.RxBps, TxBps: r.TxBps,
-		CountersOK: r.OK,
-		At:         r.At,
+		CountersOK:    r.OK,
+		RateAvailable: r.RateAvailable,
+		RateAt:        r.RateAt,
+		At:            r.At,
 	}
 }
 

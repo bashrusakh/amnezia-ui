@@ -134,6 +134,8 @@ var catalogEN = map[string]string{
 	"dash.iface_present":         "%s detected",
 	"dash.iface_absent":          "%s not detected",
 	"dash.iface_cause":           "The interface is down or the check is unavailable",
+	"dash.iface_unknown":         "%s status unknown",
+	"dash.iface_unknown_cause":   "The interface check is unavailable",
 	"dash.publication":           "Publication",
 	"dash.endpoint_unset":        "Not configured",
 	"dash.configure":             "Configure",

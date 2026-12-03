@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"fmt"
-	"html"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -76,17 +75,19 @@ func sampleDashboard(lang string) DashboardData {
 	return DashboardData{
 		Base: b,
 		Server: ServerState{
-			InterfaceUp: true,
-			Version:     "1.0.20261101",
-			Uptime:      26*time.Hour + 3*time.Minute,
-			Endpoint:    "vpn.example.org",
-			Port:        "55424",
-			Interface:   "awg0",
+			InterfaceUp:    true,
+			InterfaceKnown: true,
+			Version:        "1.0.20261101",
+			Uptime:         26*time.Hour + 3*time.Minute,
+			Endpoint:       "vpn.example.org",
+			Port:           "55424",
+			Interface:      "awg0",
 		},
 		Traffic: TrafficStats{
 			RXBytes: 1536, TXBytes: 0, RxBps: 1_240_000, TxBps: 760,
-			CountersOK: true,
-			At:         time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
+			CountersOK: true, RateAvailable: true,
+			At:     time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
+			RateAt: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
 		},
 		Clients: ClientCounts{Total: 5, Active: 2, Online: 3, RuntimeOK: true},
 		Events: []EventItem{
@@ -174,10 +175,10 @@ func sampleMonitoring(lang string) MonitoringData {
 	return MonitoringData{
 		Base:      b,
 		RuntimeOK: true,
-		Interface: MonitorInterface{Present: true, Name: "awg0", ListenPort: "55424", Peers: 3},
+		Interface: MonitorInterface{Known: true, Present: true, Name: "awg0", ListenPort: "55424", Peers: 3},
 		Server: TrafficStats{
 			RXBytes: 1536, TXBytes: 1_048_576,
-			RxBps: 1_240_000, TxBps: 760, CountersOK: true,
+			RxBps: 1_240_000, TxBps: 760, CountersOK: true, RateAvailable: true,
 			At: time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC),
 		},
 		Clients: []MonitorRow{
@@ -186,7 +187,7 @@ func sampleMonitoring(lang string) MonitoringData {
 				Enabled: true, PeerPresent: true, Online: true,
 				HandshakeOK: true, LastHandshake: 60 * time.Second,
 				UploadBytes: 1536, DownloadBytes: 1_048_576,
-				UploadBps: 1_240_000, DownloadBps: 760, CountersOK: true,
+				UploadBps: 1_240_000, DownloadBps: 760, CountersOK: true, RateAvailable: true,
 			},
 			{
 				ID: "fedcba9876543210", Name: "bob", VPNIP: "10.8.1.6",
@@ -572,10 +573,10 @@ func renderDashboardPage(t *testing.T, data DashboardData) string {
 // объявляется доказанной аварией AWG.
 func TestDashboardFactsAbsent(t *testing.T) {
 	data := DashboardData{Base: NewBase(PageDashboard, i18n.LangEN, ThemeLight)}
+	data.Server.InterfaceKnown = true
 	html := renderDashboardPage(t, data)
 	mustContain(t, "dashboard/empty", html, []string{
 		"awg0 not detected",
-		"The interface is down or the check is unavailable",
 		"Total 0 · enabled 0", "No polling",
 		"Traffic unavailable", "Counters have not been polled yet",
 		"No events yet.", "Not configured", `href="/server"`,
@@ -590,6 +591,34 @@ func TestDashboardFactsAbsent(t *testing.T) {
 	}
 	if strings.Count(html, "—") < 4 {
 		t.Errorf("expected placeholder dashes for empty facts, got %d", strings.Count(html, "—"))
+	}
+}
+
+func TestDashboardInterfaceUnknownIsNotReportedAbsent(t *testing.T) {
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "Состояние awg0 неизвестно"},
+		{i18n.LangEN, "awg0 status unknown"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			data := sampleDashboard(tc.lang)
+			data.Server.InterfaceUp = false
+			data.Server.InterfaceKnown = false
+			var b strings.Builder
+			if err := newSite(t).RenderFragment(&b, "dashboard-status", tc.lang, data); err != nil {
+				t.Fatal(err)
+			}
+			html := b.String()
+			if !strings.Contains(html, tc.want) {
+				t.Fatalf("fragment does not report unknown: %q", html)
+			}
+			if strings.Contains(html, "not detected") || strings.Contains(html, "не обнаружен") {
+				t.Fatalf("unknown probe was presented as confirmed absence: %q", html)
+			}
+			page := renderDashboardPage(t, data)
+			if !strings.Contains(page, tc.want) || strings.Contains(page, "not detected") || strings.Contains(page, "не обнаружен") {
+				t.Fatalf("initial page did not preserve unknown status: %q", page)
+			}
+		})
 	}
 }
 
@@ -695,6 +724,8 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 	t.Run("stale-last-known", func(t *testing.T) {
 		data := sampleDashboard(i18n.LangEN)
 		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
+		data.Traffic.RateAt = time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC)
 		html := render(data)
 		mustContain(t, "dashboard/stale", html, []string{
 			"Data is stale", "Last successful sample: 21:05:00",
@@ -715,7 +746,9 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 	t.Run("never-polled", func(t *testing.T) {
 		data := sampleDashboard(i18n.LangEN)
 		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
 		data.Traffic.At = time.Time{}
+		data.Traffic.RateAt = time.Time{}
 		html := render(data)
 		mustContain(t, "dashboard/never-polled", html, []string{
 			"Traffic unavailable", "Counters have not been polled yet",
@@ -732,6 +765,19 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		stripEnd := strings.Index(html[stripAt:], "</div>")
 		if stripEnd < 0 || strings.Contains(html[stripAt:stripAt+stripEnd], "<time") {
 			t.Error("never-polled dashboard strip must not render the fresh-time item")
+		}
+	})
+
+	t.Run("fresh-counters-without-rate-window", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = true
+		data.Traffic.RateAvailable = false
+		html := render(data)
+		mustContain(t, "dashboard/rate-baseline", html, []string{"Traffic unavailable"})
+		if strings.Contains(html, "0 Mbps") || strings.Contains(html, "0 bps") ||
+			strings.Contains(html, "Data is stale") ||
+			strings.Contains(html, "Counters have not been polled yet") {
+			t.Error("fresh counters without a rate window must be unavailable, not zero or stale")
 		}
 	})
 
@@ -1853,12 +1899,74 @@ func renderMonitoringPage(t *testing.T, data MonitoringData) string {
 	return sb.String()
 }
 
-func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
-	node := requireNode(t)
-	src, err := fs.ReadFile(assets, "static/js/monitoring.js")
-	if err != nil {
-		t.Fatal(err)
+func renderMonitoringFragment(t *testing.T, data MonitoringData) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := newSite(t).RenderFragment(&sb, "monitoring-status", data.Lang, data); err != nil {
+		t.Fatalf("RenderFragment: %v", err)
 	}
+	return sb.String()
+}
+
+func TestMonitoringFragmentUsesRuntimeClientRateNotLegacyProjection(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	data.Clients[0].UploadBps = 2_000_000
+	data.Clients[0].RuntimeUploadBps = 1_000_000
+	data.Clients[0].RateAvailable = true
+	html := renderMonitoringFragment(t, data)
+	mustContain(t, "runtime client rate", html, []string{"1 Mbps"})
+	if strings.Contains(html, "2 Mbps") {
+		t.Fatal("monitoring UI displayed legacy accounting projection instead of runtime rate")
+	}
+}
+
+func TestMonitoringProbeKnowledgeAndFragmentStates(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleMonitoring(lang)
+			data.Interface = MonitorInterface{}
+			data.RuntimeOK = true // another runtime path succeeding cannot prove this probe.
+			for _, render := range []struct {
+				name string
+				html string
+			}{
+				{"page", renderMonitoringPage(t, data)},
+				{"fragment", renderMonitoringFragment(t, data)},
+			} {
+				now := extractIDBlock(t, render.html, "mon-now", "</section>")
+				if !strings.Contains(now, `class="status status-unknown"`) ||
+					!strings.Contains(now, i18n.T(lang, "monitoring.no_poll")) ||
+					strings.Contains(now, `class="status status-absent"`) {
+					t.Errorf("%s must show an unknown probe result, not confirmed absence", render.name)
+				}
+			}
+
+			data.Interface.Known = true
+			data.Interface.Present = false
+			absent := extractIDBlock(t, renderMonitoringFragment(t, data), "mon-now", "</section>")
+			if !strings.Contains(absent, `class="status status-absent"`) ||
+				!strings.Contains(absent, i18n.T(lang, "monitoring.iface_absent")) {
+				t.Error("known absence must be shown as absent")
+			}
+		})
+	}
+}
+
+func TestMonitoringFragmentCarriesHistory(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	fragment := renderMonitoringFragment(t, data)
+	mustContain(t, "monitoring/fragment-history", fragment, []string{
+		`id="mon-poll-state"`, `data-history-interval="5"`,
+		`data-generated-at="2026-11-24T21:05:06Z"`,
+		`data-mon-history-point data-ts="2026-11-24T21:04:56Z" data-rx-bps="0" data-tx-bps="0"`,
+		`data-mon-history-point data-ts="2026-11-24T21:05:01Z" data-rx-bps="1240000" data-tx-bps="760"`,
+	})
+	if got := strings.Count(fragment, `data-mon-history-point`); got != len(data.History) {
+		t.Errorf("history points = %d, want %d", got, len(data.History))
+	}
+}
+
+func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
 	for _, tc := range []struct{ lang, want string }{
 		{i18n.LangRU, "нет peer"},
 		{i18n.LangEN, "no peer"},
@@ -1873,106 +1981,10 @@ func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
 			if !strings.Contains(rows, want) {
 				t.Fatalf("initial row missing %q", want)
 			}
-			table := extractIDBlock(t, page, "mon-clients", "</table>")
-			attrs := make(map[string]string)
-			for _, m := range regexp.MustCompile(`data-([a-z-]+)="([^"]*)"`).FindAllStringSubmatch(strings.SplitN(table, ">", 2)[0], -1) {
-				attrs[m[1]] = html.UnescapeString(m[2])
-			}
-			input, err := json.Marshal(map[string]any{"src": string(src), "attrs": attrs, "want": tc.want,
-				"runtimeOff": i18n.T(tc.lang, "monitoring.runtime_off")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command(node, "-e", `
-const {src, attrs, want, runtimeOff} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-const dataset = {};
-for (const [k, v] of Object.entries(attrs))
-  dataset[k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
-function cell() {
-  return {
-    children: [], get firstChild() { return this.children[0]; },
-    removeChild() { this.children.shift(); },
-    appendChild(n) { this.children.push(n); },
-    get textContent() { return this.children.map(n => n.textContent || '').join(''); }
-  };
-}
-function row(id) {
-  const status = cell();
-  return {
-    id, status, parentNode: null,
-    getAttribute(k) { return k === 'data-id' ? this.id : null; },
-    setAttribute(k, v) { if (k === 'data-id') this.id = v; },
-    querySelector(s) { return s === '[data-mon="status"]' ? status : null; },
-    cloneNode() { return row(''); }
-  };
-}
-const original = row('existing'), rows = [original];
-const tbody = {
-  querySelector() { return null; },
-  querySelectorAll() { return rows; },
-  insertBefore(r) { r.parentNode = this; rows.push(r); },
-  removeChild(r) { rows.splice(rows.indexOf(r), 1); }
-};
-original.parentNode = tbody;
-const chart = { getAttribute() { return null; }, setAttribute() {}, querySelector() { return null; } };
-const nodes = {
-  'mon-chart': chart, 'mon-updated': { getAttribute() { return null; } },
-  'mon-runtime-warning': {
-    hidden: true, textContent: '', getAttribute() { return runtimeOff; }
-  },
-  'mon-clients': {dataset}, 'mon-rows': tbody,
-  'mon-row-template': {content: {firstElementChild: row('')}}
-};
-const document = {
-  getElementById(id) { return nodes[id] || null; },
-  createElement() { return {textContent: ''}; },
-  createTextNode(text) { return {textContent: text}; }
-};
-let tick, payload = {runtime_ok: true, clients: [
-  {id: 'existing', enabled: true, peer_present: false, online: true},
-  {id: 'new', enabled: true, peer_present: false, online: true}
-]};
-const fetch = () => Promise.resolve({ok: true, json: () => Promise.resolve(payload)});
-const setInterval = fn => { tick = fn; };
-new Function('document', 'window', 'fetch', 'setInterval', src)(document, {}, fetch, setInterval);
-const flush = () => new Promise(resolve => setImmediate(resolve));
-function check(r, state, text) {
-  const spans = r.status.children;
-  if (!spans.some(span => span.className === 'status status-' + state && span.textContent === text))
-    throw Error(JSON.stringify({id: r.id, state, text, spans}));
-}
-(async () => {
-  await flush();
-  if (rows.length !== 2) throw Error('new row not created');
-  for (const r of rows) {
-    check(r, 'enabled', dataset.enabledLabel.replace(/^["']|["']$/g, ''));
-    check(r, 'degraded', want);
-  }
-  for (const [runtime, client, state, key, enabledState, enabledKey, expectedText] of [
-    [false, {enabled: true, peer_present: false}, 'unknown', 'noPoll', 'enabled', 'enabledLabel', 'enabledLabel noPoll'],
-    [false, {enabled: false, peer_present: false}, null, null, 'disabled', 'disabledLabel', 'disabledLabel'],
-    [true, {enabled: false, peer_present: false}, null, null, 'disabled', 'disabledLabel', 'disabledLabel'],
-    [true, {enabled: false, peer_present: true, online: true}, 'ok', 'onlineShortLabel', 'disabled', 'disabledLabel', 'disabledLabel onlineShortLabel'],
-    [true, {enabled: true, peer_present: true, online: true}, 'ok', 'onlineShortLabel', 'enabled', 'enabledLabel', 'enabledLabel onlineShortLabel'],
-    [true, {enabled: true, peer_present: true, online: false}, 'offline', 'offlineShortLabel', 'enabled', 'enabledLabel', 'enabledLabel offlineShortLabel']
-  ]) {
-    payload = {runtime_ok: runtime, clients: [{id: 'existing', ...client}]};
-    tick(); await flush();
-    check(original, enabledState, dataset[enabledKey].replace(/^["']|["']$/g, ''));
-    if (state) check(original, state, dataset[key].replace(/^["']|["']$/g, ''));
-    const text = expectedText.split(' ').map(key => dataset[key].replace(/^["']|["']$/g, '')).join(' ');
-    if (original.status.textContent !== text)
-      throw Error('status text boundary lost: ' + JSON.stringify(original.status.textContent));
-    if (nodes['mon-runtime-warning'].hidden !== runtime)
-      throw Error('runtime warning visibility does not match runtime_ok=' + runtime);
-    if (!runtime && nodes['mon-runtime-warning'].textContent !== runtimeOff)
-      throw Error('runtime warning text missing');
-  }
-})().catch(err => { console.error(err); process.exitCode = 1; });
-`)
-			cmd.Stdin = strings.NewReader(string(input))
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("polling behavior: %v\n%s", err, out)
+			fragment := renderMonitoringFragment(t, data)
+			fragmentRows := extractIDBlock(t, fragment, "mon-rows", "</tbody>")
+			if !strings.Contains(fragmentRows, want) {
+				t.Fatalf("polling fragment missing translated peer status %q", want)
 			}
 		})
 	}
@@ -2064,24 +2076,80 @@ class AC {
 const fresh = {attrs: {'data-generated-at': '', 'data-stale': 'stale', 'data-offline': 'offline', 'data-updated': 'updated'},
   classList: {toggle() {}}, getAttribute(k) { return this.attrs[k] || null; }};
 const label = {textContent: ''}, updated = {textContent: '', getAttribute() { return '—'; }};
-const chart = {clientWidth: 320, getAttribute(k) { return k === 'data-interval' ? '10' : 'empty'; },
-  querySelector() { return null; }, setAttribute() {}};
-const warning = {hidden: true, textContent: '', getAttribute() { return 'runtime off'; }};
+const chart = {clientWidth: 320, children: [], attrs: {},
+  getAttribute(k) { return k === 'data-interval' ? '10' : 'empty'; },
+  querySelector(k) { return k === 'svg' ? this.children[0] || null : null; },
+  removeChild(n) { this.children.splice(this.children.indexOf(n), 1); },
+  appendChild(n) { this.children.push(n); }, setAttribute(k, v) { this.attrs[k] = v; }};
+const warning = {hidden: true, textContent: '', getAttribute() { return 'runtime off'; },
+  replaceWith(replacement) { nodes['mon-runtime-warning'] = replacement; }};
 const online = {textContent: '', getAttribute(k) { return k === 'data-no-poll' ? 'no poll' : null; }};
 const button = {addEventListener(_, fn) { this.click = fn; }};
 const nodes = {'mon-chart': chart, 'mon-updated': updated, 'mon-freshness': fresh,
   'mon-freshness-label': label, 'mon-freshness-status': {}, 'mon-age': {hidden: true},
   'mon-runtime-warning': warning, 'mon-online': online, 'mon-refresh': button};
-const document = {getElementById(id) { return nodes[id] || null; }, createElementNS() { return {setAttribute(){}, appendChild(){}}; }};
+function liveNode(id, data, existingRegion) {
+  const region = id === 'mon-clients-panel' ? (existingRegion || {
+    classList: {contains(k) { return k === 'mon-table-wrap'; }},
+    scrollLeft: 0, scrollTop: 0, focus() { document.activeElement = this; }
+  }) : null;
+  return {
+    id, hidden: id === 'mon-runtime-warning' ? !!data.runtime_ok : false,
+    textContent: data.marker || '', classList: {contains() { return false; }},
+    getAttribute(k) {
+      if (id === 'mon-poll-state' && k === 'data-generated-at') return data.generated_at || null;
+      if (id === 'mon-poll-state' && k === 'data-history-interval') return '10';
+      if (id === 'mon-runtime-warning' && k === 'data-runtime-off') return 'runtime off';
+      return null;
+    },
+    region,
+    querySelectorAll(selector) {
+      if (id === 'mon-poll-state' && selector === '[data-mon-history-point]')
+        return (data.history || []).map(p => ({getAttribute(k) {
+          return k === 'data-ts' ? p.ts : k === 'data-rx-bps' ? String(p.rx_bps)
+            : k === 'data-tx-bps' ? String(p.tx_bps) : null;
+        }}));
+      return region ? [region] : [];
+    },
+    contains(target) { return region === target; },
+    querySelector(selector) { return region && selector === '.mon-table-wrap' ? region : null; },
+    replaceWith(replacement) { nodes[id] = replacement; },
+    focus() {}
+  };
+}
+class DP {
+  parseFromString(source) {
+    const data = JSON.parse(source);
+    const map = {
+      'mon-poll-state': liveNode('mon-poll-state', data),
+      'mon-runtime-warning': liveNode('mon-runtime-warning', data),
+      'mon-now': liveNode('mon-now', data),
+      'mon-clients-panel': liveNode('mon-clients-panel', data)
+    };
+    return {getElementById(id) { return map[id] || null; }};
+  }
+}
+nodes['mon-now'] = liveNode('mon-now', {});
+const initialRegion = {classList: {contains(k) { return k === 'mon-table-wrap'; }},
+  scrollLeft: 17, scrollTop: 23, focus() { document.activeElement = this; }};
+nodes['mon-clients-panel'] = liveNode('mon-clients-panel', {}, initialRegion);
+const document = {getElementById(id) { return nodes[id] || null; }, createElementNS(name) {
+  return {localName: name, attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; },
+    appendChild(n) { this.children.push(n); }};
+}};
+document.activeElement = initialRegion;
+document.querySelector = selector => selector === '#mon-clients-panel .mon-table-wrap'
+  ? nodes['mon-clients-panel'].region : null;
+global.DOMParser = DP;
 const requests = [];
 class XHR {
-  open() {}
+  open(method, path) { check(method === 'GET' && path === '/monitoring/fragment', 'XHR route changed'); }
   setRequestHeader() {}
   send() {
     const xhr = this;
     const d = {settled: false, resolve(data) {
       if (this.settled) throw Error('already settled');
-      this.settled = true; xhr.status = 200; xhr.responseText = JSON.stringify(data); xhr.onload();
+     this.settled = true; xhr.status = 200; xhr.responseText = JSON.stringify(data); xhr.onload();
     }, reject() {
       if (this.settled) return;
       this.settled = true; xhr.onerror();
@@ -2091,26 +2159,36 @@ class XHR {
   }
   abort() { this.d.reject(); }
 }
-function fetch(_, options) {
+function fetch(path, options) {
+  check(path === '/monitoring/fragment', 'poller did not request the HTML fragment');
   check(options.cache === 'no-store' && options.credentials === 'same-origin',
     'fetch cache/credential contract changed');
   const d = {options, settled: false, resolve(data) {
     if (this.settled) throw Error('already settled');
-    this.settled = true; this.resolveValue({ok: true, json: () => Promise.resolve(data)});
+    this.settled = true; this.resolveValue({ok: true, text: () => Promise.resolve(JSON.stringify(data))});
   }, reject() {
     if (this.settled) return;
     this.settled = true; this.rejectValue(Error('network failure'));
+  }, httpError() {
+    if (this.settled) throw Error('already settled');
+    this.settled = true; this.resolveValue({ok: false, status: 503, text: () => Promise.resolve('unavailable')});
   }};
   d.promise = new Promise((resolve, reject) => { d.resolveValue = resolve; d.rejectValue = reject; });
   if (options.signal && !ignoreAbort) options.signal.addEventListener('abort', () => d.reject());
   requests.push(d); return d.promise;
 }
+const windowState = {scrollX: 7, scrollY: 11, addEventListener(event, fn) { if (event === 'resize') this.resize = fn; },
+  scrollTo(x, y) { this.lastScroll = [x, y]; }};
 new Function('document','window','fetch','setInterval','AbortController','setTimeout','clearTimeout','XMLHttpRequest',src)(
-  document, {addEventListener(){}}, fetch, (fn, ms) => {tick = fn; intervalMs = ms;},
+  document, windowState, fetch, (fn, ms) => {tick = fn; intervalMs = ms;},
   abort ? AC : undefined, global.setTimeout, global.clearTimeout, XHR);
 const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
 const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00:00:' + String(second).padStart(2, '0') + 'Z',
-  runtime_ok: runtime, clients: [{online: marker === 'newer'}], marker});
+  runtime_ok: runtime, clients: [{online: marker === 'newer'}], marker,
+  history_interval_seconds: 10, history: [
+    {ts: '2099-01-01T00:00:00Z', rx_bps: 0, tx_bps: 0},
+    {ts: '2099-01-01T00:00:05Z', rx_bps: 1000000, tx_bps: 0}
+  ]});
 function check(ok, message) { if (!ok) throw Error(message); }
 function gotFresh() { return label.textContent === 'updated'; }
 (async () => {
@@ -2131,24 +2209,34 @@ function gotFresh() { return label.textContent === 'updated'; }
   // Initial success, then concurrent later poll/manual requests. Manual is useful
   // with one active poll; a full pool remains strictly capped.
   requests[0].resolve({runtime_ok:false, clients:[]}); await flush();
-  check(label.textContent === 'offline' && !warning.hidden, 'missing generated_at was called fresh or runtime was lost');
-  tick(); requests[1].resolve(data(0)); await flush(); check(gotFresh(), 'initial timestamped success not fresh');
+  check(label.textContent === 'offline' && warning.hidden, 'missing generated_at was accepted as a fragment');
+  tick(); requests[1].resolve(data(0)); await flush(); check(gotFresh(), 'initial timestamped success not fresh: ' + JSON.stringify({label:label.textContent, warning:nodes['mon-runtime-warning'].hidden, now:nodes['mon-now'].textContent, pending:requests[1].settled}));
+  check(document.activeElement.classList.contains('mon-table-wrap'), 'table focus was lost during fragment replacement');
+  check(document.activeElement.scrollLeft === 17 && document.activeElement.scrollTop === 23,
+    'table scroll position was lost during fragment replacement');
+  check(JSON.stringify(windowState.lastScroll) === '[7,11]', 'page scroll position was not restored');
+  check(chart.children.length === 1 &&
+    chart.children[0].children.some(n => n.attrs.class === 'spark-rx'),
+    'fragment history did not render the existing chart');
+  windowState.resize();
+  fireTimer([...timers.keys()].slice(-1)[0]);
+  check(chart.children.length === 1, 'resize lost or duplicated the chart');
   tick(); button.click({preventDefault(){}}); check(requests.length === 4, 'manual request did not use free slot');
   button.click({preventDefault(){}}); check(requests.length === 4, 'manual requests exceeded concurrency cap');
 
   // Newer success followed by the older request's failure must retain freshness.
   requests[3].resolve(data(2, false, 'newest')); await flush();
-  check(!warning.hidden && gotFresh(), 'newer runtime state was not displayed');
-  check(online.textContent === 'no poll', 'newer online state was not displayed');
+  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'newer runtime state was not displayed');
+  check(nodes['mon-now'].textContent === 'newest', 'newer fragment state was not applied');
   requests[2].reject(); await flush();
-  check(gotFresh() && !warning.hidden && online.textContent === 'no poll',
+  check(gotFresh() && !nodes['mon-runtime-warning'].hidden && nodes['mon-now'].textContent === 'newest',
     'older failure invalidated accepted newer success or changed displayed data');
 
   // Out-of-order successful responses: newer timestamp wins independent of completion order.
   tick(); button.click({preventDefault(){}}); check(requests.length === 6, 'second concurrent pair missing');
   requests[5].resolve(data(4, true, 'newer')); await flush();
   requests[4].resolve(data(3, false, 'older')); await flush();
-  check(warning.hidden && gotFresh() && online.textContent === '1 / 1',
+  check(nodes['mon-runtime-warning'].hidden && gotFresh() && nodes['mon-now'].textContent === 'newer',
     'older success replaced newer runtime/data state');
 
   // A newer failure does not invalidate a still-pending older request; its
@@ -2157,22 +2245,23 @@ function gotFresh() { return label.textContent === 'updated'; }
   requests[7].reject(); await flush();
   check(!gotFresh(), 'newer failure did not mark freshness stale');
   requests[6].resolve(data(5, true, 'older-but-newer-data')); await flush();
-  check(gotFresh() && warning.hidden, 'pending older success was incorrectly invalidated by newer failure');
+  check(gotFresh() && nodes['mon-runtime-warning'].hidden, 'pending older success was incorrectly invalidated by newer failure');
 
   // A timestampless response can initialize an empty page but must not overwrite
   // an already accepted timestamped state.
   tick(); requests[8].resolve({runtime_ok:false, clients:[]}); await flush();
-  check(warning.hidden && gotFresh(), 'timestampless response replaced timestamped state');
+  check(nodes['mon-runtime-warning'].hidden && !gotFresh(), 'malformed fragment must not replace data and must mark it stale');
 
   // A late resolution/rejection after timeout is ignored; the slot is retained
   // until the underlying request settles, so physical fetches remain bounded.
   ignoreAbort = true; tick(); check(requests.length === 10, 'timed request not started');
   const timeoutID = [...timers.keys()][0]; fireTimer(timeoutID); await flush();
-  check(gotFresh(), 'older timeout invalidated newer accepted success');
+  check(!gotFresh(), 'timeout incorrectly cleared an already stale fragment');
   for (let i=0;i<5;i++) tick();
   check(requests.length === 11, 'timed-out unresolved fetch slot was released prematurely');
   requests[9].resolve(data(8, false, 'late')); await flush();
-  check(warning.hidden && gotFresh() && online.textContent === '0 / 1',
+  check(nodes['mon-runtime-warning'].hidden && !gotFresh() &&
+    nodes['mon-now'].textContent === 'older-but-newer-data',
     'late post-timeout response changed displayed state');
   requests[10].resolve(data(9)); await flush();
   tick(); check(requests.length === 12, 'polling did not recover after request settled');
@@ -2182,11 +2271,11 @@ function gotFresh() { return label.textContent === 'updated'; }
   tick(); check(requests.length === 14, 'new request did not start alongside timed-out request');
   requests[13].resolve(data(12, false)); await flush();
   requests[12].reject(); await flush();
-  check(!warning.hidden && gotFresh(), 'late post-timeout rejection invalidated newer success');
+  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'late post-timeout rejection invalidated newer success');
   ignoreAbort = false;
   tick(); check(requests.length === 15, 'latest failure probe request missing');
-  requests[14].reject(); await flush();
-  check(!gotFresh() && !warning.hidden, 'latest failure did not mark freshness stale or changed runtime state');
+  requests[14].httpError(); await flush();
+  check(!gotFresh() && !nodes['mon-runtime-warning'].hidden, 'latest HTTP failure did not mark freshness stale or changed runtime state');
 
   // Repeated hangs: the cap is physical while abort is honored; aborted
   // requests reject, release slots and allow subsequent polling.
@@ -2248,8 +2337,10 @@ func TestMonitoringPageStates(t *testing.T) {
 	t.Run("counters-off", func(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.Server.CountersOK = false
+		data.Server.RateAvailable = false
 		data.Server.At = time.Time{}
 		data.Clients[0].CountersOK = false
+		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		now := extractIDBlock(t, html, "mon-now", "</section>")
 		// Опрос успешен (RuntimeOK=true), но счётчики недоступны: статусы
@@ -2271,8 +2362,10 @@ func TestMonitoringPageStates(t *testing.T) {
 	t.Run("counters-stale", func(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.Server.CountersOK = false
+		data.Server.RateAvailable = false
 		data.Server.At = time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC)
 		data.Clients[0].CountersOK = false
+		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		mustContain(t, "monitoring/counters-stale", html, []string{
 			"Данные устарели", "Последний успешный опрос: 21:05:06",
@@ -2287,9 +2380,11 @@ func TestMonitoringPageStates(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.RuntimeOK = false
 		data.Server.CountersOK = false
+		data.Server.RateAvailable = false
 		data.Server.At = time.Time{}
 		data.Clients[0].Online = true // runtime недоступен: online не выводится
 		data.Clients[0].CountersOK = false
+		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		now := extractIDBlock(t, html, "mon-now", "</section>")
 		rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
@@ -2338,6 +2433,55 @@ func TestMonitoringPageStates(t *testing.T) {
 	})
 }
 
+func TestMonitoringRateAvailabilityIsIndependentOfCounters(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	data.Server.RateAvailable = false
+	data.Clients[0].RateAvailable = false
+	html := renderMonitoringPage(t, data)
+	now := extractIDBlock(t, html, "mon-now", "</section>")
+	rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+	if !strings.Contains(now, "1.05 MB") ||
+		strings.Contains(now, "1.24 Mbps") || strings.Contains(now, "&lt;0.01 Mbps") ||
+		strings.Contains(rows, "1.24 Mbps") || strings.Contains(rows, "&lt;0.01 Mbps") {
+		t.Error("counters must remain visible while unmeasured rates stay hidden")
+	}
+}
+
+func TestMonitoringClientRateRequiresFreshPresentPeer(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		countersOK  bool
+		peerPresent bool
+	}{
+		{name: "counters unavailable", countersOK: false, peerPresent: true},
+		{name: "peer vanished", countersOK: true, peerPresent: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := sampleMonitoring(i18n.LangEN)
+			data.Clients[0].RateAvailable = true
+			data.Clients[0].CountersOK = tc.countersOK
+			data.Clients[0].PeerPresent = tc.peerPresent
+			rows := extractIDBlock(t, renderMonitoringPage(t, data), "mon-rows", "</tbody>")
+			if strings.Contains(rows, "1.24 Mbps") || strings.Contains(rows, "&lt;0.01 Mbps") {
+				t.Fatal("rate from an earlier window must not accompany unavailable current counters")
+			}
+		})
+	}
+	t.Run("measured-zero", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangEN)
+		data.Server.RxBps = 0
+		data.Server.TxBps = 0
+		data.Clients[0].UploadBps = 0
+		data.Clients[0].DownloadBps = 0
+		page := renderMonitoringPage(t, data)
+		now := extractIDBlock(t, page, "mon-now", "</section>")
+		rows := extractIDBlock(t, page, "mon-rows", "</tbody>")
+		if !strings.Contains(now, "0 Mbps") || !strings.Contains(rows, "0 Mbps") {
+			t.Fatal("available measured zero must remain visible for aggregate and client rates")
+		}
+	})
+}
+
 // TestMonitoringPeersNotPresented — runtime peers stay in the JSON diagnostics
 // but are not a user-facing denominator or subline text. The subline keeps the
 // port only; the server template and polling JS expose no peer count.
@@ -2362,8 +2506,8 @@ func TestMonitoringPeersNotPresented(t *testing.T) {
 			t.Errorf("monitoring.js still wires peer display %q", forbidden)
 		}
 	}
-	if !strings.Contains(src, "set(ifaceSub, data.listen_port || '');") {
-		t.Error("monitoring.js must keep the interface subline to the port only")
+	if !strings.Contains(src, "fetch('/monitoring/fragment'") {
+		t.Error("monitoring.js must poll the HTML fragment")
 	}
 }
 
@@ -2380,26 +2524,23 @@ func TestMonitoringJSNoInnerHTML(t *testing.T) {
 			t.Errorf("monitoring.js must not use %s with server data", forbidden)
 		}
 	}
-	for _, want := range []string{"textContent", "/monitoring/data", "createElement"} {
+	for _, want := range []string{"textContent", "/monitoring/fragment", "DOMParser"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("monitoring.js lacks %q", want)
 		}
 	}
 }
 
-// TestMonitoringJSLabelQuoteStrip — html/template трактует прямые {{t}} в
-// data-online-label как JS-значение (attrType: срезает data-, on* → script),
-// поэтому в raw HTML атрибут приходит как &#34;онлайн&#34;, а dataset отдаёт
-// кавычки буквально. label() снимает одну пару surrounding quotes: серверный
-// рендер и статус после polling сохраняют одинаковые доступные подписи.
+// TestMonitoringJSConsumesServerFragment — rendered status labels and values
+// remain owned by the localized server fragment rather than legacy JSON fields.
 func TestMonitoringJSLabelQuoteStrip(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `return v.replace(/^["']|["']$/g, '');`
-	if !strings.Contains(string(raw), want) {
-		t.Errorf("label() must strip one pair of surrounding quotes from dataset values; missing %q", want)
+	if !strings.Contains(string(raw), "readFragment(source)") ||
+		!strings.Contains(string(raw), "replaceLive(fragment)") {
+		t.Error("poller must apply the localized server-rendered fragment")
 	}
 }
 
@@ -2970,24 +3111,6 @@ func TestZeroSecondHandshake(t *testing.T) {
 		})
 	})
 
-	t.Run("js", func(t *testing.T) {
-		raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := string(raw)
-		for _, want := range []string{
-			"if (!(sec >= 0)) return none;",
-			"else if (c.handshake_ok) {",
-		} {
-			if !strings.Contains(src, want) {
-				t.Errorf("monitoring.js lacks 0s branch %q", want)
-			}
-		}
-		if strings.Contains(src, "c.handshake_ok && c.last_handshake_seconds > 0") {
-			t.Error("monitoring.js still treats 0s as no handshake")
-		}
-	})
 }
 
 // TestMonitoringJSStaleWordingTruthful — generated_at — свежесть страницы, а не
@@ -3004,70 +3127,6 @@ func TestMonitoringJSStaleWordingTruthful(t *testing.T) {
 			t.Errorf("monitoring.js still uses %q", forbidden)
 		}
 	}
-	// Initialization must use the true counter-sample marker only. Note
-	// visibility is also true for the never-polled empty state.
-	const init = "var countersSeen = !!(trafficNote && trafficNote.getAttribute('data-counters-at'));"
-	for _, want := range []string{
-		init,
-		"countersSeen = true;",
-		"trafficNote.textContent = countersSeen ? (stale || '') : (unpolled || '');",
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("monitoring.js lacks truthful stale branch %q", want)
-		}
-	}
-	if strings.Contains(src, "!trafficNote.hidden") {
-		t.Error("countersSeen must not be seeded from note visibility")
-	}
-
-	// Behavior-level check: extract the real initializer and branch, then run
-	// them with a visible note (hidden=false) for never-polled, stale and
-	// post-success states. The old visibility-based seed fails the first case.
-	nodePath := requireNode(t)
-	const nodeScript = `
-const fs = require('fs');
-const src = fs.readFileSync(0, 'utf8');
-const init = src.match(/var countersSeen = [^;]+;/);
-const branch = src.match(/trafficNote\.textContent = countersSeen \?[^;]+;/);
-if (!init || !branch) { console.error('missing countersSeen snippets'); process.exit(2); }
-if (init[0].includes('.hidden')) { console.error('seed depends on note visibility'); process.exit(3); }
-const makeNote = (attrs) => ({
-  hidden: false,
-  textContent: '',
-  getAttribute(name) {
-    return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
-  }
-});
-const run = (note, success) => {
-  const fn = new Function('trafficNote', 'success', ` + "`" + `
-    ${init[0]}
-    if (success) countersSeen = true;
-    var stale = trafficNote.getAttribute('data-stale');
-    var unpolled = trafficNote.getAttribute('data-unpolled');
-    ${branch[0]}
-    return { countersSeen: countersSeen, text: trafficNote.textContent };
-  ` + "`" + `);
-  return fn(note, success);
-};
-const base = { 'data-stale': 'STALE', 'data-unpolled': 'UNPOLLED' };
-let r = run(makeNote(base), false);
-if (r.countersSeen !== false || r.text !== 'UNPOLLED') { console.error('never-polled', JSON.stringify(r)); process.exit(4); }
-r = run(makeNote({ ...base, 'data-counters-at': '2026-11-24T21:05:06Z' }), false);
-if (r.countersSeen !== true || r.text !== 'STALE') { console.error('stale', JSON.stringify(r)); process.exit(5); }
-r = run(makeNote(base), true);
-if (r.countersSeen !== true || r.text !== 'STALE') { console.error('post-success', JSON.stringify(r)); process.exit(6); }
-console.log('ok');
-`
-	cmd := exec.Command(nodePath, "-e", nodeScript)
-	cmd.Stdin = strings.NewReader(src)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("countersSeen behavior check failed: %v\n%s", err, out)
-	}
-	if strings.TrimSpace(string(out)) != "ok" {
-		t.Fatalf("countersSeen behavior check output = %q, want ok", out)
-	}
-
 	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
 	if strings.Contains(html, `data-last-sample=`) {
 		t.Error("monitoring template still advertises a stale counter sample to JS")
@@ -4977,7 +5036,7 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".roster-head {\n  display: grid;\n  grid-template-columns: var(--client-cols);\n  gap: 0 9px;\n  padding: 5px 0;",
 		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
 		".row-handshake .mono { font-size: 1em; }",
-		".row-delivery .mono { font-size: 1em; }",
+		".row-delivery .mono { font-size: max(12px, 1em); }",
 		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
 		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
 		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",

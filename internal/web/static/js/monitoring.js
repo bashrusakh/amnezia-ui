@@ -1,12 +1,12 @@
 /* AmneziaWG panel — Monitoring (vanilla JS, no libraries):
-   1) refresh cards and client rows from GET /monitoring/data (JSON shape and
-      cadence are fixed by contract §14.3);
+   1) refresh live status and client rows from GET /monitoring/fragment;
+      /monitoring/data remains a separate legacy JSON contract;
    2) draw the short history as an SVG chart with real timestamps, axes and
       speed units.
    The server-rendered page remains readable without JS. On polling failure the
-   last values stay in place and only freshness changes; counters are never
-   replaced with fabricated zeros. All server data is written with textContent
-   or a DOM builder — never raw HTML injection. */
+   last values stay in place and only freshness changes. The response is rendered
+   by html/template; only its fixed live-section IDs are replaced, with no
+   unchecked HTML assignment or client-side legacy numeric JSON interpretation. */
 (function () {
   'use strict';
 
@@ -19,22 +19,6 @@
   var freshnessLabel = document.getElementById('mon-freshness-label');
   var ageEl = document.getElementById('mon-age');
   var refresh = document.getElementById('mon-refresh');
-  var runtimeWarning = document.getElementById('mon-runtime-warning');
-
-  var ifaceBlock = document.getElementById('mon-iface-block');
-  var ifaceState = document.getElementById('mon-iface-state');
-  var iface = document.getElementById('mon-iface');
-  var ifaceSub = document.getElementById('mon-iface-sub');
-  var ifaceCause = document.getElementById('mon-iface-cause');
-
-  var online = document.getElementById('mon-online');
-  var onlineHint = document.getElementById('mon-online-hint');
-
-  var rxBps = document.getElementById('mon-rx-bps');
-  var txBps = document.getElementById('mon-tx-bps');
-  var rxTotal = document.getElementById('mon-rx');
-  var txTotal = document.getElementById('mon-tx');
-  var trafficNote = document.getElementById('mon-traffic-note');
 
   var rangeEl = document.getElementById('mon-range');
   var chartMsg = document.getElementById('mon-chart-msg');
@@ -43,22 +27,11 @@
   var latestEl = document.getElementById('mon-latest');
   var historyMeta = document.getElementById('mon-history-meta');
 
-  var table = document.getElementById('mon-clients');
-  var tbody = document.getElementById('mon-rows');
-  var emptyRow = tbody ? tbody.querySelector('[data-mon-empty]') : null;
-  var rowTpl = document.getElementById('mon-row-template');
-  var labels = table ? table.dataset : {};
-
   var none = updated.getAttribute('data-none') || '—';
   var lastSuccess = null;
   var lastAcceptedRequestId = 0;
-  // countersSeen distinguishes "was sampled, now stale" from "never polled".
-  // Seed only from the server's true counter-sample marker; note visibility
-  // also occurs for the never-polled empty state.
-  var countersSeen = !!(trafficNote && trafficNote.getAttribute('data-counters-at'));
   var lastHistory = [];
   var lastInterval = parseInt(chart.getAttribute('data-interval'), 10) || 10;
-  var rowsById = Object.create(null);
   // Keep physical fetches bounded while allowing one slow success to overlap a
   // later poll. A timeout signals abort; the slot remains held until fetch
   // actually settles, including on browsers without AbortController.
@@ -72,18 +45,10 @@
   // не объявляется заново на каждом цикле опроса.
   function set(node, text) { if (node && node.textContent !== text) node.textContent = text; }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
-  function label(name, fallback) {
-    var v = labels[name];
-    if (v === undefined || v === null) return fallback;
-    // html/template квотирует data-online-* значения (attrType: data- strip +
-    // эвристика on* → JS), dataset отдаёт их в кавычках — снимаем одну пару.
-    return v.replace(/^["']|["']$/g, '');
-  }
 
   /* ---------- formats (mirror humanBytes/humanSpeed/humanUptime) ---------- */
 
-  // Decimal MB/GB traffic volumes (GB = 1e9, matching quota). Zero stays
-  // "0 MB"; a nonzero volume below 0.01 MB is "<0.01 MB". No KiB/MiB/B units.
+  // Kept in parity with the legacy volume projection used by JSON consumers.
   function fmtBytes(n) {
     n = n || 0;
     if (!(n > 0)) return '0 MB';
@@ -94,7 +59,6 @@
     if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
     return s + ' ' + unit;
   }
-
   // Mbps-only display with at most two decimals; zero stays "0 Mbps" and a
   // nonzero rate below 0.01 Mbps is "<0.01 Mbps" (never a false zero or a long
   // fraction). Chart ticks use the same formatter; tiny nonzero ticks
@@ -177,209 +141,6 @@
     }
     freshness.classList.toggle('is-stale', state === 'stale');
     freshness.classList.toggle('is-offline', state === 'offline');
-  }
-
-  /* ---------- now panel ---------- */
-
-  function setStatusClass(node, state) {
-    if (node) node.className = 'status status-' + state;
-  }
-
-  function updateInterface(d) {
-    if (!ifaceBlock) return;
-    var data = d.interface || {};
-    var present = !!data.present;
-    var runtime = !!d.runtime_ok;
-
-    if (present) {
-      set(iface, data.name || none);
-      setStatusClass(ifaceState, 'ok');
-      set(ifaceSub, data.listen_port || '');
-      set(ifaceCause, '');
-      if (ifaceCause) ifaceCause.hidden = true;
-      return;
-    }
-
-    set(ifaceSub, '');
-    if (runtime) {
-      set(iface, ifaceBlock.getAttribute('data-absent') || none);
-      setStatusClass(ifaceState, 'absent');
-      set(ifaceCause, ifaceBlock.getAttribute('data-cause-absent') || '');
-    } else {
-      set(iface, ifaceBlock.getAttribute('data-no-poll') || none);
-      setStatusClass(ifaceState, 'unknown');
-      set(ifaceCause, ifaceBlock.getAttribute('data-cause-no-poll') || '');
-    }
-    if (ifaceCause) ifaceCause.hidden = false;
-  }
-
-  function updateOnline(d) {
-    var rows = d.clients || [];
-    var count = 0;
-    rows.forEach(function (c) { if (c.online) count++; });
-    set(online, d.runtime_ok ? count + ' / ' + rows.length
-      : (online && online.getAttribute('data-no-poll')) || none);
-    if (onlineHint) {
-      var hint = onlineHint.getAttribute('data-hint');
-      if (hint) onlineHint.textContent = hint.replace('%s', fmtDur(d.online_threshold_seconds || 0));
-    }
-  }
-
-  function updateTotals(d) {
-    var totals = d.totals || {};
-    var ok = !!totals.counters_ok;
-    var noData = label('noData', none);
-    if (ok) {
-      set(rxBps, fmtSpeed(totals.rx_bps || 0));
-      set(txBps, fmtSpeed(totals.tx_bps || 0));
-      set(rxTotal, fmtBytes(totals.rx_bytes || 0));
-      set(txTotal, fmtBytes(totals.tx_bytes || 0));
-      if (trafficNote) trafficNote.hidden = true;
-      countersSeen = true;
-      return;
-    }
-    set(rxBps, noData);
-    set(txBps, noData);
-    set(rxTotal, noData);
-    set(txTotal, noData);
-    if (!trafficNote) return;
-    var stale = trafficNote.getAttribute('data-stale');
-    var unpolled = trafficNote.getAttribute('data-unpolled');
-    // generated_at is page freshness, not the counter sample timestamp.
-    trafficNote.textContent = countersSeen ? (stale || '') : (unpolled || '');
-    trafficNote.hidden = false;
-  }
-
-  /* ---------- per-client rows ---------- */
-
-  function initRows() {
-    if (!tbody) return;
-    var rows = tbody.querySelectorAll('[data-mon-row]');
-    for (var i = 0; i < rows.length; i++) {
-      rowsById[rows[i].getAttribute('data-id')] = rows[i];
-    }
-  }
-
-  function setCell(tr, key, text) {
-    var cell = tr.querySelector('[data-mon="' + key + '"]');
-    if (cell) cell.textContent = text;
-  }
-
-  function srLabel(text) {
-    var s = document.createElement('span');
-    s.className = 'sr-only';
-    s.textContent = text;
-    return s;
-  }
-
-  function renderPair(cell, arrow1, value1, label1, arrow2, value2, label2) {
-    while (cell.firstChild) cell.removeChild(cell.firstChild);
-    var line1 = document.createElement('span');
-    line1.className = 'mon-line';
-    line1.appendChild(srLabel(label1));
-    var a1 = document.createElement('span');
-    a1.setAttribute('aria-hidden', 'true');
-    a1.textContent = arrow1;
-    line1.appendChild(a1);
-    line1.appendChild(document.createTextNode(' ' + value1));
-
-    var line2 = document.createElement('span');
-    line2.className = 'mon-line';
-    line2.appendChild(srLabel(label2));
-    var a2 = document.createElement('span');
-    a2.setAttribute('aria-hidden', 'true');
-    a2.textContent = arrow2;
-    line2.appendChild(a2);
-    line2.appendChild(document.createTextNode(' ' + value2));
-
-    cell.appendChild(line1);
-    cell.appendChild(line2);
-  }
-
-  function updateStatus(tr, c, runtime) {
-    var cell = tr.querySelector('[data-mon="status"]');
-    if (!cell) return;
-    while (cell.firstChild) cell.removeChild(cell.firstChild);
-    var hasStatus = false;
-    function append(text, state) {
-      if (hasStatus) cell.appendChild(document.createTextNode(' '));
-      var span = document.createElement('span');
-      span.className = 'status status-' + state;
-      span.textContent = text;
-      cell.appendChild(span);
-      hasStatus = true;
-    }
-    append(label(c.enabled ? 'enabledLabel' : 'disabledLabel', ''),
-      c.enabled ? 'enabled' : 'disabled');
-    if (!runtime) {
-      if (c.enabled) append(label('noPoll', none), 'unknown');
-    } else if (c.enabled && !c.peer_present) {
-      append(label('peerMissingLabel', ''), 'degraded');
-    } else if (c.online) {
-      append(label('onlineShortLabel', label('onlineLabel', '')), 'ok');
-    } else if (c.enabled) {
-      append(label('offlineShortLabel', label('offlineLabel', '')), 'offline');
-    }
-  }
-
-  function updateRow(tr, c, runtime) {
-    setCell(tr, 'name', c.name || label('unnamed', none));
-    setCell(tr, 'ip', c.vpn_ip || none);
-
-    updateStatus(tr, c, runtime);
-
-    var handshake = tr.querySelector('[data-mon="handshake"]');
-    if (handshake) {
-      if (!runtime) handshake.textContent = label('noPoll', none);
-      else if (c.handshake_ok) {
-        handshake.textContent = fmtDur(c.last_handshake_seconds);
-      } else handshake.textContent = none;
-    }
-
-    var traffic = tr.querySelector('[data-mon="traffic"]');
-    if (traffic) {
-      if (!c.counters_ok) set(traffic, label('noData', none));
-      else renderPair(traffic, '↑', fmtBytes(c.upload_bytes),
-        label('uploadLabel', ''), '↓', fmtBytes(c.download_bytes),
-        label('downloadLabel', ''));
-    }
-
-    var speed = tr.querySelector('[data-mon="speed"]');
-    if (speed) {
-      if (!c.counters_ok) set(speed, label('noData', none));
-      else renderPair(speed, '↑', fmtSpeed(c.upload_bps),
-        label('uploadLabel', ''), '↓', fmtSpeed(c.download_bps),
-        label('downloadLabel', ''));
-    }
-  }
-
-  function updateRows(d) {
-    if (!tbody) return;
-    var rows = d.clients || [];
-    var runtime = !!d.runtime_ok;
-    var seen = Object.create(null);
-
-    rows.forEach(function (c) {
-      var tr = rowsById[c.id];
-      if (!tr && rowTpl) {
-        tr = rowTpl.content.firstElementChild.cloneNode(true);
-        tr.setAttribute('data-id', c.id);
-        rowsById[c.id] = tr;
-        tbody.insertBefore(tr, emptyRow || null);
-      }
-      if (!tr) return;
-      seen[c.id] = true;
-      updateRow(tr, c, runtime);
-    });
-
-    Object.keys(rowsById).forEach(function (id) {
-      if (seen[id]) return;
-      var tr = rowsById[id];
-      if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
-      delete rowsById[id];
-    });
-
-    if (emptyRow) emptyRow.hidden = rows.length > 0;
   }
 
   /* ---------- history chart ---------- */
@@ -562,27 +323,82 @@
     drawChart(points);
   }
 
-  /* ---------- polling: cadence stays within 5–15 s ---------- */
+  function readFragment(source) {
+    var doc = new DOMParser().parseFromString(source, 'text/html');
+    var state = doc.getElementById('mon-poll-state');
+    var now = doc.getElementById('mon-now');
+    var clients = doc.getElementById('mon-clients-panel');
+    var warning = doc.getElementById('mon-runtime-warning');
+    var ts = parseTs(state && state.getAttribute('data-generated-at'));
+    if (!ts || !now || !clients || !warning) throw new Error('incomplete monitoring fragment');
 
-  function update(d) {
-    if (runtimeWarning) {
-      runtimeWarning.hidden = !!d.runtime_ok;
-      if (!d.runtime_ok) {
-        set(runtimeWarning, runtimeWarning.getAttribute('data-runtime-off') || '');
+    var points = [];
+    var items = state.querySelectorAll('[data-mon-history-point]');
+    for (var i = 0; i < items.length; i++) {
+      points.push({
+        ts: items[i].getAttribute('data-ts'),
+        rx_bps: Number(items[i].getAttribute('data-rx-bps')) || 0,
+        tx_bps: Number(items[i].getAttribute('data-tx-bps')) || 0
+      });
+    }
+    return {
+      doc: doc, ts: ts, points: points,
+      interval: Number(state.getAttribute('data-history-interval')) || lastInterval
+    };
+  }
+
+  function replaceLive(fragment) {
+    var ids = ['mon-runtime-warning', 'mon-now', 'mon-clients-panel'];
+    var scrollX = window.scrollX || 0, scrollY = window.scrollY || 0;
+    var scrolls = [];
+    var active = document.activeElement;
+    var focus = null;
+
+    ids.forEach(function (id) {
+      var current = document.getElementById(id);
+      var replacement = fragment.doc.getElementById(id);
+      if (!current || !replacement) throw new Error('missing monitoring fragment node');
+      if (current.contains && current.contains(active)) {
+        focus = { id: active.id || '', region: current.id === 'mon-clients-panel' &&
+          active.classList && active.classList.contains('mon-table-wrap') };
+      }
+      var regions = current.querySelectorAll ? current.querySelectorAll('.mon-table-wrap') : [];
+      for (var i = 0; i < regions.length; i++) {
+        scrolls.push({ id: id, left: regions[i].scrollLeft, top: regions[i].scrollTop });
+      }
+      current.replaceWith(replacement);
+    });
+
+    scrolls.forEach(function (saved) {
+      var root = document.getElementById(saved.id);
+      var region = root && root.querySelector('.mon-table-wrap');
+      if (region) { region.scrollLeft = saved.left; region.scrollTop = saved.top; }
+    });
+    if (focus) {
+      var target = focus.region
+        ? document.querySelector('#mon-clients-panel .mon-table-wrap')
+        : focus.id ? document.getElementById(focus.id) : null;
+      if (target && target.focus) {
+        try { target.focus({preventScroll: true}); } catch (_) { target.focus(); }
       }
     }
-    var ts = parseTs(d.generated_at);
-    if (ts) {
-      lastSuccess = ts;
-      setFreshness('fresh', ts);
-    } else {
-      setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
-    }
-    updateInterface(d);
-    updateOnline(d);
-    updateTotals(d);
-    updateRows(d);
-    updateHistory(d.history || [], d.history_interval_seconds || lastInterval);
+    if (window.scrollTo) window.scrollTo(scrollX, scrollY);
+
+    freshness = document.getElementById('mon-freshness');
+    freshnessStatus = document.getElementById('mon-freshness-status');
+    freshnessLabel = document.getElementById('mon-freshness-label');
+    ageEl = document.getElementById('mon-age');
+    updated = document.getElementById('mon-updated');
+    none = updated && updated.getAttribute('data-none') || none;
+  }
+
+  /* ---------- polling: cadence stays within 5–15 s ---------- */
+
+  function update(fragment) {
+    replaceLive(fragment);
+    lastSuccess = fragment.ts;
+    setFreshness('fresh', fragment.ts);
+    updateHistory(fragment.points, fragment.interval);
   }
 
   function fetchData() {
@@ -613,14 +429,14 @@
 
     var options = { credentials: 'same-origin', cache: 'no-store' };
     if (controller) options.signal = controller.signal;
-    var response = controller || !xhr ? fetch('/monitoring/data', options) : new Promise(function (resolve, reject) {
-      xhr.open('GET', '/monitoring/data', true);
+    var response = controller || !xhr ? fetch('/monitoring/fragment', options) : new Promise(function (resolve, reject) {
+      xhr.open('GET', '/monitoring/fragment', true);
       xhr.withCredentials = true;
       xhr.timeout = requestTimeoutMs;
       xhr.setRequestHeader('Cache-Control', 'no-store');
       xhr.onload = function () {
         resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status,
-          json: function () { return Promise.resolve(JSON.parse(xhr.responseText)); } });
+          text: function () { return Promise.resolve(xhr.responseText); } });
       };
       xhr.onerror = xhr.ontimeout = xhr.onabort = function () { reject(new Error('monitoring data request failed')); };
       xhr.send();
@@ -628,13 +444,23 @@
     response
       .then(function (res) {
         if (!res.ok) throw new Error('monitoring data: ' + res.status);
-        return res.json();
+        return res.text();
       })
-      .then(function (data) {
+      .then(function (source) {
         if (request.released) return;
+        if (request.timedOut) { release(); return; }
+        var fragment;
+        try {
+          fragment = readFragment(source);
+        } catch (_) {
+          release();
+          if (id >= lastAcceptedRequestId) {
+            setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
+          }
+          return;
+        }
         release();
-        if (request.timedOut) return;
-        var responseTs = parseTs(data.generated_at);
+        var responseTs = fragment.ts;
         // Request start order is not data freshness: a delayed older snapshot
         // must never replace a newer snapshot already displayed.
         if (lastSuccess && !responseTs) return;
@@ -644,7 +470,9 @@
           return;
         }
         if (responseTs) lastAcceptedRequestId = id;
-        update(data);
+        try { update(fragment); } catch (_) {
+          setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
+        }
       })
       .catch(function () {
         if (request.released) return;
@@ -679,7 +507,6 @@
     });
   }
 
-  initRows();
   initFreshness();
 
   var sec = parseInt(chart.getAttribute('data-interval'), 10) || 10;

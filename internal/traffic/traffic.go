@@ -125,18 +125,30 @@ type clientRate struct {
 	DownBps uint64 // tx сервера = Download клиента
 }
 
+type rateCounter struct {
+	rx, tx uint64
+	client string
+}
+
 // sample — последний снимок скоростей (in-memory, между тиками).
-// at — время последнего УСПЕШНОГО опроса (окно дельты); ok — свежесть данных
-// последнего тика; rated — окно дельты уже было (≥2 успешных опроса).
+// at — время последнего УСПЕШНОГО опроса; windowOK — наблюдался ли весь интервал
+// без разрыва; peersOK — counters были доступны для каждого peer в этом снимке.
 type sample struct {
-	at        time.Time
-	ok        bool
-	rated     bool
-	totalRX   uint64
-	totalTX   uint64
-	rxBps     uint64
-	txBps     uint64
-	perClient map[string]clientRate
+	at               time.Time
+	rateAt           time.Time
+	ok               bool
+	rated            bool
+	available        bool
+	windowOK         bool
+	peersOK          bool
+	totalRX          uint64
+	totalTX          uint64
+	rxBps            uint64
+	txBps            uint64
+	perClient        map[string]clientRate
+	runtimePerClient map[string]clientRate
+	clientOK         map[string]bool
+	peers            map[string]rateCounter
 }
 
 // Состояния цепочки для событий (защита журнала от повторов, §3.4).
@@ -270,7 +282,8 @@ func (s *Service) Tick(ctx context.Context) error {
 	if countersOK {
 		s.capture(st, updates, now)
 	} else {
-		// Опрос недоступен: окно дельты НЕ продвигается, только «нет данных».
+		// Неудачный poll не меняет последний успешный baseline. Следующий
+		// успешный снимок может измерить полное elapsed-окно по endpoints.
 		s.markStale()
 	}
 
@@ -380,31 +393,49 @@ func (s *Service) disableForQuota(ctx context.Context, id string) {
 		"id", id)
 }
 
-// capture — семпл скоростей: дельты счётчиков / время (§10 «текущая скорость»).
-// Скорости честно подписаны с точки зрения интерфейса: rxBps = приём сервера =
-// Upload клиентов.
-//
-// При неудачном опросе снимок НЕ продвигается (только ok=false): окно дельты
-// остаётся последним успешным опросом, поэтому следующий успешный тик посчитает
-// скорость за полное окно, а не занизит его. «Нет данных» ≠ «0» — потребитель
-// видит ok=false и не выдаёт нули за факту (§3.4).
+// capture — дельты runtime counters / времени; RateAvailable отдельно
+// подтверждает, что endpoints и временное окно позволяют считать результат.
+// rxBps = приём сервера = Upload клиентов.
 func (s *Service) capture(st awg.RuntimeStatus, updates []store.CounterUpdate, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev := s.sample
+	clients, clientsErr := s.st.ListClients()
+	clientByKey := make(map[string]string, len(clients))
+	if clientsErr == nil {
+		for _, c := range clients {
+			clientByKey[c.PublicKey] = c.ID
+		}
+	}
+	peerCounters := make(map[string]rateCounter, len(st.Peers))
+	for _, p := range st.Peers {
+		if p.CountersOK {
+			peerCounters[p.PublicKey] = rateCounter{
+				rx: p.RXBytes, tx: p.TXBytes, client: clientByKey[p.PublicKey],
+			}
+		}
+	}
+	peersOK := len(peerCounters) == len(st.Peers) &&
+		(st.RateCountersKnown || !st.CountersKnown)
 	if prev.at.IsZero() {
 		// Первый успешный опрос: baseline, скорость не выводится (нет окна).
 		rx, tx := sumTransferSplit(st)
 		s.sample = sample{at: now, ok: true, totalRX: rx, totalTX: tx,
-			perClient: map[string]clientRate{}}
+			windowOK: true, peersOK: peersOK, peers: peerCounters,
+			perClient: map[string]clientRate{}, runtimePerClient: map[string]clientRate{}, clientOK: map[string]bool{}}
 		return
 	}
 
 	totalRX, totalTX := sumTransferSplit(st)
-	next := sample{at: now, ok: true, perClient: map[string]clientRate{}}
+	next := sample{
+		at: now, ok: true, windowOK: true, peersOK: peersOK, peers: peerCounters,
+		perClient: map[string]clientRate{}, runtimePerClient: map[string]clientRate{}, clientOK: map[string]bool{},
+	}
 	dt := now.Sub(prev.at)
 	if dt > 0 {
 		next.rated = true
+		// Keep the historic numeric projection for compatibility. Availability
+		// below is stricter and is never inferred from this number.
 		next.rxBps = bitsPerSecond(delta(prev.totalRX, totalRX), dt)
 		next.txBps = bitsPerSecond(delta(prev.totalTX, totalTX), dt)
 		for _, u := range updates {
@@ -413,6 +444,43 @@ func (s *Service) capture(st awg.RuntimeStatus, updates []store.CounterUpdate, n
 				DownBps: bitsPerSecond(u.TXDelta, dt),
 			}
 		}
+		for key, cur := range peerCounters {
+			old, existed := prev.peers[key]
+			if !existed || !prev.windowOK || cur.rx < old.rx || cur.tx < old.tx ||
+				cur.client == "" || cur.client != old.client || clientsErr != nil {
+				continue
+			}
+			id := cur.client
+			next.clientOK[id] = true
+			next.runtimePerClient[id] = clientRate{
+				UpBps:   bitsPerSecond(cur.rx-old.rx, dt),
+				DownBps: bitsPerSecond(cur.tx-old.tx, dt),
+			}
+		}
+
+		// The aggregate is complete when every prior endpoint is still present
+		// with monotonic counters, and any newly appeared endpoint has zero
+		// accumulated counters. A removed endpoint or accumulated new counter
+		// leaves an unobservable part of the interval.
+		complete := prev.windowOK && prev.peersOK && peersOK
+		for key, old := range prev.peers {
+			cur, ok := peerCounters[key]
+			if !ok || cur.rx < old.rx || cur.tx < old.tx {
+				complete = false
+			}
+		}
+		for key, cur := range peerCounters {
+			if _, existed := prev.peers[key]; !existed && (cur.rx != 0 || cur.tx != 0) {
+				complete = false
+			}
+		}
+		if complete {
+			next.available = true
+			next.rateAt = now
+		}
+	}
+	if next.rateAt.IsZero() {
+		next.rateAt = prev.rateAt
 	}
 	next.totalRX, next.totalTX = totalRX, totalTX
 	s.sample = next
@@ -447,12 +515,15 @@ func (s *Service) markStale() {
 // Rates — сводка последнего тика для Dashboard (§9.1): суммарные счётчики и
 // текущая скорость; ok=false — счётчики не опрашивались (нули ≠ факту, §3.4).
 type Rates struct {
-	OK      bool
-	At      time.Time
-	RXBytes uint64
-	TXBytes uint64
-	RxBps   uint64
-	TxBps   uint64
+	OK bool
+	// RateAvailable distinguishes measured zero from the legacy numeric projection.
+	RateAvailable bool
+	At            time.Time
+	RateAt        time.Time
+	RXBytes       uint64
+	TXBytes       uint64
+	RxBps         uint64
+	TxBps         uint64
 }
 
 func (s *Service) rateSnapshot() sample {
@@ -464,14 +535,17 @@ func (s *Service) rateSnapshot() sample {
 // Rates — см. Rates.
 func (s *Service) Rates() Rates {
 	snap := s.rateSnapshot()
-	return Rates{OK: snap.ok, At: snap.at, RXBytes: snap.totalRX, TXBytes: snap.totalTX,
+	return Rates{OK: snap.ok, RateAvailable: snap.ok && snap.available, At: snap.at, RateAt: snap.rateAt,
+		RXBytes: snap.totalRX, TXBytes: snap.totalTX,
 		RxBps: snap.rxBps, TxBps: snap.txBps}
 }
 
 // ---------- данные мониторинга (§10) ----------
 
-// IfaceInfo — состояние интерфейса (пустой Name — интерфейса нет).
+// IfaceInfo — результат пробы интерфейса: Known=false означает ошибку/unknown;
+// Known=true и Present=false подтверждают отсутствие.
 type IfaceInfo struct {
+	Known      bool
 	Present    bool
 	Name       string
 	ListenPort string
@@ -495,6 +569,10 @@ type ClientMon struct {
 	UploadBps     uint64
 	DownloadBps   uint64
 	CountersOK    bool
+	// RateAvailable requires this client's own matching runtime-counter window.
+	RateAvailable      bool
+	RuntimeUploadBps   uint64
+	RuntimeDownloadBps uint64
 }
 
 // Snapshot — данные Monitoring: состояние интерфейса, общая статистика,
@@ -520,8 +598,11 @@ func (s *Service) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 
 	var iface IfaceInfo
-	if p := awg.Probe(ctx, s.iface, s.log); p.Present {
-		iface = IfaceInfo{Present: true, Name: s.iface, ListenPort: p.ListenPort, Peers: p.Peers}
+	if p := awg.Probe(ctx, s.iface, s.log); p.Known {
+		iface.Known = true
+		if p.Present {
+			iface = IfaceInfo{Known: true, Present: true, Name: s.iface, ListenPort: p.ListenPort, Peers: p.Peers}
+		}
 	}
 
 	rates := s.rateSnapshot()
@@ -539,6 +620,12 @@ func (s *Service) Snapshot(ctx context.Context) (Snapshot, error) {
 		}
 		if r, ok := per[row.Client.ID]; ok && rates.ok {
 			m.UploadBps, m.DownloadBps = r.UpBps, r.DownBps
+		}
+		if rates.ok {
+			m.RateAvailable = rates.clientOK[row.Client.ID]
+		}
+		if r, ok := rates.runtimePerClient[row.Client.ID]; ok && rates.ok {
+			m.RuntimeUploadBps, m.RuntimeDownloadBps = r.UpBps, r.DownBps
 		}
 		mon = append(mon, m)
 	}

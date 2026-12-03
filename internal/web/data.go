@@ -99,12 +99,13 @@ type LoginData struct {
 // ServerState — каркас фактов сервера/AWG для Dashboard (ТЗ §9.1);
 // источник истины — заполняет пакет 2.3 (awg probe + store).
 type ServerState struct {
-	InterfaceUp bool          // фактически поднят awg0
-	Version     string        // версия AWG; пусто → «—»
-	Uptime      time.Duration // uptime интерфейса/контейнера; 0 → «—»
-	Endpoint    string        // действующий публичный endpoint "host[:port]"; пусто → «—»
-	Port        string        // UDP-порт; пусто → «—»
-	Interface   string        // имя интерфейса, напр. "awg0"; пусто → «—»
+	InterfaceUp    bool          // фактически поднят awg0
+	InterfaceKnown bool          // probe подтвердил наличие или отсутствие; false — unknown
+	Version        string        // версия AWG; пусто → «—»
+	Uptime         time.Duration // uptime интерфейса/контейнера; 0 → «—»
+	Endpoint       string        // действующий публичный endpoint "host[:port]"; пусто → «—»
+	Port           string        // UDP-порт; пусто → «—»
+	Interface      string        // имя интерфейса, напр. "awg0"; пусто → «—»
 }
 
 // TrafficStats — суммарная статистика сервера; скорость в битах/с.
@@ -114,11 +115,13 @@ type ServerState struct {
 // CountersOK=false — счётчики не опрашивались: нули НЕ утверждают факту
 // (отсутствие опроса ≠ отсутствие трафика, §3.4), шаблон рендерит «—».
 type TrafficStats struct {
-	RXBytes    uint64
-	TXBytes    uint64
-	RxBps      uint64
-	TxBps      uint64
-	CountersOK bool
+	RXBytes       uint64
+	TXBytes       uint64
+	RxBps         uint64
+	TxBps         uint64
+	CountersOK    bool
+	RateAvailable bool
+	RateAt        time.Time
 	// At — время последнего успешного опроса счётчиков (traffic.Rates().At);
 	// ноль — опроса ещё не было, ненулевое при CountersOK=false — устаревший снимок.
 	At time.Time
@@ -442,9 +445,10 @@ type MonitoringData struct {
 	GeneratedAt time.Time
 }
 
-// MonitorInterface — состояние AWG-интерфейса (§10): Name пусто — интерфейса
-// нет (отсутствие опроса ≠ отсутствие состояния: Present отражает факт).
+// MonitorInterface — состояние AWG-интерфейса (§10): Known отделяет ошибку
+// пробы от подтверждённого отсутствия (Known=true, Present=false).
 type MonitorInterface struct {
+	Known      bool
 	Present    bool
 	Name       string
 	ListenPort string
@@ -455,19 +459,22 @@ type MonitorInterface struct {
 // зрения КЛИЕНТА (измеренная семантика 24.11.2026: rx сервера = Upload,
 // tx = Download) — без инверсии; *Bps — скорость с прошлого тика учёта.
 type MonitorRow struct {
-	ID            string
-	Name          string
-	VPNIP         string
-	Enabled       bool
-	PeerPresent   bool
-	Online        bool
-	HandshakeOK   bool
-	LastHandshake time.Duration
-	UploadBytes   uint64
-	DownloadBytes uint64
-	UploadBps     uint64
-	DownloadBps   uint64
-	CountersOK    bool
+	ID                 string
+	Name               string
+	VPNIP              string
+	Enabled            bool
+	PeerPresent        bool
+	Online             bool
+	HandshakeOK        bool
+	LastHandshake      time.Duration
+	UploadBytes        uint64
+	DownloadBytes      uint64
+	UploadBps          uint64
+	DownloadBps        uint64
+	CountersOK         bool
+	RateAvailable      bool
+	RuntimeUploadBps   uint64
+	RuntimeDownloadBps uint64
 }
 
 // MetricPoint — точка короткой истории скорости сервера (bucket metrics).

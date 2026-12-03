@@ -122,12 +122,11 @@ func TestDashboardTrafficSampleTime(t *testing.T) {
 		t.Fatalf("before first tick: countersOK=%v at=%v, want false/zero",
 			data.Traffic.CountersOK, data.Traffic.At)
 	}
-
 	if err := e.traffic.Tick(context.Background()); err != nil {
 		t.Fatalf("traffic.Tick: %v", err)
 	}
 	rates := e.traffic.Rates()
-	if !rates.OK || rates.At.IsZero() {
+	if !rates.OK || rates.RateAvailable || rates.At.IsZero() {
 		t.Fatalf("sample after tick = %+v, want successful sample with time", rates)
 	}
 
@@ -137,5 +136,13 @@ func TestDashboardTrafficSampleTime(t *testing.T) {
 	}
 	if !data.Traffic.At.Equal(rates.At) {
 		t.Errorf("Traffic.At = %v, want Rates().At = %v", data.Traffic.At, rates.At)
+	}
+
+	if err := e.traffic.Tick(context.Background()); err != nil {
+		t.Fatalf("second traffic.Tick: %v", err)
+	}
+	data = dashboardFacts(t, e)
+	if !data.Traffic.RateAvailable || data.Traffic.RxBps != 0 || data.Traffic.TxBps != 0 {
+		t.Errorf("stable zero counters must be a measured zero rate: %+v", data.Traffic)
 	}
 }

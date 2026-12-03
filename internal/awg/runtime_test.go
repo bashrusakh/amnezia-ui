@@ -126,7 +126,7 @@ func TestStatusParsesShowAllAndTransfer(t *testing.T) {
 
 	f := awgtest.New()
 	f.ShowAll = show
-	f.Transfer = pubA + "\t12345\t67890\n" // pubB в transfer отсутствует — join по ключу
+	f.Transfer = pubA + "\t12345\t67890\n" // pubB отсутствует: учёт доступен, rate неполон
 	rt := testRuntime(f)
 
 	st, err := rt.Status(context.Background())
@@ -156,6 +156,54 @@ func TestStatusParsesShowAllAndTransfer(t *testing.T) {
 	}
 	if !st.CountersKnown {
 		t.Error("CountersKnown = false, want true")
+	}
+	if st.RateCountersKnown {
+		t.Error("RateCountersKnown = true for incomplete transfer peer set")
+	}
+}
+
+func TestStatusMarksTransferPeerSetMismatchUnavailableForRates(t *testing.T) {
+	pubA, pubB, extra := awgtest.Key(61), awgtest.Key(62), awgtest.Key(63)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pubA + "\n\npeer: " + pubB + "\n"
+	for _, transfer := range []string{
+		pubA + "\t0\t0\n" + extra + "\t1\t0\n",
+		pubA + "\t0\t0\nmalformed\n" + pubB + "\tbroken\t0\n",
+	} {
+		f.Transfer = transfer
+		st, err := testRuntime(f).Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		if !st.CountersKnown || st.RateCountersKnown {
+			t.Fatalf("mismatched transfer = %+v, want accounting available/rate incomplete", st)
+		}
+	}
+	f.Transfer = pubA + "\t0\t0\n" + pubB + "\t0\t0\n"
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CountersKnown || !st.RateCountersKnown {
+		t.Fatalf("complete zero transfer = %+v, want measurable rate baseline", st)
+	}
+}
+
+func TestStatusRejectsMalformedExtraTransferRowForRates(t *testing.T) {
+	pub := awgtest.Key(64)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pub + "\n"
+	f.Transfer = pub + "\t0\t0\nextra\tbroken\t0\n"
+
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CountersKnown || !st.Peers[0].CountersOK {
+		t.Fatalf("valid peer counters should remain available: %+v", st)
+	}
+	if st.RateCountersKnown {
+		t.Fatal("malformed extra row must make aggregate completeness unknown")
 	}
 }
 

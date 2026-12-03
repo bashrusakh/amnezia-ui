@@ -135,6 +135,8 @@ var catalogRU = map[string]string{
 	"dash.iface_present":         "%s обнаружен",
 	"dash.iface_absent":          "%s не обнаружен",
 	"dash.iface_cause":           "Интерфейс не поднят или проверка недоступна",
+	"dash.iface_unknown":         "Состояние %s неизвестно",
+	"dash.iface_unknown_cause":   "Проверка интерфейса недоступна",
 	"dash.publication":           "Публикация",
 	"dash.endpoint_unset":        "Не настроен",
 	"dash.configure":             "Настроить",

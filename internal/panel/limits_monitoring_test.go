@@ -127,7 +127,7 @@ func TestMonitoringRoutes(t *testing.T) {
 	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
 	sess := e.completeSetup(testUser, testPass)
 
-	for _, path := range []string{"/monitoring", "/monitoring/data"} {
+	for _, path := range []string{"/monitoring", "/monitoring/fragment", "/monitoring/data"} {
 		rec := e.do("GET", path, nil)
 		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/login") {
 			t.Errorf("anon GET %s = %d loc %q, want 303 /login", path, rec.Code, rec.Header().Get("Location"))
@@ -144,6 +144,19 @@ func TestMonitoringRoutes(t *testing.T) {
 	}
 	if ct := body.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("content-type = %q, want json", ct)
+	}
+	fragment := e.do("GET", "/monitoring/fragment", nil, sess)
+	if fragment.Code != http.StatusOK {
+		t.Fatalf("GET /monitoring/fragment = %d, want 200", fragment.Code)
+	}
+	if ct := fragment.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("fragment content-type = %q, want html", ct)
+	}
+	if fragment.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("fragment Cache-Control = %q, want no-store", fragment.Header().Get("Cache-Control"))
+	}
+	if !strings.Contains(fragment.Body.String(), `id="mon-poll-state"`) {
+		t.Error("monitoring fragment is missing its poll-state marker")
 	}
 	rawJSON, err := io.ReadAll(body.Body)
 	if err != nil {
@@ -172,6 +185,21 @@ func TestMonitoringRoutes(t *testing.T) {
 	}
 	if _, ok := iface["peers"]; !ok {
 		t.Error("interface.peers missing from monitoring JSON")
+	}
+	if _, ok := iface["known"]; ok {
+		t.Error("probe-known state must stay out of the legacy Monitoring JSON")
+	}
+	var totals map[string]json.RawMessage
+	if err := json.Unmarshal(shape["totals"], &totals); err != nil {
+		t.Fatalf("decode totals: %v", err)
+	}
+	if _, ok := totals["rate_available"]; ok {
+		t.Error("internal rate availability must not change the Monitoring JSON shape")
+	}
+	for _, field := range []string{"rx_bps", "tx_bps", "counters_ok"} {
+		if _, ok := totals[field]; !ok {
+			t.Errorf("legacy totals field %q missing", field)
+		}
 	}
 }
 

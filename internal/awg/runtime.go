@@ -219,8 +219,9 @@ type PeerStatus struct {
 
 // RuntimeStatus — результат опроса одного интерфейса.
 type RuntimeStatus struct {
-	Peers         []PeerStatus
-	CountersKnown bool // команда `awg show <iface> transfer` успешна
+	Peers             []PeerStatus
+	CountersKnown     bool // команда `awg show <iface> transfer` успешна
+	RateCountersKnown bool // transfer содержит ровно полное множество peers из show all
 }
 
 // Status выполняет `awg show all` (структура/endpoint/handshake) и
@@ -244,14 +245,18 @@ func (r *Runtime) Status(ctx context.Context) (RuntimeStatus, error) {
 		// endpoint/handshake, но помечается явно.
 		return st, nil
 	}
-	counters := parseTransfer(string(out))
+	counters, intact := parseTransfer(string(out))
+	complete := intact && len(counters) == len(st.Peers)
 	for i := range st.Peers {
 		if c, ok := counters[st.Peers[i].PublicKey]; ok {
 			st.Peers[i].RXBytes = c.rx
 			st.Peers[i].TXBytes = c.tx
 			st.Peers[i].CountersOK = true
+		} else {
+			complete = false
 		}
 	}
+	st.RateCountersKnown = complete
 	st.CountersKnown = true
 	return st, nil
 }
@@ -352,19 +357,25 @@ func parseHandshake(raw string) (time.Duration, bool) {
 type transferCount struct{ rx, tx uint64 }
 
 // parseTransfer — `awg show <iface> transfer`: "<pub>\t<received>\t<sent>".
-func parseTransfer(out string) map[string]transferCount {
+func parseTransfer(out string) (map[string]transferCount, bool) {
 	counters := make(map[string]transferCount)
+	intact := true
 	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(fields) != 3 || fields[0] == "" {
+			intact = false
 			continue
 		}
 		rx, err1 := strconv.ParseUint(fields[1], 10, 64)
 		tx, err2 := strconv.ParseUint(fields[2], 10, 64)
 		if err1 != nil || err2 != nil {
+			intact = false
 			continue
 		}
 		counters[fields[0]] = transferCount{rx: rx, tx: tx}
 	}
-	return counters
+	return counters, intact
 }

@@ -3,8 +3,8 @@
 <div class="dash-stack">
 
   <div class="dash-status-strip" role="group" aria-label="{{t "dash.status"}}">
-    <span class="status {{if .Server.InterfaceUp}}status-ok{{else}}status-absent{{end}}"{{if not .Server.InterfaceUp}} title="{{t "dash.iface_cause"}}"{{end}}>
-      {{if .Server.InterfaceUp}}{{t "dash.iface_present" $iface}}{{else}}{{t "dash.iface_absent" $iface}}{{end}}
+    <span class="status {{if not .Server.InterfaceKnown}}status-stale{{else if .Server.InterfaceUp}}status-ok{{else}}status-absent{{end}}"{{if not .Server.InterfaceKnown}} title="{{t "dash.iface_unknown_cause"}}"{{end}}>
+      {{if not .Server.InterfaceKnown}}{{t "dash.iface_unknown" $iface}}{{else if .Server.InterfaceUp}}{{t "dash.iface_present" $iface}}{{else}}{{t "dash.iface_absent" $iface}}{{end}}
     </span>
     <span class="dash-strip-item" title="{{t "dash.clients_total_enabled" .Clients.Total .Clients.Active}}">
       <span class="dash-strip-label">{{t "monitoring.online"}}</span>
@@ -13,9 +13,9 @@
 {{end}}    </span>
     <span class="dash-strip-item dash-strip-rates">
       <span class="sr-only">{{t "dash.speed"}}: </span>
-{{if .Traffic.CountersOK}}      <span class="mono" title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
-{{else if not .Traffic.At.IsZero}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Traffic.At.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span>
-{{else}}      <span class="dash-strip-muted" title="{{t "dash.traffic_unpolled"}}">{{t "dash.traffic_unavailable"}}</span>
+{{if .Traffic.RateAvailable}}      <span class="mono" title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
+{{else if and (not .Traffic.CountersOK) (not .Traffic.RateAt.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Traffic.RateAt.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span>
+{{else}}      <span class="dash-strip-muted"{{if not .Traffic.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span>
 {{end}}    </span>
 {{if .Traffic.CountersOK}}    <span class="dash-strip-item dash-strip-when">
       <time class="mono" datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.Traffic.At.Format "15:04:05"}}">{{.Traffic.At.Format "15:04"}}</time>
