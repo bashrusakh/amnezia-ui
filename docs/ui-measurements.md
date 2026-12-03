@@ -12,34 +12,40 @@
 bulk-popover — button-only, Dashboard — без карточки трафика, с полосой
 ресурсов между статусной полосой и событиями.
 
-### Свежий corrected-worktree fixture pass (3 декабря 2026)
+### Свежая независимая проверка интегрированного worktree (3 декабря 2026)
 
-Независимый Chromium/Playwright pass проверил исправленный dirty worktree
-ветки `feat/compact-panel-resources` на HEAD
-`b0c2a0c3e6740a43dfdef6bcea1608ee9159ad38`; до docs-only обновления его
-полный diff имел SHA-256
-`4e7158f813fe1335b8349ffefb0cd84c7e6483ff1a98aefa00681b58ae13b349`.
-Фикстура вызвала `web.New()`, `RenderPage()` и `Static()` с текущим embedded
-кодом; source hashes подтверждены tester report. RU кадры пяти страниц
-сохранены в `docs/assets/*.jpg` (1440px) и `docs/assets/current/*-390-ru.png` /
-`*-1024-ru.png`. EN прошёл render/layout проверки в 15 комбинациях страница ×
-ширина, без EN screenshots. Это синтетические данные, не live-сервер.
+Tester session `ses_dc5ac41ecffehk5fuxGm7D47hH` проверил ветку
+`feat/compact-panel-resources`, HEAD `6af2e8d142a4a3abc893ac4c3d3909c67d531329`,
+с tracked code diff из семи файлов и SHA-256
+`8d84391974c5fd3ec23f8b28360bad328161931a1e42cb27651ee2a861d5cce3`.
+Визуальная RU-фикстура собрана по текущему коду и использовала `web.New()`,
+`RenderPage`, `RenderFragment` и `Static`; это synthetic fixture, не live AWG и
+не production E2E. В репозитории сохранены 15 кадров (пять экранов × 1440/1024/390),
+EN прошёл 15 render/layout combinations без EN screenshots. Во всех базовых
+кадрах проверены нулевой page overflow и отсутствие page errors.
 
-Проверены нулевой горизонтальный overflow на всех страницах/ширинах, language
-и main visibility, desktop geometry thresholds (1440/1024), видимость
-Dashboard events/resources/status. Clients JS controls/filter и no-JS markup
-проверены в рамках fixture, но он не отправлял формы и не проверял POST body.
-Отдельный reviewer сообщил, что JS/no-JS массовый выбор и фактические ID в
-fixture POST проверены; это отдельный результат, не часть browser-pass.
-QR-диалог открыт и проверена его геометрия, но QR endpoint вернул тестовый
-1×1 PNG placeholder: изображение не доказывает генерацию или сканируемость
-кода и не используется как актуальный QR screenshot.
+Dashboard: свежесть polling каждые 10 секунд проверена при HTTP 500, transport
+abort и успешном recovery; прежний status content сохранялся, error body не
+попадал в `#dash-status`, stale notice появлялся/сбрасывался. Дополнительно
+проверена недоступность метрик. Server: missing-endpoint действие проверено на
+1024 и доступно на RU/EN 1440/1024/390; текст 12px, один desktop-ряд 24/26px,
+390px — две строки, без overflow. Это synthetic evidence. QR не сканировался.
 
-Набор — ограниченное browser fixture evidence: не live E2E, не физические
-устройства и не полная WCAG/скринридерная оценка. Полный вывод pass и
-screenshots manifest были получены в рабочей среде; PNG для всех трёх ширин
-включены в repository, так что `/tmp`-артефакты не являются единственным
-доступным визуальным доказательством.
+Тесты tester-а: `go test -race -count=1 ./...`, `go vet ./...`, `go build ./...`,
+`node --check internal/web/static/js/panel.js`,
+`node tests/clients-regression.test.cjs` и `git diff --check` — PASS. Независимый
+a11y-reviewer сообщил accessible link name/keyboard/focus
+для RU/EN и 800px strip 39px, где действие переносится внутри одного факта.
+Ранее, на предыдущем Server diff, tester `ses_dc5c8bb0effe03uxFB6y2Aj5Yv`
+подтвердил Server ширины до 640px. Результат a11y reviewer относится к текущему worktree; проверка Server до 640px —
+историческая и относится к предыдущему diff, а не к HEAD выше.
+
+Ограничения: изображения показывают synthetic fixture RU, не live AWG/E2E/WCAG.
+Не подтверждены живое сканирование QR, другие браузеры, screen reader/AT и
+фактический zoom. EN — layout checks, не скриншоты. Полный вспомогательный отчёт
+и browser/matrix JSON сохранены tester-ом в
+`/tmp/opencode/amnezia-ui-verify-20261203/`, но опубликованные кадры и hashes
+находятся в repo, поэтому временный путь не является единственным артефактом.
 
 ## 1. Состояние и методика
 
@@ -497,40 +503,33 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 
 ## 5. Скриншоты и ассеты
 
-README использует актуальные RU fixture captures текущего corrected worktree:
-пять 1440px JPEG (`docs/assets/{dashboard,clients,server,monitoring,settings}.jpg`)
-и PNG на 390/1024px в `docs/assets/current/`. PNG скопированы без изменения из
-browser-pass; 1440 кадры сконвертированы из соответствующих PNG в JPEG через
-Pillow (quality 90, optimized, progressive). Все фикстурные данные синтетические.
-EN на всех 15 page/viewport combinations прошёл render/layout checks, но EN
-скриншоты не делались. Сводка и ограничения browser-pass описаны в начале
-документа; исходный отчёт и screenshot manifest находятся в временном каталоге
-tester-а, однако сами кадры и их SHA-256 доступны в репозитории ниже.
+README и PR используют актуальные RU synthetic-fixture captures из проверенного
+worktree: 1440px JPEG (`docs/assets/*.jpg`) и PNG 390/1024px
+(`docs/assets/current/`). Пять 1440 PNG преобразованы Pillow в JPEG (quality 90,
+optimized, progressive); все кадры локальны и доступны по repo-relative ссылкам.
+EN прошёл render/layout checks (15 комбинаций), но EN screenshots не снимались.
 
-Существующий `docs/assets/export.jpg` не включён в актуальную галерею: это кадр
-старого Clients UI. Новый fixture QR-dialog показал только открытое состояние и
-геометрию; endpoint отдал тестовый 1×1 PNG placeholder, поэтому актуальный QR
-не публикуется и кодирование/сканируемость не утверждаются. Также не заменяются
-legacy `login.jpg` и `server-settings.jpg`; README не представляет их как
-свежие кадры.
+`docs/assets/export.jpg` — исторический кадр старого Clients UI и не входит в
+галерею; QR placeholder не считается QR-доказательством. Legacy `login.jpg` и
+`server-settings.jpg` не представлены как свежие кадры.
 
-SHA-256 фактических файлов в README:
+SHA-256 актуальных gallery-файлов (сверены после копирования/конвертации):
 
 | Asset | SHA-256 |
 |---|---|
 | `docs/assets/dashboard.jpg` | `54ea0f529581c85748732f34d20c8f7470e03ddc8e55fbf6f944764ce943521f` |
 | `docs/assets/clients.jpg` | `d74a26b4825cb857e934751b89f3e18c069248cc1b6ae7cae4279d6eab3054dc` |
-| `docs/assets/server.jpg` | `be733fbc937c97c8ccc22e9809970110f4c6fee3e20d79d47144bc47c9641897` |
-| `docs/assets/monitoring.jpg` | `e5598645213b2960eaa6e113b71278e7b12a4ec81798b70e721204fa78fc7de1` |
+| `docs/assets/server.jpg` | `1577cbfedfbc97807e5b39cc0794c3e9bb87701ab53634e7a10831f6820d8633` |
+| `docs/assets/monitoring.jpg` | `0a4557f04b4167bd6eac20895659de07f86ce614ea2bb2e7189e58f77ba62b55` |
 | `docs/assets/settings.jpg` | `395ae08bb771d5825728d436b263e7bfd7f5eb1737754fe07d9817ee271ddc61` |
 | `docs/assets/current/dashboard-390-ru.png` | `83bc97a1fcbf441a3b96f69f4bfe776b65245364e600138f8aac029b5e8a8447` |
 | `docs/assets/current/dashboard-1024-ru.png` | `c2259043de5a502b894db231ea1f73b5528c11e620bb6c5ccfecf8f5f94d85a4` |
 | `docs/assets/current/clients-390-ru.png` | `d981f12c20e2f18b90a149f3f6f8ca0965d57c319e6c37b9e33fa0c2e2f06754` |
 | `docs/assets/current/clients-1024-ru.png` | `7686aa7b3821b7713b73f466dddb78b334641a3883a0a99b98f1d91d5e379692` |
-| `docs/assets/current/server-390-ru.png` | `9dc4008944137ce39784e8377d75f317842f51cd1376627d4e76be30389ae089` |
-| `docs/assets/current/server-1024-ru.png` | `c5cff01cb72a55993f2a1f9ebbaa39f64a36066ba0322a671941299c37df4c79` |
-| `docs/assets/current/monitoring-390-ru.png` | `f7b6f45ac05e7c386030eac70bcf3d43aa6c1f330496c3ec9ae582dff636e6ac` |
-| `docs/assets/current/monitoring-1024-ru.png` | `e2083996beb0e827c47d12baa79d31d81410b7d40a4646b8ba7e0b51d506eadb` |
+| `docs/assets/current/server-390-ru.png` | `1ab082ed9a9493e8a1cb6e3be024a59b29be9af1021f805bb33d9a82d125a975` |
+| `docs/assets/current/server-1024-ru.png` | `fb046a3a9100522df1421bbad01fe1d3fe0c87ced255dbb4c8e5d5fa349a43ac` |
+| `docs/assets/current/monitoring-390-ru.png` | `024bc888b9d0d0c9201c8478ad39806b9b486818c5cf6b0589a3bedae697a8fc` |
+| `docs/assets/current/monitoring-1024-ru.png` | `8660931bbed464dd51e424655d401227fa9ef3ea40c45185941b80b10a829ff3` |
 | `docs/assets/current/settings-390-ru.png` | `027e66d94c827257fdad6c02477f3c940086921594f545ec012e39e0f37b3528` |
 | `docs/assets/current/settings-1024-ru.png` | `0cb00dd3e9df638915c89af823366e8fef2a3401e49c100612aa9cd6b399fb4a` |
 

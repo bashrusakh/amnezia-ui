@@ -4016,6 +4016,54 @@ func TestServerReadinessStates(t *testing.T) {
 	}
 }
 
+func TestServerReadinessCompactLocalizedLabels(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleServer(lang)
+			data.Basic.Endpoint = ""
+			data.ExportEndpointSet = false
+			data.RestartRequired = false
+			data.RestartKnown = true
+			html := renderServerPage(t, lang, data)
+			if got := strings.Count(html, `class="server-chip" role="listitem"`); got != 4 {
+				t.Fatalf("readiness facts = %d, want all four", got)
+			}
+			mustContain(t, "server/readiness-compact-"+lang, html, []string{
+				`aria-label="` + i18n.T(lang, "server.ready.title") + `"`,
+				i18n.T(lang, "server.ready.config"),
+				i18n.T(lang, "server.ready.iface_ok"),
+				i18n.T(lang, "server.ready.export"),
+				i18n.T(lang, "server.ready.export_endpoint_missing"),
+				`<a href="#endpoint-field" aria-label="` + i18n.T(lang, "server.ready.export_fix_aria") + `">` + i18n.T(lang, "server.ready.export_fix") + `</a>`,
+				i18n.T(lang, "server.ready.restart_not_required"),
+			})
+			foundPair := `<span class="server-chip-label">` + i18n.T(lang, "server.ready.config") + `</span> <span class="status status-ok">` + i18n.T(lang, "server.ready.config_found") + `</span>`
+			if !strings.Contains(strings.Join(strings.Fields(html), " "), foundPair) {
+				t.Errorf("configuration label/status are not a visible localized pair: %q", foundPair)
+			}
+			if strings.Contains(html, `class="sr-only">`+i18n.T(lang, "server.ready.export_fix")) {
+				t.Error("endpoint action must remain visible")
+			}
+			if got := strings.Count(html, `href="#endpoint-field" aria-label="`+i18n.T(lang, "server.ready.export_fix_aria")+`"`); got != 1 {
+				t.Errorf("missing-endpoint action accessible name count = %d, want 1", got)
+			}
+			noConfig := data
+			noConfig.ConfigOK = false
+			html = renderServerPage(t, lang, noConfig)
+			mustContain(t, "server/readiness-configuration-missing-"+lang, html, []string{
+				i18n.T(lang, "server.ready.export_config_missing"),
+			})
+			if strings.Contains(html, `aria-label="`+i18n.T(lang, "server.ready.export_fix_aria")+`"`) {
+				t.Error("endpoint action accessible name must not appear when the action is unavailable")
+			}
+			missingPair := `<span class="server-chip-label">` + i18n.T(lang, "server.ready.config") + `</span> <span class="status status-absent">` + i18n.T(lang, "server.ready.config_missing") + `</span>`
+			if !strings.Contains(strings.Join(strings.Fields(html), " "), missingPair) {
+				t.Errorf("configuration label/missing status are not a visible localized pair: %q", missingPair)
+			}
+		})
+	}
+}
+
 // TestServerHPKSeparateSection — P4: HeaderProtectionKey живёт в отдельной
 // видимой секции ниже Advanced (не внутри <details>), а диагностика — внизу
 // страницы после неё.
@@ -4812,7 +4860,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".bulk-check {", "min-height: 24px; cursor: pointer;",
 		".ack-row { min-height: 24px; padding-block: 2px;",
 		".hpk-risk > summary {", "min-height: 24px; padding-block: 4px;",
-		".server-chip a {", "min-height: 24px; padding-inline: 2px;",
+		".server-chip a {", "min-height: 24px; padding-inline: 0;",
 		".adv-summary { min-height: 24px;",
 		".flash-close {", ".qr-thumb {",
 		".row-delivery .btn {", "min-width: 24px; min-height: 24px;",
@@ -5016,6 +5064,9 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".server-chip {",
 		".hpk-row {",
 		".hpk-form {",
+		"grid-template-columns: repeat(4, minmax(0, 1fr));",
+		"font-size: 12px; line-height: 1;",
+		"min-height: 24px; padding-inline: 0;",
 		".form-group {",
 		".group-legend {",
 		".server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }",
@@ -5060,12 +5111,15 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 	block := rest[:end]
 	for _, want := range []string{
-		".server-chips { grid-column: 1; grid-row: auto; justify-content: flex-start; }",
+		".server-chips { grid-column: 1; grid-row: auto; }",
 		".hpk-row { grid-template-columns: minmax(0, 1fr); }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("server mobile block lacks %q", want)
 		}
+	}
+	if !strings.Contains(css, ".server-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }") {
+		t.Error("server readiness must use two columns at the mobile breakpoint")
 	}
 	for _, foreign := range []string{"#mon-clients", ".nav-item"} {
 		if strings.Contains(block, foreign) {
@@ -5130,7 +5184,9 @@ func TestAccessibilityFixes(t *testing.T) {
 			"getElementById('dash-status')", "window.htmx",
 			"htmx:before:swap", "htmx:beforeSwap",
 			"htmx:after:swap", "htmx:afterSwap",
-			"preventScroll", "details[open]",
+			"preventScroll", "details[open]", "htmx:after:request",
+			"htmx:error", "ctx.response.raw.status", "ev.preventDefault",
+			"data-dash-refresh-error",
 		} {
 			if !strings.Contains(src, want) {
 				t.Errorf("panel.js lacks preservation hook %q", want)
@@ -5149,13 +5205,29 @@ func TestAccessibilityFixes(t *testing.T) {
 		mustContain(t, "dash/polling-contract", pb.String(), []string{
 			`id="dash-status"`, `hx-get="/dashboard/status"`,
 			`hx-trigger="every 10s"`, `hx-swap="innerHTML"`,
+			`data-dash-refresh-error`, `role="status"`, i18n.T(i18n.LangRU, "dash.refresh_error"),
 		})
+		if strings.Index(pb.String(), `data-dash-refresh-error`) > strings.Index(pb.String(), `id="dash-status"`) {
+			t.Error("refresh failure notice must be outside the HTMX innerHTML target")
+		}
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			var localized strings.Builder
+			if err := s.Render(&localized, PageDashboard, lang, sampleDashboard(lang)); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(localized.String(), i18n.T(lang, "dash.refresh_error")) {
+				t.Errorf("%s dashboard lacks localized refresh failure notice", lang)
+			}
+		}
 		var fb strings.Builder
 		if err := s.RenderFragment(&fb, "dashboard-status", i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(fb.String(), `id="dash-system-summary"`) {
 			t.Error("system details summary must carry a stable id for focus restore")
+		}
+		if strings.Contains(fb.String(), `data-dash-refresh-error`) {
+			t.Error("dashboard status fragment must not replace the persistent refresh failure notice")
 		}
 	})
 

@@ -15,7 +15,7 @@
       <span class="server-chip-label">{{t "server.ready.export"}}</span>
 {{if not .ConfigOK}}      <span class="status status-absent">{{t "server.ready.export_config_missing"}}</span>
 {{else if .ExportEndpointSet}}      <span class="status status-ok">{{t "server.ready.export_endpoint_set"}}</span>
-{{else}}      <span class="status status-unconfigured">{{t "server.ready.export_endpoint_missing"}}</span><a href="#endpoint-field">{{t "server.ready.export_fix"}}</a>
+{{else}}      <span class="status status-unconfigured">{{t "server.ready.export_endpoint_missing"}}</span><a href="#endpoint-field" aria-label="{{t "server.ready.export_fix_aria"}}">{{t "server.ready.export_fix"}}</a>
 {{end}}    </span>
     <span class="server-chip" role="listitem">
       <span class="server-chip-label">{{t "server.ready.restart"}}</span>

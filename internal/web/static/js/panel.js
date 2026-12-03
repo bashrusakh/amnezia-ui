@@ -65,6 +65,37 @@
       return elt && elt.id === 'dash-status' ? elt : null;
     }
 
+    function setDashboardStale(stale) {
+      var notice = document.querySelector('[data-dash-refresh-error]');
+      if (notice) notice.hidden = !stale;
+    }
+
+    // HTMX 4 emits after:request before swapping even an HTTP error response.
+    document.addEventListener('htmx:after:request', function (ev) {
+      var ctx = ev && ev.detail && ev.detail.ctx;
+      if (!ctx || !ctx.target || ctx.target.id !== 'dash-status') return;
+      var status = ctx.response && ctx.response.raw && ctx.response.raw.status;
+      setDashboardStale(status < 200 || status >= 400);
+    });
+
+    // Preserve the last good fragment; htmx:error covers fetch/transport failures.
+    document.addEventListener('htmx:error', function (ev) {
+      var ctx = ev && ev.detail && ev.detail.ctx;
+      if (ctx && ctx.target && ctx.target.id === 'dash-status') {
+        setDashboardStale(true);
+      }
+    });
+
+    function rejectDashboardErrorSwap(ev) {
+      var ctx = ev && ev.detail && ev.detail.ctx;
+      var status = ctx && ctx.response && ctx.response.raw && ctx.response.raw.status;
+      if (ctx && ctx.target && ctx.target.id === 'dash-status' &&
+          status >= 400 && ev.preventDefault) ev.preventDefault();
+    }
+    ['htmx:before:swap', 'htmx:beforeSwap'].forEach(function (type) {
+      document.addEventListener(type, rejectDashboardErrorSwap);
+    });
+
     // Стабильный путь внутри фрагмента: id, если есть, иначе tag:nth-child.
     function nodePath(root, node) {
       if (!node || !root.contains(node)) return null;

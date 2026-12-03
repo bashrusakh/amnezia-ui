@@ -944,16 +944,16 @@ Advanced — при ошибках своих полей, управление �
   Node regression harness `tests/clients-regression.test.cjs` исполняет
   реальный `clients.js` в минимальном DOM mock и проверяет сортировку, фильтр,
   выбор и разметку/options/localization; это не браузер и не live E2E.
-- **Браузерная проверка:** свежий независимый Chromium/Playwright pass
-  corrected dirty worktree зафиксирован в документации и assets
-  [`ui-measurements.md`](ui-measurements.md). Он покрывает 5 страниц на
-  RU screenshots 1440/1024/390 и EN render/layout checks на всех 15 сочетаниях
-  страницы/ширины; проверялись overflow, язык, main visibility и desktop
-  geometry. Fixtures синтетические, не live E2E. Отдельный a11y-reviewer
-  подтвердил JS/no-JS массовый выбор и фактические ID в fixture POST. Browser
-  pass сам POST не отправлял. Это не полная WCAG/скринридерная сертификация и
-  не проверка реального пользователя/устройства. QR-dialog кадр не включён в
-  актуальные assets: endpoint выдавал placeholder PNG 1×1.
+- **Браузерная проверка:** свежая независимая проверка интегрированного
+  worktree на HEAD `6af2e8d142a4a3abc893ac4c3d3909c67d531329` описана в
+  [`ui-measurements.md`](ui-measurements.md). RU synthetic-fixture screenshots:
+  пять страниц × 1440/1024/390; EN прошёл 15 render/layout checks без кадров.
+  Текущая проверка охватила Dashboard 10-second polling failure/recovery и
+  unavailable metrics, Server missing-endpoint и overflow. Отдельный
+  a11y-reviewer подтвердил доступное имя ссылки/клавиатуру/focus на RU/EN и
+  800px strip 39px; предшествующая Server проверка до 640px относится к
+  предыдущему diff. Ничто из этого не является live AWG/E2E или полной WCAG/
+  screen-reader оценкой; QR scan, другие браузеры и фактический zoom не проверены.
 - **Пределы автоматических тестов:** Go/Node tests и browser fixture не
   доказывают живой polling на production, работу с реальными AWG данными,
   физическое touch-поведение или полное соответствие WCAG.
