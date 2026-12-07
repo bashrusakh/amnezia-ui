@@ -4,7 +4,8 @@
 независимая сертификация. Числовые замеры ниже относятся к указанным в каждом
 разделе историческим состояниям; они не являются новыми результатами проверки
 текущего candidate. Свежие 1440px Dashboard/Monitoring synthetic captures
-сняты на текущих шаблонах, CSS и JS 4 декабря 2026 года; детали — ниже и в §5.
+сняты на шаблонах, CSS и JS состояния `b9347fcd43c243235448583b328029b03a8a1a2a`
+4 декабря 2026 года, до изменений видимого UI в `4ff4989…`; детали — ниже и в §5.
 Дополняет
 [`ui-presentation-contract.md`](ui-presentation-contract.md); функциональная
 истина остаётся в [`templates-contract.md`](templates-contract.md). Замеры
@@ -52,8 +53,8 @@ Tester session `ses_dc5ac41ecffehk5fuxGm7D47hH` проверила ветку
 `Static`; в том worktree было 15 кадров (пять экранов × 1440/1024/390), EN
 прошёл 15 render/layout combinations без EN screenshots. Во всех базовых кадрах
 были проверены нулевой page overflow и отсутствие page errors. Эти бинарные
-кадры впоследствии заменены текущими выше; результат остаётся historical
-evidence для указанного SHA, не для текущего candidate.
+кадры впоследствии заменены кадрами выше (коммит `b9347fc`); результат
+остаётся historical evidence для указанного SHA, не для текущего candidate.
 
 В той проверке Dashboard polling каждые 10 секунд проверялся при HTTP 500,
 transport abort и успешном recovery; прежний status content сохранялся, error
@@ -709,13 +710,46 @@ hex не менялись (`TestPaletteHexes`); компактные подпи�
 
 ## 5. Скриншоты и ассеты
 
-README показывает обновлённые RU synthetic-fixture captures:
+README показывает RU synthetic-fixture captures 4 декабря 2026:
 1440×900 JPEG для пяти экранов; 390px/1024px PNG в
-`docs/assets/current/` содержат соответствующие текущие captures для всех
-пяти экранов. Все файлы сняты с текущих шаблонов/CSS/JS candidate. Monitoring
-fixture fragment обслуживался локально; Clients QR endpoint отвечал локально
+`docs/assets/current/` содержат соответствующие кадры для всех
+пяти экранов. Все файлы сняты на состоянии раздела «Candidate captures» выше
+(HEAD `2f50432…` плюс локальные правки реализации) и вошли в репозиторий
+коммитом `b9347fcd43c243235448583b328029b03a8a1a2a`. Их видимый UI — **stale**
+начиная с `4ff4989aec1b872a1118b027336a87b05813d327`: кадры предшествуют
+изменениям этого коммита, перечисленным ниже (сверено по кадрам, истории git и
+diff коммита; полный список изменений — в его истории). Monitoring fixture
+fragment обслуживался локально; Clients QR endpoint отвечал локально
 PNG с synthetic payload. Нет production config/credentials и внешнего сервиса.
 EN screenshots не снимались.
+
+Видимые отличия `4ff4989…` от кадров галереи:
+
+- **Readiness-чипы Сервера** (`server.jpg`, `server-1024-ru.png`,
+  `server-390-ru.png`): на кадрах `.server-chips` ещё
+  `grid-template-columns: repeat(4, minmax(0, 1fr))` — чипы растянуты по
+  колонкам (это видно на `server.jpg`); текущий CSS — `repeat(4, max-content)`
+  с `justify-content: space-between` (чипы по содержимому), `.server-chip`
+  без переноса, ниже 768px — сетка 2×2.
+- **Удаление клиента** (`clients.jpg`, `clients-1024-ru.png`,
+  `clients-390-ru.png`): на кадрах — прежняя прямая `.row-delete-form` с
+  кнопкой-корзиной в «Действиях»; начиная с `4ff4989…` —
+  `.row-delete-disclosure` (native `<details>` reveal с `.row-delete-confirm`),
+  reveal на кадрах отсутствует.
+- **Подписи осей графика** (`monitoring.jpg`, `monitoring-*-ru.png`):
+  `.chart-axis text` — 11px на кадрах, 12px в текущем CSS.
+- **Пустые состояния Мониторинга** (`monitoring.jpg`): на кадре у bob в
+  колонке «Скорость» стоит «Нет данных»; текущий шаблон при недоступной
+  скорости рисует «—» (условие `.RateAvailable`), totals полосы зависят от
+  `.TotalsKnown`.
+- **`.code-line`** — `font-size: 0.75rem` на кадрах → `max(12px, 0.75rem)`;
+  класс используется только на экране первичной настройки (`setup.html`), в
+  кадрах галереи его нет.
+- **`.auth-card .brand-name`** — фикс раскладки имени бренда на экране входа;
+  свежего кадра входа в галерее нет (только legacy `login.jpg`).
+
+Прочие изменения `4ff4989…` в CSS мелкие (`line-height` `.mon-strip-note`,
+зазоры `.dash-status-strip` ниже 768px) — см. diff коммита.
 
 `docs/assets/export.jpg` — исторический кадр старого Clients UI и не входит в
 галерею. Текущий `clients.jpg` показывает рабочие PNG thumbnails, но их

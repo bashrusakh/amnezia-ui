@@ -2106,13 +2106,13 @@ summary.btn::-webkit-details-marker { display: none; }
 body { font-size: var(--type-sm); }
 h1 { font-size: var(--type-page); }
 h2, .section-title, .card-title, .block-title { font-size: var(--type-section); }
-.metric-value { font-size: var(--type-metric); }
+.metric-value, .error-code { font-size: var(--type-metric); }
 .nav-item, .btn:not(.btn-sm), .input-unit-tag, .fact-value,
 .metric-sub, .system-hint, .fact-sub, .stat-label, .stat-sub,
 .restore-consequence {
   font-size: var(--type-body);
 }
-.page-head .sub, .section-desc, .hint, .empty, .state-note,
+.sub, .page-lede, .section-desc, .hint, .empty, .state-note,
 .field-label, .field-hint, .field-error, .form-error, .callout,
 .status, .badge, .event, .event-time, .event-sev,
 .table, .data-table, .table th, .data-table th,
@@ -2148,6 +2148,8 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .manage-facts dt, .manage-facts dd, .server-chip-label {
   font-size: var(--type-xs);
 }
+.flash, .auth-foot, .vpn-status, .empty-state,
+#mon-clients td[data-label]::before { font-size: var(--type-xs); }
 .server-chip { min-height: 24px; }
 .who, .brand-name { font-size: 12px; }
 .clients-panel .field-hint { color: var(--text); }

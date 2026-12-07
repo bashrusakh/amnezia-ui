@@ -743,6 +743,24 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		}
 	})
 
+	// смешанное состояние: ровно один успешный опрос (At ненулевой), затем
+	// сбои (CountersOK=false), окно скорости так и не сложилось (RateAt=0) —
+	// это stale, а не «счётчики ещё не опрошены» (§5).
+	t.Run("stale-after-single-sample", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
+		data.Traffic.RateAt = time.Time{}
+		html := render(data)
+		mustContain(t, "dashboard/stale-single-sample", html, []string{
+			"Data is stale", "Last successful sample: 21:05:00",
+		})
+		if strings.Contains(html, "Counters have not been polled yet") ||
+			strings.Contains(html, "Traffic unavailable") {
+			t.Error("a succeeded poll then failures must be stale, not unpolled")
+		}
+	})
+
 	t.Run("never-polled", func(t *testing.T) {
 		data := sampleDashboard(i18n.LangEN)
 		data.Traffic.CountersOK = false
