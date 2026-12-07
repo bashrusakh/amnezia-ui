@@ -2,6 +2,7 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -67,6 +68,7 @@ type env struct {
 	traffic  *traffic.Service
 	fakeAWG  *awgtest.FakeRunner
 	dataRoot string
+	probe    *awg.Status
 }
 
 func newEnv(t *testing.T, extra ...map[string]string) *env {
@@ -78,6 +80,10 @@ func newEnv(t *testing.T, extra ...map[string]string) *env {
 // смоделировать сбой ОДНОЙ операции записи (например, UpdateClient), не ломая
 // чтение страницы, которое идёт тем же store.
 func newEnvWithStore(t *testing.T, wrap func(store.Store) store.Store, extra ...map[string]string) *env {
+	return newEnvWithRunner(t, wrap, nil, extra...)
+}
+
+func newEnvWithRunner(t *testing.T, wrap func(store.Store) store.Store, runnerWrap func(awg.Runner) awg.Runner, extra ...map[string]string) *env {
 	t.Helper()
 	dir := t.TempDir()
 	m := map[string]string{"DATA_DIR": filepath.Join(dir, "panel")}
@@ -116,8 +122,12 @@ func newEnvWithStore(t *testing.T, wrap func(store.Store) store.Store, extra ...
 		t.Fatalf("SeedServerFiles: %v", err)
 	}
 	fake := awgtest.New()
+	var runner awg.Runner = fake
+	if runnerWrap != nil {
+		runner = runnerWrap(fake)
+	}
 	runtime := &awg.Runtime{
-		Runner:   fake,
+		Runner:   runner,
 		Iface:    awg.DefaultInterface,
 		ConfPath: filepath.Join(dataRoot, "awg0.conf"),
 		DataRoot: dataRoot,
@@ -136,12 +146,16 @@ func newEnvWithStore(t *testing.T, wrap func(store.Store) store.Store, extra ...
 	}
 	// Домен учёта/ограничений (Этап 5): боевой сервис на фейках awg/tc.
 	tcManager := tc.New(tc.Options{Runner: fake, Iface: awg.DefaultInterface})
+	probe := &awg.Status{Known: true, Present: true}
 	trafficSvc, err := traffic.New(traffic.Options{
 		Store:   st,
 		Runtime: runtime,
 		TC:      tcManager,
 		Clients: svc,
 		Logger:  log,
+		ProbeInterface: func(context.Context, string, *slog.Logger) awg.Status {
+			return *probe
+		},
 	})
 	if err != nil {
 		t.Fatalf("traffic.New: %v", err)
@@ -180,7 +194,7 @@ func newEnvWithStore(t *testing.T, wrap func(store.Store) store.Store, extra ...
 		t: t, app: app, handler: app.Handler(), st: st,
 		logs: logs, tokenPath: tokenPath, cfg: cfg,
 		svc: svc, srv: srv, traffic: trafficSvc,
-		fakeAWG: fake, dataRoot: dataRoot,
+		fakeAWG: fake, dataRoot: dataRoot, probe: probe,
 	}
 }
 

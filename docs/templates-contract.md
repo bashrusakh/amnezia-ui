@@ -69,7 +69,7 @@ i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → ключ**
 |---|---|---|
 | `/setup` | `SetupData` | `Token`, `Username` (остатки ввода; пароли не возвращаются), `Errors` |
 | `/login` | `LoginData` | `Username`, `ShowSetupHint bool`, `Errors` |
-| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, Version, Uptime time.Duration, Endpoint, Port, Interface}`; `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps}` (скорость — бит/с); `Clients ClientCounts{Total, Active}`; `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent}, Disk DiskStats{...}}` (Percent 0–100, 0 — измеренное значение; `Available=false` → «—» без meter/total); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
+| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, InterfaceKnown, Version, Uptime time.Duration, Endpoint, Port, Interface}` (`InterfaceKnown` — probe подтвердил наличие или отсутствие; false — unknown); `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps, TotalsKnown, RateAvailable, RateAt time.Time}` (скорость — бит/с; `TotalsKnown` — полный набор `transfer` подтверждён в снимке, false — суммы не утверждают факту; `RateAvailable` — скорость измерена окном runtime-счётчиков, false — нули не утверждают факту (§3.4); `RateAt` — время последнего измеренного окна скорости); `Clients ClientCounts{Total, Active}`; `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent}, Disk DiskStats{...}}` (Percent 0–100, 0 — измеренное значение; `Available=false` → «—» без meter/total); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
 | `/clients` | `ClientsData` | Base + список клиентов, статусы и формы строки (состав — §11.1, §13.1) |
 | `/server` | `ServerData` | Base + формы сервера и просмотр конфига (состав — §12.1) |
 | `/monitoring` | `MonitoringData` | Base + состояние интерфейса, общие суммы/скорости, строки клиентов и история (состав — §14.1) |
@@ -482,9 +482,10 @@ web.TrafficStats += CountersOK bool             // false → нули не вы�
 
 ## 14. Monitoring (Этап 5, пакет 5.1)
 
-**Статус:** binding-контракт зоны 5.1 — данные Monitoring, JSON для polling и
-настройки очистки (§10). Разделы §1–§13 не изменяются; шаблон
-`/monitoring` и подписи — зона 5.2.
+**Статус:** binding-контракт зоны 5.1 описывает данные Monitoring и настройки
+очистки (§10); его JSON-маршрут сохраняется как отдельный контракт. Текущий UI
+polling использует защищённый HTML-маршрут `/monitoring/fragment` (§14.2).
+Разделы §1–§13 не изменяются; шаблон `/monitoring` и подписи — зона 5.2.
 
 ### 14.1 Go API
 
@@ -493,10 +494,11 @@ web.MonitoringData{ Base; RuntimeOK bool; Interface web.MonitorInterface;
                     Server web.TrafficStats; Clients []web.MonitorRow;
                     History []web.MetricPoint; HistoryInterval time.Duration;
                     OnlineThreshold time.Duration; GeneratedAt time.Time }
-web.MonitorInterface{ Present bool; Name, ListenPort string; Peers int }
+web.MonitorInterface{ Known bool; Present bool; Name, ListenPort string; Peers int }
 web.MonitorRow{ ID, Name, VPNIP string; Enabled, PeerPresent, Online, HandshakeOK bool;
                 LastHandshake time.Duration; UploadBytes, DownloadBytes uint64;
-                UploadBps, DownloadBps uint64; CountersOK bool }
+                UploadBps, DownloadBps uint64; CountersOK bool;
+                RateAvailable bool; RuntimeUploadBps, RuntimeDownloadBps uint64 }
 web.MetricPoint{ Ts time.Time; RxBps, TxBps uint64 }
 web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
                             MetricsMaxPoints, EventsRetentionHours,
@@ -505,6 +507,13 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
 
 - `Upload*/Download*` в строках — клиентская подпись (§13.1); `Server`
   (`TrafficStats`) — rx/tx интерфейса, `CountersOK=false` → «—».
+- `MonitorInterface.Known` — probe подтвердил наличие или отсутствие интерфейса
+  (`Known=true, Present=false` — подтверждённое отсутствие; `Known=false` —
+  ошибка пробы, состояние неизвестно).
+- `MonitorRow.RateAvailable` — собственное окно runtime-счётчиков этого клиента
+  позволяет считать скорость; `RuntimeUploadBps`/`RuntimeDownloadBps` —
+  измеренные скорости (клиентская подпись, §13.1), в отличие от
+  `UploadBps/DownloadBps` — скорости с прошлого тика учёта.
 - `OnlineThreshold` — действующий порог «online» (§4.2), настройка
   `clients.online_threshold_seconds` (закрытие N2: порог UI-доступен, §14.3).
 - `History` — короткое окно: последние **720** точек (1 ч при тике 5 с);
@@ -517,12 +526,15 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
 | Метод | Путь | Поля | Успех | Ошибка |
 |---|---|---|---|---|
 | GET | `/monitoring` | — | 200 `MonitoringData` (только чтение) | сбой store → 500 |
-| GET | `/monitoring/data` | — | 200 JSON (§14.3), `Cache-Control: no-store` | 500 |
+| GET | `/monitoring/fragment` | — | 200 HTML-фрагмент для UI polling, `Cache-Control: no-store` | сбой store/render → 500 |
+| GET | `/monitoring/data` | — | 200 JSON (§14.3), `Cache-Control: no-store`; сохранённый контракт для существующих потребителей | 500 |
 | POST | `/settings/monitoring` | `online_threshold_seconds`, `metrics_retention_hours`, `metrics_max_points`, `events_retention_hours`, `events_max_items` | **303 → `/settings`** + `flash.saved` (батч `PutSettings`, одна транзакция A7) | пусто → 200 `Monitoring.Errors[field]` = `err.required`; вне диапазона/не число → `err.form` (echo сохраняется); иначе 500 |
 
-`GET /monitoring`/`/monitoring/data` не зависят от HTMX-фрагмента: polling
-страницы идёт через JSON (vanilla `fetch`, ТЗ §2.2), HTML-фрагмент может быть
-добавлен пакетом 5.2 поверх той же модели.
+Все три GET-маршрута защищены `requireAuth` и только читают данные. Страница
+остаётся полноценной серверной HTML-страницей без JavaScript; с JavaScript
+polling использует отдельный HTML-фрагмент `/monitoring/fragment`. JSON
+`/monitoring/data` остаётся отдельным read-only контрактом с прежней схемой
+§14.3; UI-фрагмент не заменяет и не меняет его.
 
 ### 14.3 JSON `GET /monitoring/data`
 
@@ -567,7 +579,9 @@ HTML-шаблоны `/monitoring` и правка `/clients`/`/settings` под 
 `monitoring.stage` удалены, часть подписей переиспользует существующие
 `clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`),
 график
-истории и polling-скрипт на `GET /monitoring/data`.
+истории и polling-скрипт. Текущий UI polling использует
+`GET /monitoring/fragment`; JSON `GET /monitoring/data` остаётся отдельным
+контрактом для потребителей, которым нужен JSON.
 
 ## 15. Backup (Этап 6, пакет 6.1c)
 

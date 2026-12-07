@@ -519,6 +519,7 @@ type Row struct {
 type ListResult struct {
 	Rows      []Row
 	RuntimeOK bool
+	Status    awg.RuntimeStatus
 	Threshold time.Duration
 }
 
@@ -536,6 +537,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	byKey := map[string]awg.PeerStatus{}
 	if st, err := s.rt.Status(ctx); err == nil {
 		res.RuntimeOK = true
+		res.Status = st
 		for _, p := range st.Peers {
 			byKey[p.PublicKey] = p
 		}

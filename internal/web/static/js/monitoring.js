@@ -465,8 +465,7 @@
         // must never replace a newer snapshot already displayed.
         if (lastSuccess && !responseTs) return;
         if (responseTs && lastSuccess &&
-            (responseTs.getTime() < lastSuccess.getTime() ||
-             (responseTs.getTime() === lastSuccess.getTime() && id <= lastAcceptedRequestId))) {
+            (id <= lastAcceptedRequestId || responseTs.getTime() < lastSuccess.getTime())) {
           return;
         }
         if (responseTs) lastAcceptedRequestId = id;

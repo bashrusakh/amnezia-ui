@@ -215,11 +215,16 @@ type PeerStatus struct {
 	RXBytes    uint64
 	TXBytes    uint64
 	CountersOK bool // счётчики получены (команда transfer успешна)
+	// RateCountersOK means this peer had one unambiguous, well-formed transfer row.
+	RateCountersOK bool
 }
 
 // RuntimeStatus — результат опроса одного интерфейса.
 type RuntimeStatus struct {
-	Peers             []PeerStatus
+	Peers []PeerStatus
+	// RatePeers preserves valid transfer rows independently of show-all
+	// membership. It is evidence for rates only, never accounting updates.
+	RatePeers         []PeerStatus
 	CountersKnown     bool // команда `awg show <iface> transfer` успешна
 	RateCountersKnown bool // transfer содержит ровно полное множество peers из show all
 }
@@ -233,7 +238,7 @@ func (r *Runtime) Status(ctx context.Context) (RuntimeStatus, error) {
 	if err != nil {
 		return RuntimeStatus{}, fmt.Errorf("awg show all: %w", err)
 	}
-	peers, err := parseShowAll(string(show), r.Iface)
+	peers, peersIntact, err := parseShowAll(string(show), r.Iface)
 	if err != nil {
 		return RuntimeStatus{}, err
 	}
@@ -245,14 +250,43 @@ func (r *Runtime) Status(ctx context.Context) (RuntimeStatus, error) {
 		// endpoint/handshake, но помечается явно.
 		return st, nil
 	}
-	counters, intact := parseTransfer(string(out))
-	complete := intact && len(counters) == len(st.Peers)
+	counters, invalid, intact := parseTransfer(string(out))
+	complete := peersIntact && intact && len(counters) == len(st.Peers)
+	st.RatePeers = make([]PeerStatus, 0, len(counters))
+	for key, count := range counters {
+		st.RatePeers = append(st.RatePeers, PeerStatus{
+			PublicKey: key, RXBytes: count.rx, TXBytes: count.tx,
+			CountersOK: true, RateCountersOK: !invalid[key],
+		})
+		if invalid[key] {
+			complete = false
+		}
+	}
+	for key := range invalid {
+		if _, hasCounters := counters[key]; !hasCounters {
+			st.RatePeers = append(st.RatePeers, PeerStatus{PublicKey: key})
+		}
+	}
+	peerCounts := make(map[string]int, len(st.Peers))
+	for _, peer := range st.Peers {
+		peerCounts[peer.PublicKey]++
+	}
+	for i := range st.RatePeers {
+		if peerCounts[st.RatePeers[i].PublicKey] > 1 {
+			st.RatePeers[i].RateCountersOK = false
+		}
+	}
 	for i := range st.Peers {
 		if c, ok := counters[st.Peers[i].PublicKey]; ok {
 			st.Peers[i].RXBytes = c.rx
 			st.Peers[i].TXBytes = c.tx
 			st.Peers[i].CountersOK = true
 		} else {
+			complete = false
+		}
+		st.Peers[i].RateCountersOK = st.Peers[i].CountersOK &&
+			!invalid[st.Peers[i].PublicKey] && peerCounts[st.Peers[i].PublicKey] == 1
+		if !st.Peers[i].RateCountersOK {
 			complete = false
 		}
 	}
@@ -266,12 +300,14 @@ func (r *Runtime) Status(ctx context.Context) (RuntimeStatus, error) {
 // Формат (wg(8)): "interface: awg0" → блоки "peer: <pub>" с полями
 // "endpoint:", "allowed ips:", "latest handshake: … ago", "transfer: …".
 // Вывод НЕ логируется целиком: он содержит private key интерфейса.
-func parseShowAll(out, iface string) ([]PeerStatus, error) {
+func parseShowAll(out, iface string) ([]PeerStatus, bool, error) {
 	var (
-		peers     []PeerStatus
-		cur       *PeerStatus
-		curIface  string
-		haveIface bool
+		peers      []PeerStatus
+		cur        *PeerStatus
+		curIface   string
+		haveIface  bool
+		targetSeen bool
+		intact     bool
 	)
 	for _, line := range strings.Split(out, "\n") {
 		if line == "" {
@@ -282,6 +318,10 @@ func parseShowAll(out, iface string) ([]PeerStatus, error) {
 		case !isIndented(line) && strings.HasPrefix(trimmed, "interface:"):
 			name := strings.TrimSpace(strings.TrimPrefix(trimmed, "interface:"))
 			curIface, haveIface = name, true
+			if name == iface && !targetSeen {
+				targetSeen = true
+				intact = true
+			}
 			cur = nil
 		case !isIndented(line) && strings.HasPrefix(trimmed, "peer:"):
 			pub := strings.TrimSpace(strings.TrimPrefix(trimmed, "peer:"))
@@ -289,6 +329,9 @@ func parseShowAll(out, iface string) ([]PeerStatus, error) {
 				peers = append(peers, PeerStatus{PublicKey: pub})
 				cur = &peers[len(peers)-1]
 			} else {
+				if haveIface && curIface == iface {
+					intact = false
+				}
 				cur = nil
 			}
 		case cur == nil:
@@ -304,9 +347,9 @@ func parseShowAll(out, iface string) ([]PeerStatus, error) {
 		}
 	}
 	if !haveIface && strings.TrimSpace(out) != "" {
-		return nil, fmt.Errorf("awg show all: unexpected output layout")
+		return nil, false, fmt.Errorf("awg show all: unexpected output layout")
 	}
-	return peers, nil
+	return peers, intact, nil
 }
 
 func isIndented(line string) bool {
@@ -357,8 +400,9 @@ func parseHandshake(raw string) (time.Duration, bool) {
 type transferCount struct{ rx, tx uint64 }
 
 // parseTransfer — `awg show <iface> transfer`: "<pub>\t<received>\t<sent>".
-func parseTransfer(out string) (map[string]transferCount, bool) {
+func parseTransfer(out string) (map[string]transferCount, map[string]bool, bool) {
 	counters := make(map[string]transferCount)
+	invalid := make(map[string]bool)
 	intact := true
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -367,15 +411,23 @@ func parseTransfer(out string) (map[string]transferCount, bool) {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(fields) != 3 || fields[0] == "" {
 			intact = false
+			if len(fields) > 0 && fields[0] != "" {
+				invalid[fields[0]] = true
+			}
 			continue
 		}
 		rx, err1 := strconv.ParseUint(fields[1], 10, 64)
 		tx, err2 := strconv.ParseUint(fields[2], 10, 64)
 		if err1 != nil || err2 != nil {
 			intact = false
+			invalid[fields[0]] = true
 			continue
+		}
+		if _, exists := counters[fields[0]]; exists {
+			intact = false
+			invalid[fields[0]] = true
 		}
 		counters[fields[0]] = transferCount{rx: rx, tx: tx}
 	}
-	return counters, intact
+	return counters, invalid, intact
 }

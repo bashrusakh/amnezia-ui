@@ -57,9 +57,9 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
 	defer cancel()
 
-	st := awg.Probe(ctx, awg.DefaultInterface, a.log)
+	st := a.traffic.InterfaceStatus(ctx)
 
-	clients, err := a.clients.List(ctx)
+	clients, err := a.traffic.ClientStatus(ctx)
 	if err != nil {
 		return web.DashboardData{}, err
 	}
@@ -112,6 +112,9 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	// Трафик/скорость — снимок последнего тика учёта (Этап 5, §9.1): без
 	// успешного опроса CountersOK=false и нули не выдаются за факту (§3.4).
 	rates := a.traffic.Rates()
+	if !clients.RuntimeOK {
+		rates.RateAvailable = false
+	}
 
 	return web.DashboardData{
 		Base:    a.baseFor(r, web.PageDashboard),

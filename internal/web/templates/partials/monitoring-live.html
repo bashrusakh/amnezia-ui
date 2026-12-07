@@ -30,13 +30,13 @@
 
   <div class="mon-strip-item mon-strip-rates">
     <span class="mon-strip-label">{{t "traffic.upload"}} ↑</span>
-    <span class="mono" id="mon-rx-bps" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.RateAvailable}}{{speed .Server.RxBps}}{{else}}{{t "state.no_data"}}{{end}}</span>
-    <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.upload"}}: </span><span class="mono" id="mon-rx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.CountersOK}}{{bytes .Server.RXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
+     <span class="mono" id="mon-rx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.RxBps}}{{else}}—{{end}}</span>
+    <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.upload"}}: </span><span class="mono" id="mon-rx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.TotalsKnown}}{{bytes .Server.RXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
   </div>
   <div class="mon-strip-item mon-strip-rates">
     <span class="mon-strip-label">{{t "traffic.download"}} ↓</span>
-    <span class="mono" id="mon-tx-bps" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.RateAvailable}}{{speed .Server.TxBps}}{{else}}{{t "state.no_data"}}{{end}}</span>
-    <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.download"}}: </span><span class="mono" id="mon-tx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.CountersOK}}{{bytes .Server.TXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
+     <span class="mono" id="mon-tx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.TxBps}}{{else}}—{{end}}</span>
+    <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.download"}}: </span><span class="mono" id="mon-tx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.TotalsKnown}}{{bytes .Server.TXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
   </div>
 
   <div class="mon-strip-item mon-strip-fresh">
@@ -112,13 +112,13 @@
           <td class="num mono" data-mon="traffic" data-label="{{t "monitoring.col_traffic"}}">
 {{if .CountersOK}}            <span class="mon-line"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{bytes .UploadBytes}}</span>
             <span class="mon-line"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{bytes .DownloadBytes}}</span>
-{{else}}            {{t "state.no_data"}}
+ {{else}}            {{t "state.no_data"}}
 {{end}}
           </td>
           <td class="num mono" data-mon="speed" data-label="{{t "monitoring.col_speed"}}">
-{{if and .RateAvailable .CountersOK .PeerPresent}}            <span class="mon-line"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{speed .RuntimeUploadBps}}</span>
+{{if .RateAvailable}}            <span class="mon-line"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{speed .RuntimeUploadBps}}</span>
             <span class="mon-line"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{speed .RuntimeDownloadBps}}</span>
-{{else}}            {{t "state.no_data"}}
+  {{else}}            —
 {{end}}
           </td>
         </tr>

@@ -178,7 +178,7 @@ func sampleMonitoring(lang string) MonitoringData {
 		Interface: MonitorInterface{Known: true, Present: true, Name: "awg0", ListenPort: "55424", Peers: 3},
 		Server: TrafficStats{
 			RXBytes: 1536, TXBytes: 1_048_576,
-			RxBps: 1_240_000, TxBps: 760, CountersOK: true, RateAvailable: true,
+			RxBps: 1_240_000, TxBps: 760, CountersOK: true, TotalsKnown: true, RateAvailable: true,
 			At: time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC),
 		},
 		Clients: []MonitorRow{
@@ -1123,8 +1123,9 @@ func TestClientsPageStates(t *testing.T) {
 		})
 		// Per-row delete lives in the delivery cell, not in the manage body.
 		mustContain(t, "clients/row-delete", html, []string{
+			`<details class="row-delete-disclosure">`,
 			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`,
-			`class="btn btn-sm btn-destructive row-delete" type="submit"`,
+			`class="btn btn-sm btn-destructive row-delete-confirm" type="submit"`,
 			`aria-label="Удалить alice"`,
 			`title="Удалить alice"`,
 		})
@@ -1920,6 +1921,33 @@ func TestMonitoringFragmentUsesRuntimeClientRateNotLegacyProjection(t *testing.T
 	}
 }
 
+func TestMonitoringAggregateTotalsRequireCompleteObservation(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		data := sampleMonitoring(lang)
+		data.Server.TotalsKnown = false
+		for _, render := range []struct {
+			name string
+			html string
+		}{
+			{"page", renderMonitoringPage(t, data)},
+			{"fragment", renderMonitoringFragment(t, data)},
+		} {
+			t.Run(lang+"/"+render.name, func(t *testing.T) {
+				rx := extractIDBlock(t, render.html, "mon-rx", "</span>")
+				tx := extractIDBlock(t, render.html, "mon-tx", "</span>")
+				for _, got := range []string{rx, tx} {
+					if !strings.Contains(got, i18n.T(lang, "state.no_data")) {
+						t.Errorf("incomplete aggregate total = %q, want localized unknown state", got)
+					}
+					if strings.Contains(got, "0 MB") || strings.Contains(got, "1.5 KB") {
+						t.Errorf("incomplete aggregate total asserted a number: %q", got)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestMonitoringProbeKnowledgeAndFragmentStates(t *testing.T) {
 	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 		t.Run(lang, func(t *testing.T) {
@@ -2232,10 +2260,11 @@ function gotFresh() { return label.textContent === 'updated'; }
   check(gotFresh() && !nodes['mon-runtime-warning'].hidden && nodes['mon-now'].textContent === 'newest',
     'older failure invalidated accepted newer success or changed displayed data');
 
-  // Out-of-order successful responses: newer timestamp wins independent of completion order.
+  // A later-started request can read newer facts but finish earlier; its
+  // completion timestamp can tie the delayed earlier request's timestamp.
   tick(); button.click({preventDefault(){}}); check(requests.length === 6, 'second concurrent pair missing');
   requests[5].resolve(data(4, true, 'newer')); await flush();
-  requests[4].resolve(data(3, false, 'older')); await flush();
+  requests[4].resolve(data(4, false, 'older-same-time')); await flush();
   check(nodes['mon-runtime-warning'].hidden && gotFresh() && nodes['mon-now'].textContent === 'newer',
     'older success replaced newer runtime/data state');
 
@@ -2337,14 +2366,15 @@ func TestMonitoringPageStates(t *testing.T) {
 	t.Run("counters-off", func(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.Server.CountersOK = false
+		data.Server.TotalsKnown = false
 		data.Server.RateAvailable = false
 		data.Server.At = time.Time{}
 		data.Clients[0].CountersOK = false
 		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		now := extractIDBlock(t, html, "mon-now", "</section>")
-		// Опрос успешен (RuntimeOK=true), но счётчики недоступны: статусы
-		// остаются, суммы/скорость — «Нет данных», не нули.
+		// Опрос успешен (RuntimeOK=true), но счётчики недоступны: суммы/
+		// трафик остаются локализованным no-data, скорости используют «—».
 		mustContain(t, "monitoring/counters-off", html, []string{
 			"awg0", "1 / 2", "онлайн", "Отключён",
 			"Нет данных", "Счётчики ещё не опрошены",
@@ -2354,14 +2384,19 @@ func TestMonitoringPageStates(t *testing.T) {
 				t.Errorf("%q must not render in the now panel when CountersOK=false", gone)
 			}
 		}
-		if n := strings.Count(html, "Нет данных"); n < 4 {
-			t.Errorf("no-data cells = %d, want ≥4 (now rates/totals and client traffic/speed)", n)
+		if !strings.Contains(now, `id="mon-rx-bps" data-none="—" data-no-data="—">—</span>`) ||
+			!strings.Contains(now, `id="mon-tx-bps" data-none="—" data-no-data="—">—</span>`) {
+			t.Error("unavailable server rates must render the selected dash placeholder")
+		}
+		if n := strings.Count(html, "Нет данных"); n < 3 {
+			t.Errorf("no-data cells = %d, want ≥3 for totals and client traffic", n)
 		}
 	})
 
 	t.Run("counters-stale", func(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.Server.CountersOK = false
+		data.Server.TotalsKnown = false
 		data.Server.RateAvailable = false
 		data.Server.At = time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC)
 		data.Clients[0].CountersOK = false
@@ -4895,7 +4930,7 @@ func TestClientsJSNoInnerHTML(t *testing.T) {
 }
 
 // TestPanelCSSClientsRoster — компактный ростер, touch-цели, контрастные
-// токены и промежуточный card-брейкпоинт 768–860px (таблица — от 861px).
+// токены и card-брейкпоинт ≤767px (компактная строка — от 768px).
 func TestPanelCSSClientsRoster(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -4937,6 +4972,9 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".ack-block .field-hint { color: var(--text); }",
 		".hpk-risk .field-hint { color: var(--text); }",
 		".settings-restore .field-hint { color: var(--text); }",
+		// 768–860px: компактная строка с уплотнённым ростером — блок и его
+		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
+		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks required rule %q", want)
@@ -4946,11 +4984,11 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		t.Error("table-era clients rules must be gone with the 12-column table")
 	}
 
-	// Промежуточный clients-блок ≤860px: карточная раскладка строки,
-	// скрытая шапка, без горизонтального скролла; таблица остаётся ≥861px.
-	at := strings.LastIndex(css, "@media (max-width: 860px)")
+	// Карточный clients-блок ≤767px: карточная раскладка строки,
+	// скрытая шапка, без горизонтального скролла; компактная строка — от 768px.
+	at := strings.LastIndex(css, "@media (max-width: 767px)")
 	if at < 0 {
-		t.Fatal("clients responsive block @media (max-width: 860px) missing")
+		t.Fatal("clients responsive block @media (max-width: 767px) missing")
 	}
 	rest := css[at:]
 	end := len(rest)
@@ -4965,16 +5003,29 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
 	} {
 		if !strings.Contains(block, want) {
-			t.Errorf("860px clients block lacks %q", want)
+			t.Errorf("767px clients block lacks %q", want)
 		}
 	}
 	for _, foreign := range []string{"#mon-clients", ".nav-item", ".health-band"} {
 		if strings.Contains(block, foreign) {
-			t.Errorf("860px clients block must not manage %s", foreign)
+			t.Errorf("767px clients block must not manage %s", foreign)
 		}
 	}
 	if !strings.Contains(css, ".roster-head {\n  display: grid;") {
-		t.Error("desktop roster header must stay display:grid above 860px")
+		t.Error("desktop roster header must stay display:grid above 767px")
+	}
+
+	// Режим карточек запрещён шире 767px: от 768px (включая 768–860) действует
+	// компактная строка, card-правила не должны вытекать в блоки ≥768px.
+	outside := css[:at] + css[at+len(block):]
+	for _, card := range []string{
+		".roster-head { display: none; }",
+		"--client-cols: 24px minmax(0, 1fr) auto;",
+		"grid-area: traffic;", "grid-area: actions;",
+	} {
+		if strings.Contains(outside, card) {
+			t.Errorf("card-mode rule %q must stay inside the ≤767px block", card)
+		}
 	}
 }
 
@@ -5123,7 +5174,7 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".server-chip {",
 		".hpk-row {",
 		".hpk-form {",
-		"grid-template-columns: repeat(4, minmax(0, 1fr));",
+		"grid-template-columns: repeat(4, max-content);",
 		"font-size: 12px; line-height: 1;",
 		"min-height: 24px; padding-inline: 0;",
 		".form-group {",

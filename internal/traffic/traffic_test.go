@@ -2,8 +2,10 @@ package traffic
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,6 +76,9 @@ func newHarness(t *testing.T) *harness {
 	mgr := tc.New(tc.Options{Runner: h.tcf, Iface: awg.DefaultInterface})
 	svc, err := New(Options{
 		Store: st, Runtime: rt, TC: mgr, Clients: cl, Logger: log,
+		ProbeInterface: func(context.Context, string, *slog.Logger) awg.Status {
+			return awg.Status{Known: true, Present: true}
+		},
 		Now: h.time,
 	})
 	if err != nil {
@@ -202,6 +207,289 @@ func mustQuota(t *testing.T, st store.Store, q store.Quota) {
 	t.Helper()
 	if err := st.PutQuota(q); err != nil {
 		t.Fatalf("PutQuota: %v", err)
+	}
+}
+
+type blockedHistoryStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *blockedHistoryStore) AppendMetric(m store.Metric) error {
+	close(s.entered)
+	<-s.release
+	return s.Store.AppendMetric(m)
+}
+
+type orderedBlockedHistoryStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *orderedBlockedHistoryStore) AppendMetric(m store.Metric) error {
+	blocked := false
+	s.once.Do(func() {
+		blocked = true
+		close(s.entered)
+	})
+	if blocked {
+		<-s.release
+	}
+	return s.Store.AppendMetric(m)
+}
+
+type failFirstHistoryStore struct {
+	store.Store
+	once sync.Once
+}
+
+func (s *failFirstHistoryStore) AppendMetric(m store.Metric) error {
+	failed := false
+	s.once.Do(func() { failed = true })
+	if failed {
+		return errors.New("injected history persistence failure")
+	}
+	return s.Store.AppendMetric(m)
+}
+
+type appliedConfigRunner struct {
+	awg.Runner
+	path  string
+	peers map[string]bool
+}
+
+func (r *appliedConfigRunner) Output(ctx context.Context, stdin, name string, args ...string) ([]byte, error) {
+	out, err := r.Runner.Output(ctx, stdin, name, args...)
+	if err != nil || name != "bash" || len(args) != 2 || !strings.Contains(args[1], "syncconf") {
+		return out, err
+	}
+	data, err := os.ReadFile(r.path)
+	if err != nil {
+		return out, err
+	}
+	conf, err := awg.ParseConf(data)
+	if err != nil {
+		return out, err
+	}
+	r.peers = make(map[string]bool)
+	for _, peer := range conf.Peers() {
+		r.peers[peer.PublicKey] = true
+	}
+	return out, nil
+}
+
+func TestQuotaDisablePrecedesBlockedHistoryPersistence(t *testing.T) {
+	h := newHarness(t)
+	id, pub := "aaaaaaaaaaaaaaa1", "PUB1"
+	h.addClient(id, "10.8.1.5", pub, true)
+	mustQuota(t, h.st, store.Quota{ClientID: id, LimitBytes: 1000, Period: store.QuotaPeriodNone, PeriodStart: h.time()})
+	h.setCounters(pub, 0, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.advance(5 * time.Second)
+	h.setCounters(pub, 1500, 0)
+	delayed := &blockedHistoryStore{Store: h.st, entered: make(chan struct{}), release: make(chan struct{})}
+	h.svc.st = delayed
+	h.tcf.ResetCalls()
+	done := make(chan error, 1)
+	go func() { done <- h.svc.Tick(context.Background()) }()
+	<-delayed.entered
+	if h.tcf.CountCommand("tc qdisc show dev awg0") == 0 {
+		close(delayed.release)
+		<-done
+		t.Fatal("tc reconciliation did not run before history persistence blocked")
+	}
+	released := false
+	defer func() {
+		if !released {
+			close(delayed.release)
+		}
+	}()
+	config, err := os.ReadFile(h.confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(config), "peer: "+pub) || h.client(id).Enabled ||
+		h.quota(id).Used() != 1500 || !h.quota(id).AutoDisabled {
+		t.Fatalf("quota enforcement not complete before history persistence: config=%s client=%+v quota=%+v", config, h.client(id), h.quota(id))
+	}
+	if counters, _, err := h.st.GetCounters(id); err != nil || counters.RXBytes != 1500 {
+		t.Fatalf("accounting counters = %+v, err=%v", counters, err)
+	}
+	close(delayed.release)
+	released = true
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour))
+	if err != nil || len(metrics) != 1 {
+		t.Fatalf("history metrics = %d, err=%v; want one persisted point", len(metrics), err)
+	}
+}
+
+func TestQuotaConfigApplyAndTCRecoveryPrecedeBlockedHistory(t *testing.T) {
+	h := newHarness(t)
+	limited, err := h.svc.cl.Create(context.Background(), clients.CreateInput{Name: "limited"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, err := h.svc.cl.Create(context.Background(), clients.CreateInput{Name: "retained"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.peers = append(h.peers,
+		peerFixture{pub: limited.PublicKey, ip: limited.VPNIP},
+		peerFixture{pub: retained.PublicKey, ip: retained.VPNIP})
+	h.syncAwg()
+	lim := h.seedChain(limited.ID, limited.VPNIP, 3, 2)
+	keep := h.seedChain(retained.ID, retained.VPNIP, 4, 1)
+	applied := &appliedConfigRunner{Runner: h.fake, path: h.confPath}
+	h.svc.rt.Runner = applied
+	h.setCounters(limited.PublicKey, 0, 0)
+	h.setCounters(retained.PublicKey, 0, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mustQuota(t, h.st, store.Quota{ClientID: limited.ID, LimitBytes: 1000,
+		Period: store.QuotaPeriodNone, PeriodStart: h.time()})
+	h.advance(5 * time.Second)
+	h.setCounters(limited.PublicKey, 1500, 0)
+	delayed := &blockedHistoryStore{Store: h.st, entered: make(chan struct{}), release: make(chan struct{})}
+	h.svc.st = delayed
+	h.simulateIfaceRecreate()
+	done := make(chan error, 1)
+	go func() { done <- h.svc.Tick(context.Background()) }()
+	<-delayed.entered
+	defer func() {
+		select {
+		case <-delayed.release:
+		default:
+			close(delayed.release)
+		}
+	}()
+	config, err := os.ReadFile(h.confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(config), "PublicKey = "+limited.PublicKey) || !strings.Contains(string(config), "PublicKey = "+retained.PublicKey) {
+		t.Fatalf("serialized peer config = %s", config)
+	}
+	if applied.peers[limited.PublicKey] || !applied.peers[retained.PublicKey] {
+		t.Fatalf("successful syncconf applied peers = %v", applied.peers)
+	}
+	if client, quota := h.client(limited.ID), h.quota(limited.ID); client.Enabled || !quota.AutoDisabled || quota.Used() != 1500 {
+		t.Fatalf("quota enforcement = client %+v quota %+v", client, quota)
+	}
+	if counters, _, err := h.st.GetCounters(limited.ID); err != nil || counters.RXBytes != 1500 {
+		t.Fatalf("accounting counters = %+v, err=%v", counters, err)
+	}
+	if rates := h.tcf.ClassRates(awg.DefaultInterface); rates[lim.ClassID] != "" || rates[keep.ClassID] == "" {
+		t.Fatalf("tc classes after interface recovery = %v, want retained class %d only", rates, keep.ClassID)
+	}
+	close(delayed.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour))
+	if err != nil || len(metrics) != 1 {
+		t.Fatalf("released history = %d metrics, err=%v", len(metrics), err)
+	}
+}
+
+func TestConcurrentTicksKeepHistoryOrderWithoutBlockingQuota(t *testing.T) {
+	h := newHarness(t)
+	id, pub := "aaaaaaaaaaaaaaa1", "PUB1"
+	h.addClient(id, "10.8.1.5", pub, true)
+	if err := h.svc.cl.SetEnabled(context.Background(), id, true); err != nil {
+		t.Fatal(err)
+	}
+	mustQuota(t, h.st, store.Quota{ClientID: id, LimitBytes: 1_000_000,
+		Period: store.QuotaPeriodNone, PeriodStart: h.time()})
+	h.setCounters(pub, 0, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	delayed := &orderedBlockedHistoryStore{
+		Store: h.st, entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	h.svc.st = delayed
+	h.advance(5 * time.Second)
+	h.setCounters(pub, 625_000, 0)
+	first := make(chan error, 1)
+	go func() { first <- h.svc.Tick(context.Background()) }()
+	<-delayed.entered
+
+	h.advance(5 * time.Second)
+	h.setCounters(pub, 1_250_000, 0)
+	second := make(chan error, 1)
+	go func() { second <- h.svc.Tick(context.Background()) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		client := h.client(id)
+		quota := h.quota(id)
+		if !client.Enabled && quota.AutoDisabled && quota.Used() == 1_250_000 {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(delayed.release)
+			t.Fatalf("second tick did not account and disable client while first history append was blocked: client=%+v quota=%+v",
+				h.client(id), h.quota(id))
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	close(delayed.release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) != 2 || !metrics[0].Ts.Equal(h.time().Add(-5*time.Second)) ||
+		!metrics[1].Ts.Equal(h.time()) || metrics[0].RxBps != 1_000_000 ||
+		metrics[1].RxBps != 1_000_000 {
+		t.Fatalf("concurrent tick history = %+v; want ordered 1Mbps points at t+5s and t+10s", metrics)
+	}
+}
+
+func TestHistoryPersistenceFailureDoesNotBlockLaterTicks(t *testing.T) {
+	h := newHarness(t)
+	id, pub := "aaaaaaaaaaaaaaa1", "PUB1"
+	h.addClient(id, "10.8.1.5", pub, true)
+	h.setCounters(pub, 0, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	failing := &failFirstHistoryStore{Store: h.st}
+	h.svc.st = failing
+	h.advance(5 * time.Second)
+	h.setCounters(pub, 625_000, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatalf("tick with best-effort history failure: %v", err)
+	}
+
+	h.advance(5 * time.Second)
+	h.setCounters(pub, 1_250_000, 0)
+	if err := h.svc.Tick(context.Background()); err != nil {
+		t.Fatalf("tick after history failure: %v", err)
+	}
+	metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) != 1 || !metrics[0].Ts.Equal(h.time()) || metrics[0].RxBps != 1_000_000 {
+		t.Fatalf("history after persistence recovery = %+v; want one 1Mbps point at latest tick", metrics)
 	}
 }
 

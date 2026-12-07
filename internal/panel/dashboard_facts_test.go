@@ -116,6 +116,9 @@ func TestDashboardClientCountsDistinguishEnabledAndOnline(t *testing.T) {
 // traffic.Rates(); до первого успешного тика — ноль.
 func TestDashboardTrafficSampleTime(t *testing.T) {
 	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	// A zero-peer interface is a measured zero only when show all confirms the
+	// interface exists; an empty command response is incomplete membership.
+	e.fakeAWG.ShowAll = "interface: awg0\n"
 
 	data := dashboardFacts(t, e)
 	if data.Traffic.CountersOK || !data.Traffic.At.IsZero() {
@@ -145,4 +148,5 @@ func TestDashboardTrafficSampleTime(t *testing.T) {
 	if !data.Traffic.RateAvailable || data.Traffic.RxBps != 0 || data.Traffic.TxBps != 0 {
 		t.Errorf("stable zero counters must be a measured zero rate: %+v", data.Traffic)
 	}
+
 }

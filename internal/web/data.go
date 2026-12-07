@@ -120,6 +120,7 @@ type TrafficStats struct {
 	RxBps         uint64
 	TxBps         uint64
 	CountersOK    bool
+	TotalsKnown   bool
 	RateAvailable bool
 	RateAt        time.Time
 	// At — время последнего успешного опроса счётчиков (traffic.Rates().At);

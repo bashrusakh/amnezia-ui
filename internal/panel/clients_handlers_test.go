@@ -203,6 +203,25 @@ func TestClientLifecycleViaHTTP(t *testing.T) {
 	}
 }
 
+func TestMonitoringFragmentDoesNotConsumeSessionFlash(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	e.createClient(t, sess, url.Values{"name": {"flash-owner"}})
+
+	// A polling request in another tab must not consume the POST's flash.
+	if rec := e.do("GET", "/monitoring/fragment", nil, sess); rec.Code != http.StatusOK {
+		t.Fatalf("fragment = %d: %s", rec.Code, rec.Body.String())
+	}
+	page := e.do("GET", "/clients", nil, sess)
+	want := i18n.T(i18n.LangRU, "flash.client_created")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), want) {
+		t.Fatalf("GET /clients after fragment = %d, missing flash %q", page.Code, want)
+	}
+	if again := e.do("GET", "/clients", nil, sess); strings.Contains(again.Body.String(), want) {
+		t.Fatal("flash was not consumed exactly once by ordinary page")
+	}
+}
+
 // TestClientExportEndpoints — экспорт §4.3: .conf (официальное имя), ссылка
 // vpn://, PNG QR (payload = ТЕКСТ .conf, а не vpn:// — QR-парсеры приложений
 // принимают wg-quick INI) и ZIP.

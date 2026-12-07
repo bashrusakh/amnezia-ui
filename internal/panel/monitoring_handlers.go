@@ -19,7 +19,7 @@ import (
 
 // handleMonitoring — GET /monitoring: страница §10 (HTML-шаблон — зона 5.2).
 func (a *App) handleMonitoring(w http.ResponseWriter, r *http.Request) {
-	data, err := a.monitoringData(r)
+	data, err := a.monitoringData(r, true)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -32,7 +32,7 @@ func (a *App) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 // handleMonitoringFragment — GET /monitoring/fragment: компактный HTML для
 // обновления текущих фактов Monitoring; JSON polling endpoint остается отдельным.
 func (a *App) handleMonitoringFragment(w http.ResponseWriter, r *http.Request) {
-	data, err := a.monitoringData(r)
+	data, err := a.monitoringData(r, false)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -50,7 +50,7 @@ func (a *App) handleMonitoringFragment(w http.ResponseWriter, r *http.Request) {
 
 // monitoringData — данные страницы из снимка домена (свежий опрос + скорости
 // последнего тика + история).
-func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
+func (a *App) monitoringData(r *http.Request, includeBase bool) (web.MonitoringData, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
 	defer cancel()
 	snap, err := a.traffic.Snapshot(ctx)
@@ -75,8 +75,7 @@ func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
 		history = append(history, web.MetricPoint{Ts: m.Ts, RxBps: m.RxBps, TxBps: m.TxBps})
 	}
 
-	return web.MonitoringData{
-		Base:            a.baseFor(r, web.PageMonitoring),
+	data := web.MonitoringData{
 		RuntimeOK:       snap.RuntimeOK,
 		Interface:       web.MonitorInterface{Known: snap.Interface.Known, Present: snap.Interface.Present, Name: snap.Interface.Name, ListenPort: snap.Interface.ListenPort, Peers: snap.Interface.Peers},
 		Server:          a.trafficStats(snap.Totals),
@@ -85,7 +84,11 @@ func (a *App) monitoringData(r *http.Request) (web.MonitoringData, error) {
 		HistoryInterval: snap.HistoryInterval,
 		OnlineThreshold: snap.OnlineThreshold,
 		GeneratedAt:     snap.GeneratedAt,
-	}, nil
+	}
+	if includeBase {
+		data.Base = a.baseFor(r, web.PageMonitoring)
+	}
+	return data, nil
 }
 
 // trafficStats — сводка счётчиков/скоростей сервера в модель страницы
@@ -95,6 +98,7 @@ func (a *App) trafficStats(r traffic.Rates) web.TrafficStats {
 		RXBytes: r.RXBytes, TXBytes: r.TXBytes,
 		RxBps: r.RxBps, TxBps: r.TxBps,
 		CountersOK:    r.OK,
+		TotalsKnown:   r.TotalsKnown,
 		RateAvailable: r.RateAvailable,
 		RateAt:        r.RateAt,
 		At:            r.At,
