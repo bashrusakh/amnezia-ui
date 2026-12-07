@@ -5292,6 +5292,24 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
+// TestPanelCSSFramedTextFormat — binding-правило пользователя 2026-12-08
+// (live-testing feedback: «рамка вокруг текста должна быть единого формата во
+// всем проекте»; docs §4.1): единый формат рамки для .server-chip/.badge/
+// .freshness закреплён вместе с измеренным отступлением чипа (8px-отступ не
+// укладывается в одну строку готовности на RU 768; конфликт и варианты
+// решения — docs §4.1), чтобы отступление не «включилось» молча до решения
+// владельца.
+func TestPanelCSSFramedTextFormat(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "framed-text-format", string(raw), []string{
+		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+		".server-chip { padding: 0 2px; }",
+	})
+}
+
 // TestAccessibilityFixes — правки блокирующих a11y-находок независимого
 // ревью: B1 — фокус/открытые <details> переживают 10-секундный swap
 // #dash-status (контракт polling не менялся, паузы опроса нет); B3 —

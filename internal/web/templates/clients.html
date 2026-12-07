@@ -7,23 +7,6 @@
 <header class="page-head">
   <h1>{{t "clients.title"}}</h1>
   <div class="page-actions">
-    <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
-      <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
-      <form class="form" method="post" action="/clients">
-        {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-        <label class="field">
-          <span class="field-label">{{t "field.name"}}</span>
-          <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
-          {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
-        </label>
-        <label class="field">
-          <span class="field-label">{{t "field.notes"}}</span>
-          <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
-          {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
-        </label>
-        <button class="btn btn-primary btn-sm" type="submit">{{t "clients.create_submit"}}</button>
-      </form>
-    </details>
     <a class="btn btn-sm" href="/clients/zip" download="amnezia-clients.zip" data-export="zip" data-filename="amnezia-clients.zip">{{t "clients.export_zip"}}</a>
   </div>
 </header>
@@ -34,6 +17,24 @@
   <h2 class="sr-only" id="clients-list-title">{{t "clients.list_title"}}</h2>
 
   <noscript><p class="state-note">{{t "clients.no_js"}}</p></noscript>
+
+  <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
+    <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
+    <form class="form" method="post" action="/clients">
+      {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+      <label class="field">
+        <span class="field-label">{{t "field.name"}}</span>
+        <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
+        {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
+      </label>
+      <label class="field">
+        <span class="field-label">{{t "field.notes"}}</span>
+        <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
+        {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
+      </label>
+      <button class="btn btn-primary btn-sm" type="submit">{{t "clients.create_submit"}}</button>
+    </form>
+  </details>
 
   <div class="clients-toolbar">
     <input class="input" type="search" id="clients-search" placeholder="{{t "clients.search_placeholder"}}" aria-label="{{t "clients.search_label"}}" autocomplete="off">

@@ -406,7 +406,7 @@ body.is-minimal .page-container {
 /* ---------- Бейджи ---------- */
 .badge {
   display: inline-block;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 10px; font-weight: 550;
   border: 1px solid transparent;
@@ -723,10 +723,14 @@ dialog.modal .field { margin-top: 8px; }
 
 /* ---------- Раздел Clients (Этап 3, пакет P3: ростер строк) ---------- */
 
-/* Создание — disclosure в шапке: summary как primary-кнопка с шевроном;
-   форма раскрывается в колонке actions. Открыт сервером при ошибке создания
-   или пустом списке; без JS — нативный <details>. */
-.create-client { display: block; }
+/* Создание — disclosure во главе композиции списка (.clients-panel, первый
+   блок над тулбаром): summary как primary-кнопка с шевроном, открытая
+   форма — ограниченный блок в потоке на общей левой кромке композиции.
+   Popover-форма ≥640px устранена по feedback live-тестирования 2026-12-08
+   («список и поле создания нового налазят друг на друга»): форма и список —
+   одна композиция, наложения нет ни на одной ширине. Открыт сервером при
+   ошибке создания или пустом списке; без JS — нативный <details>. */
+.create-client { display: block; width: min(100%, 404px); }
 .create-client > summary {
   display: inline-flex; align-items: center; gap: 7px;
   list-style: none;
@@ -741,28 +745,14 @@ dialog.modal .field { margin-top: 8px; }
   transition: transform var(--transition);
 }
 .create-client[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
-.create-client[open] > summary { margin-bottom: 10px; }
-.create-client .form { width: min(100%, 380px); }
-
-/* Десктоп ≥640px (шапка уже в две колонки): открытая форма создания —
-   компактный popover под summary у правого края .page-actions: не расширяет
-   узкую колонку actions и не толкает lede, лежит поверх страницы (z-index 40,
-   без тени). ≤639px — статика во всю ширину под summary. */
-@media (min-width: 640px) {
-  .page-actions { position: relative; }
-  .create-client[open] > summary { margin-bottom: 0; }
-  .create-client[open] .form {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 8px);
-    width: min(360px, calc(100vw - 32px));
-    padding: 16px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    z-index: 40;
-  }
+.create-client[open] {
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
+.create-client[open] > summary { margin-bottom: 10px; }
+.create-client .form { width: 100%; }
 
 .clients-toolbar {
   display: flex; flex-wrap: wrap; gap: 10px;
@@ -1192,9 +1182,8 @@ summary.btn::-webkit-details-marker { display: none; }
   body.is-minimal .page-container { padding: 20px 14px; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
   .page-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
-  /* Create-disclosure во всю ширину: иначе .create-client — auto-ширина
-     flex-item, и форма раскрывается на ширину summary, а не страницы. */
-  .page-actions > .create-client { width: 100%; }
+  /* Create-disclosure теперь живёт в композиции списка (не в .page-actions):
+     во всю ширину он остаётся и без этих правил. */
   .clients-count { margin-left: 0; }
 }
 
@@ -1301,7 +1290,7 @@ summary.btn::-webkit-details-marker { display: none; }
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  padding: 5px 10px;
+  padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -1836,7 +1825,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .server-chip {
   display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 1px;
-  min-width: 0; min-height: 24px; padding: 0 2px;
+  min-width: 0; min-height: 24px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface);
   font-size: 12px; line-height: 1; white-space: nowrap;
@@ -1989,8 +1978,6 @@ summary.btn::-webkit-details-marker { display: none; }
   .page-container { padding: 16px 14px 36px; gap: 12px; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
   .page-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
-  .page-actions > .create-client { width: auto; }
-  .page-actions > .create-client[open] { width: 100%; }
   .server-chips { grid-column: 1; grid-row: auto; }
   /* 2×2 wrap band below 768px: the one-line readiness strip is a ≥768px
      requirement (tablet density decision); 640–767 must wrap, not overflow. */
@@ -2163,3 +2150,25 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .settings-page .input-unit-tag,
 .settings-page .group-legend,
 .settings-about .kv dt { color: var(--text); }
+
+/* ---------- Framed text: единый формат рамки (правило пользователя) ----------
+   Правило пользователя 2026-12-08 по итогам live-тестирования: «рамка вокруг
+   текста должна быть единого формата во всем проекте» (docs §4.1). Один
+   владелец формата для всего framed text (.server-chip, .badge, .freshness):
+   граница 1px solid (нейтрально — --border; статусные варианты несут свой
+   семантический цвет границы), радиус 999px, отступ 2px 8px, min-height 24px,
+   текст — --type-xs (12px). */
+.server-chip, .badge, .freshness {
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  padding: 2px 8px;
+  min-height: 24px;
+  font-size: var(--type-xs);
+}
+/* Измеренное отступление до решения владельца (fixture-замер 8 декабря 2026):
+   8px-отступ чипа не помещает полосу готовности в одну строку ≤40px на RU 768
+   (missing-endpoint + «Неизвестно»): +36px переполнения box полосы и 14px
+   page hscroll против принятого containment-края 1–2px. Чип держит прежний
+   отступ 0 2px; варианты решения — docs §4.1. */
+.server-chip { padding: 0 2px; }

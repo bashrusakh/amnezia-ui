@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"amnezia-ui/internal/awg"
+	"amnezia-ui/internal/clients"
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/store"
 	"amnezia-ui/internal/web"
@@ -229,8 +230,19 @@ func tText(lang, key string, args ...any) string { return i18n.T(lang, key, args
 // eventMessage — перевод события по стабильному Type через каталог (контракт
 // §7: Message переводит вызывающая сторона через i18n.T). Detail содержит
 // только нейтральные параметры события и подставляется в шаблон ключа
-// event.<type>.
+// event.<type>. Особый случай: config_apply_failed может нести нейтральный
+// маркер класса причины (clients.SplitApplyDetail) — класс называется ключом
+// event.<type>_<cause>, в слот %s идёт имя операции; записи без маркера
+// рендерятся как раньше.
 func eventMessage(lang string, ev store.Event) string {
+	if ev.Type == store.EventConfigApplyFailed {
+		if op, cause := clients.SplitApplyDetail(ev.Detail); cause != "" {
+			if key := "event." + ev.Type + "_" + cause; i18n.Has(lang, key) {
+				return tText(lang, key, op)
+			}
+			return tText(lang, "event."+ev.Type, op)
+		}
+	}
 	return tText(lang, "event."+ev.Type, ev.Detail)
 }
 

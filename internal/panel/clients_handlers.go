@@ -156,7 +156,7 @@ func (a *App) handleClientCreate(w http.ResponseWriter, r *http.Request) {
 
 	client, err := a.clients.Create(r.Context(), clients.CreateInput{Name: name, Notes: notes})
 	if err != nil {
-		if errs := clientFormErrors(lang, err); errs != nil {
+		if errs := clientCreateFormErrors(lang, err); errs != nil {
 			a.renderClients(w, r, name, notes, errs)
 			return
 		}
@@ -430,8 +430,9 @@ func validateClientForm(lang, name string) map[string]string {
 // быть различимы для администратора (ТЗ §13), тексты не содержат деталей
 // конфига (ни raw-значения Address, ни ключей). Известный операционный сбой
 // применения/commit (ErrMutationFailed) → общий _form без деталей причины;
-// специфичные классы (ErrNoConfig и т.п.) проверяются раньше и сохраняют свои
-// сообщения.
+// распознанный класс причины «интерфейс недоступен» (envErrorKey) называет
+// КЛАСС причины, но тоже без сырых деталей команды (ТЗ §13); специфичные
+// классы (ErrNoConfig и т.п.) проверяются раньше и сохраняют свои сообщения.
 func clientFormErrors(lang string, err error) map[string]string {
 	t := func(key string) string { return i18n.T(lang, key) }
 	switch {
@@ -449,12 +450,24 @@ func clientFormErrors(lang string, err error) map[string]string {
 		return map[string]string{"_form": t("flash.error")}
 	case envErrorKey(err) != "":
 		// environment-классы 6.1d (ErrKeygen/ErrServerKeysMissing/ErrConfFormat/
-		// store.ErrRead) — до ErrMutationFailed: цепочка failApply может нести
-		// и класс сбоя, и его причину; показывается причина.
+		// store.ErrRead) и распознанный класс причины «интерфейс недоступен» —
+		// до ErrMutationFailed: цепочка failApply может нести и класс сбоя, и
+		// его причину; показывается причина (класс), без сырых деталей.
 		return map[string]string{"_form": t(envErrorKey(err))}
 	case errors.Is(err, clients.ErrMutationFailed):
 		return map[string]string{"_form": t("err.apply_failed")}
 	default:
 		return nil
 	}
+}
+
+// clientCreateFormErrors — ошибки формы создания: распознанный класс причины
+// «интерфейс недоступен» называет исход операции по решению пользователя
+// («Клиент не создан» — атомарность A7 сохранена); остальные классы — общая
+// классификация clientFormErrors.
+func clientCreateFormErrors(lang string, err error) map[string]string {
+	if errors.Is(err, clients.ErrInterfaceUnavailable) {
+		return map[string]string{"_form": i18n.T(lang, "err.apply_failed_interface_unavailable_create")}
+	}
+	return clientFormErrors(lang, err)
 }

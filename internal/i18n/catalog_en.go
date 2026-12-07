@@ -93,6 +93,12 @@ var catalogEN = map[string]string{
 	"err.conf_format":         "The awg0.conf configuration file is corrupted or has an invalid format — fix the file or restore a backup.",
 	"err.store_read":          "Could not read the panel data — try again. Details are recorded in the log.",
 
+	// Recognized apply-failure cause class "interface unavailable" (user
+	// decision): the CAUSE CLASS is named, technical command details (stderr)
+	// stay in the log (TZ §13).
+	"err.apply_failed_interface_unavailable":        "Failed to apply configuration: interface awg0 is unavailable. The changes were not applied.",
+	"err.apply_failed_interface_unavailable_create": "Failed to apply configuration: interface awg0 is unavailable. The client was not created.",
+
 	"err.server.port":           "UDP port: an integer from 1 to 65535.",
 	"err.server.address":        "VPN subnet: an IPv4 address with a prefix length, e.g. 10.8.1.1/24 (prefix 1–30).",
 	"err.server.subnet_locked":  "Subnet change rejected: the container's firewall rules are bound to the current subnet at image build time. Only the server address inside the same subnet can be changed.",
@@ -194,6 +200,10 @@ var catalogEN = map[string]string{
 	"event.tc_restore_failed":             "Failed to restore tc rules (%s)",
 	"event.backup_restored":               "Backup restore completed, clients: %s",
 	"event.backup_apply_failed":           "Data restored, but the configuration was not applied (%s)",
+
+	// Cause class "interface unavailable" of the config_apply_failed event
+	// (Detail = operation|interface_unavailable, see clients.SplitApplyDetail).
+	"event.config_apply_failed_interface_unavailable": "Failed to apply configuration: interface awg0 is unavailable (%s)",
 
 	"clients.title":              "Clients",
 	"clients.sub":                "VPN clients and their parameters",
