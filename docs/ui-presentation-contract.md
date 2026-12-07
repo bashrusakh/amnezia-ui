@@ -476,7 +476,7 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
     флага нет. Причины — sr-only «Близко к лимиту» / «Автоотключён»; статус
     автоотключённой строки остаётся «Отключён». Без квоты видимого значения
     и полосы нет, причина — sr-only «Квота не задана». Строки лимита и
-    квоты — один компактный масштаб 11px;
+    квоты — один компактный масштаб 12px (`--type-xs`);
   - `.row-delivery` — колонка действий **156px** (в ужатой сетке 768–860 —
     152px); `.conf` (ссылка с
     `download`), миниатюра QR (без JS — переход на изображение), `vpn://` и
@@ -505,8 +505,8 @@ JS не используют — `.grid`/`.grid-stats`/`.grid-two`/`.grid-settin
   `ui-measurements.md`). Парные поля
   стоят рядом в `.manage-fields` (две колонки): Download/Upload и
   «Лимит, ГБ»/«Период сброса» — в том числе на 390px. Ритм: заголовки
-  блоков 12px normal-case 600, labels 11px, inputs 32px, textarea `rows=2`,
-  кнопки 24px, hints 10px (в текущем manage-теле не выводятся).
+  блоков 12px normal-case 600, labels 12px, inputs 32px, textarea `rows=2`,
+  кнопки 24px, hints 12px (в текущем manage-теле не выводятся).
 - **Доступные имена manage.** Три формы названы `Доступ`,
   `Ограничение скорости`, `Лимит трафика` (`Access`, `Rate limit`,
   `Traffic limit`); их save-кнопки — `Сохранить доступ`,
@@ -701,8 +701,10 @@ appearance) и одна ниже; monitoring/backup/restore/about идут `.set
 формы/поля/ids/ARIA сохранены.
 
 **Ритм и иерархия.** `.section-title` — 12px, normal-case, 600 (не uppercase);
-`.group-legend` — 10px uppercase, letter-spacing 0.05em, margin 11px 0 5px;
-`.field-label` — 11px. Вертикальные зазоры: title→label 10px, label→input 4px,
+`.group-legend` — 12px uppercase, letter-spacing 0.05em, margin 11px 0 5px;
+`.field-label` — 12px (единый масштаб `--type-xs`; значения до
+type-scale-нормализации — stale, см. [`ui-measurements.md`](ui-measurements.md)
+§2.3). Вертикальные зазоры: title→label 10px, label→input 4px,
 input→hint 4px, hint→legend 9px, legend→label 5px. Отдельной legend
 `СТАТУС ONLINE` нет: порог — поле `Порог online` (`.field-label`) вне
 fieldset; единственная group legend в monitoring — `ХРАНЕНИЕ ДАННЫХ`. Uppercase

@@ -1736,7 +1736,7 @@ summary.btn::-webkit-details-marker { display: none; }
   justify-content: flex-start; gap: 4px; min-width: 0;
   padding-right: 26px;
 }
-.row-delivery .btn { padding: 2px 4px; font-size: 10px; }
+.row-delivery .btn { padding: 2px 4px; font-size: var(--type-xs); }
 .row-delivery .mono { font-size: max(12px, 1em); }
 .row-delivery form { display: flex; margin: 0; }
 .row-delete-disclosure {
