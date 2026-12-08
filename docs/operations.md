@@ -1,42 +1,42 @@
-# Эксплуатационные заметки
+# Operations notes
 
-Операционные факты, которые не входят в README (витрина) и в контракты `docs/templates-contract.md` / `docs/integration-decisions.md`.
+Operational facts that are not covered by the README (showcase) or by the `docs/templates-contract.md` / `docs/integration-decisions.md` contracts.
 
-## Persistence: что переживает пересоздание контейнера
+## Persistence: what survives container recreation
 
-Volume состояния — `/opt/amnezia/awg` (по умолчанию `amnezia-ui-state`).
+The state volume is `/opt/amnezia/awg` (default `amnezia-ui-state`).
 
-| Переживает | Не переживает |
+| Survives | Does not survive |
 |---|---|
-| store панели (`panel/panel.db`): клиенты, настройки, квоты/лимиты, журнал событий | HTTP-сессии панели (in-memory) — после пересоздания нужен вход заново |
-| `awg0.conf` и файлы ключей сервера (`*.key`) | `tc`-правила и сам интерфейс awg0 — восстанавливаются **автоматически** при старте (`awg-quick` → интерфейс, `RestoreAfterRestart`/тик `ReconcileTC` → цепочка лимитов) |
+| panel store (`panel/panel.db`): clients, settings, quotas/limits, event log | panel HTTP sessions (in-memory) — sign in again after recreation |
+| `awg0.conf` and server key files (`*.key`) | `tc` rules and the awg0 interface itself — restored **automatically** on startup (`awg-quick` → interface, `RestoreAfterRestart`/`ReconcileTC` tick → limit chain) |
 
-## Backup-архив
+## Backup archive
 
-- Архив содержит **приватные ключи сервера и клиентов и PSK** — храните его как секрет: права 0600, без публикации.
-- Bootstrap-токен и история метрик в архив не входят; сообщения об ошибках архива общие, без состава содержимого.
-- Восстановление гасит **все** сессии панели — вход заново.
-- На новом (чистом) контейнере: сначала первичная настройка панели, затем загрузка архива — состояние воспроизводится без ручного переноса файлов.
+- The archive contains **the server and client private keys and the PSK** — treat it as a secret: permissions 0600, never publish it.
+- The bootstrap token and metrics history are not included in the archive; archive error messages are generic and do not describe the contents.
+- Restore terminates **all** panel sessions — sign in again.
+- On a new (clean) container: complete the initial panel setup first, then upload the archive — the state is reproduced without manually moving files.
 
-## Ручные peer вне конфига панели
+## Manual peers outside the panel config
 
-Peer, добавленный в интерфейс вручную мимо `awg0.conf` панели, **не сохраняется**: следующая мутация панели применяет `awg0.conf` как источник истины (семантика `awg syncconf`) и убирает его из интерфейса; резерв его адреса в аллокаторе действует до тех пор.
+A peer added to the interface manually, bypassing the panel's `awg0.conf`, **is not preserved**: the next panel mutation applies `awg0.conf` as the source of truth (`awg syncconf` semantics) and removes it from the interface; its address reservation in the allocator remains until then.
 
-## AllowedIPs клиента и LAN
+## Client AllowedIPs and the LAN
 
-AllowedIPs выданного `.conf` по умолчанию — `0.0.0.0/0`. Он **не должен пересекаться с LAN-подсетью клиента**: при пересечении `ip route add` у клиента падает и `awg-quick` удаляет интерфейс — сузите AllowedIPs на клиенте до нужных подсетей перед подключением.
+The default AllowedIPs of an issued `.conf` is `0.0.0.0/0`. It **must not overlap the client's LAN subnet**: on overlap, `ip route add` fails on the client and `awg-quick` removes the interface — narrow AllowedIPs on the client to the required subnets before connecting.
 
 ## SERVER_ENDPOINT
 
-Экспорт вшивает в клиентские конфиги адрес **VPN-сервера** (UDP-порт `AWG_SERVER_PORT` снаружи), а не адрес панели. Формат — `host` или `host:port` (port override для сценария DNAT); схема и путь недопустимы. Без указанного значения (переменная окружения или настройка панели `endpoint`) экспорт отвечает 409. `scripts/run-container.sh` переменную не пробрасывает — задавайте через `docker run -e`.
+Export embeds the **VPN server** address into client configurations (UDP port `AWG_SERVER_PORT` externally), not the panel address. The format is `host` or `host:port` (port override for the DNAT scenario); a scheme and path are not allowed. Without a configured value (environment variable or the panel setting `endpoint`), export responds 409. `scripts/run-container.sh` does not pass the variable through — set it with `docker run -e`.
 
-## Быстрая проверка
+## Quick check
 
 ```bash
-# статус awg-интерфейса (доступен всегда, без авторизации)
+# awg interface status (always available, no authentication)
 curl -s http://127.0.0.1:8080/status
 # → {"present":true,"listen_port":"55424","peers":0}
 
-# цепочка старта и диагностика
+# startup chain and diagnostics
 docker logs amnezia-ui
 ```

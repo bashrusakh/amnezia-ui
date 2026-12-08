@@ -1,2 +1,6 @@
 .graymatter/
 .openchamber/
+
+# Container state and local environment files (contain private keys and secrets)
+/amnezia-data/
+/env
