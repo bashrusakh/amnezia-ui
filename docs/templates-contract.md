@@ -210,7 +210,7 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 
 ### 11.5 Не покрыто пакетом 3.1 (зона 3.2 / смежные этапы)
 
-HTML-шаблон `/clients` (таблица, формы, кнопки QR/`.conf`/`vpn://`, рендер `Errors` и колонок) — пакет 3.2, включая QR-кнопку в UI. Настройки сервера и override DNS — Этап 4; порог online редактируется настройкой store, его UI-форма (вместе с политикой очистки истории/журнала) появилась в Этапе 5 — `POST /settings/monitoring`, §14.4. Live-импорт `vpn://` официальным клиентом остаётся открытым вопросом §16.8.
+HTML-шаблон `/clients` (таблица, формы, кнопки QR/`.conf`/`vpn://`, рендер `Errors` и колонок) — пакет 3.2, включая QR-кнопку в UI. Настройки сервера и override DNS — Этап 4; порог online редактируется настройкой store, его UI-форма (вместе с политикой очистки истории/журнала) появилась в Этапе 5 — `POST /settings/monitoring`, §14.3. Live-импорт `vpn://` официальным клиентом остаётся открытым вопросом §16.8.
 
 ## 12. Server (Этап 4, пакет 4.1)
 
@@ -491,9 +491,9 @@ web.TrafficStats += CountersOK bool             // false → нули не вы�
 ## 14. Monitoring (Этап 5, пакет 5.1)
 
 **Статус:** binding-контракт зоны 5.1 описывает данные Monitoring и настройки
-очистки (§10); его JSON-маршрут сохраняется как отдельный контракт. Текущий UI
-polling использует защищённый HTML-маршрут `/monitoring/fragment` (§14.2).
-Разделы §1–§13 не изменяются; шаблон `/monitoring` и подписи — зона 5.2.
+очистки (§10). Текущий UI polling использует защищённый HTML-маршрут
+`/monitoring/fragment` (§14.2). Разделы §1–§13 не изменяются; шаблон
+`/monitoring` и подписи — зона 5.2.
 
 ### 14.1 Go API
 
@@ -535,34 +535,13 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
 |---|---|---|---|---|
 | GET | `/monitoring` | — | 200 `MonitoringData` (только чтение) | сбой store → 500 |
 | GET | `/monitoring/fragment` | — | 200 HTML-фрагмент для UI polling, `Cache-Control: no-store` | сбой store/render → 500 |
-| GET | `/monitoring/data` | — | 200 JSON (§14.3), `Cache-Control: no-store`; сохранённый контракт для существующих потребителей | 500 |
 | POST | `/settings/monitoring` | `online_threshold_seconds`, `metrics_retention_hours`, `metrics_max_points`, `events_retention_hours`, `events_max_items` | **303 → `/settings`** + `flash.saved` (батч `PutSettings`, одна транзакция A7) | пусто → 200 `Monitoring.Errors[field]` = `err.required`; вне диапазона/не число → `err.form` (echo сохраняется); иначе 500 |
 
-Все три GET-маршрута защищены `requireAuth` и только читают данные. Страница
+Оба GET-маршрута защищены `requireAuth` и только читают данные. Страница
 остаётся полноценной серверной HTML-страницей без JavaScript; с JavaScript
-polling использует отдельный HTML-фрагмент `/monitoring/fragment`. JSON
-`/monitoring/data` остаётся отдельным read-only контрактом с прежней схемой
-§14.3; UI-фрагмент не заменяет и не меняет его.
+polling использует отдельный HTML-фрагмент `/monitoring/fragment`.
 
-### 14.3 JSON `GET /monitoring/data`
-
-```json
-{ "generated_at": "RFC3339", "runtime_ok": true,
-  "interface": {"present": true, "name": "awg0", "listen_port": "55424", "peers": 3},
-  "totals": {"counters_ok": true, "rx_bytes": 0, "tx_bytes": 0, "rx_bps": 0, "tx_bps": 0},
-  "clients": [{"id": "…16hex…", "name": "…", "vpn_ip": "…", "enabled": true,
-               "peer_present": true, "online": true, "handshake_ok": true,
-               "last_handshake_seconds": 5,
-               "upload_bytes": 0, "download_bytes": 0,
-               "upload_bps": 0, "download_bps": 0, "counters_ok": true}],
-  "history": [{"ts": "RFC3339", "rx_bps": 0, "tx_bps": 0}],
-  "history_interval_seconds": 5, "online_threshold_seconds": 180 }
-```
-
-Направления JSON: у сервера `rx/tx` (интерфейс), у клиентов
-`upload/download` (клиентская подпись, §13.1).
-
-### 14.4 Настройки порога и очистки (§10, §15.12)
+### 14.3 Настройки порога и очистки (§10, §15.12)
 
 | Поле формы | Ключ settings | Диапазон | Дефолт |
 |---|---|---|---|
@@ -577,7 +556,7 @@ polling использует отдельный HTML-фрагмент `/monitori
 ломается). Dashboard получает `TrafficStats` из снимка тика (`CountersOK` =
 свежесть опроса, §14.1).
 
-### 14.5 Не покрыто пакетом 5.1 (зона 5.2)
+### 14.4 Не покрыто пакетом 5.1 (зона 5.2)
 
 HTML-шаблоны `/monitoring` и правка `/clients`/`/settings` под новые поля
 модели (колонки limits/quota, бейдж `Percent`, бейджи `AutoDisabled`/`Warned`,
@@ -588,8 +567,7 @@ HTML-шаблоны `/monitoring` и правка `/clients`/`/settings` под 
 `clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`),
 график
 истории и polling-скрипт. Текущий UI polling использует
-`GET /monitoring/fragment`; JSON `GET /monitoring/data` остаётся отдельным
-контрактом для потребителей, которым нужен JSON.
+`GET /monitoring/fragment`.
 
 ## 15. Backup (Этап 6, пакет 6.1c)
 

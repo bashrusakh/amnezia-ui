@@ -414,7 +414,7 @@ func TestLegacyPerClientProjectionClearsMissingPeerOnSuccessfulTick(t *testing.T
 		CountersKnown: true, RateCountersKnown: true,
 	}, nil, start.Add(5*time.Second))
 	if got := h.svc.rateSnapshot().perClient[id].UpBps; got != 0 {
-		t.Fatalf("missing peer retained stale legacy JSON rate %d, want zero", got)
+		t.Fatalf("missing peer retained stale legacy numeric rate %d, want zero", got)
 	}
 }
 

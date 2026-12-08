@@ -2,9 +2,7 @@ package panel
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -68,7 +66,7 @@ func (r *firstStatusBarrier) Output(ctx context.Context, stdin, name string, arg
 	return r.base.Output(ctx, stdin, name, args...)
 }
 
-func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testing.T) {
+func TestMonitoringHandlerProbeOverlapKeepsTickAccounting(t *testing.T) {
 	barrier := &firstStatusBarrier{started: make(chan struct{}), release: make(chan struct{})}
 	e := newEnvWithRunner(t, nil, func(base awg.Runner) awg.Runner {
 		barrier.base = base
@@ -106,21 +104,20 @@ func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testin
 		t.Fatalf("tick precondition: runtime total RX=%d, want 625000; public key=%s", got, clientB.PublicKey)
 	}
 
-	readJSON := func() monitoringResponse {
+	readSnapshot := func() traffic.Snapshot {
 		t.Helper()
-		rec := e.do("GET", "/monitoring/data", nil, sess)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET monitoring data = %d: %s", rec.Code, rec.Body.String())
+		snap, err := e.traffic.Snapshot(context.Background())
+		if err != nil {
+			t.Fatalf("snapshot monitoring data: %v", err)
 		}
-		var got monitoringResponse
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-			t.Fatalf("decode monitoring data: %v", err)
-		}
-		return got
+		return snap
 	}
 	barrier.arm()
-	blockedRequest := make(chan monitoringResponse, 1)
-	go func() { blockedRequest <- readJSON() }()
+	blockedRequest := make(chan int, 1)
+	go func() {
+		rec := e.do("GET", "/monitoring/fragment", nil, sess)
+		blockedRequest <- rec.Code
+	}()
 	<-barrier.started
 
 	e.fakeAWG.Transfer = clientA.PublicKey + "\t0\t0\n" + clientB.PublicKey + "\t1250000\t0\n"
@@ -144,14 +141,17 @@ func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testin
 	barrier.mu.Lock()
 	barrier.lateTransfer = clientA.PublicKey + "\t0\t0\n" + clientB.PublicKey + "\t625000\t0\n"
 	barrier.mu.Unlock()
-	during := readJSON()
+	during := readSnapshot()
 	close(barrier.release)
-	after := <-blockedRequest
-	if during.Totals != after.Totals || len(during.Clients) != 2 || len(after.Clients) != 2 {
-		t.Fatalf("legacy numeric JSON changed across request completion: during=%+v after=%+v", during, after)
+	if code := <-blockedRequest; code != http.StatusOK {
+		t.Fatalf("blocked monitoring fragment = %d, want 200", code)
 	}
-	clientRows := func(data monitoringResponse) map[string]clientResponse {
-		rows := make(map[string]clientResponse, len(data.Clients))
+	after := readSnapshot()
+	if during.Totals != after.Totals || len(during.Clients) != 2 || len(after.Clients) != 2 {
+		t.Fatalf("numeric monitoring projection changed across request completion: during=%+v after=%+v", during, after)
+	}
+	clientRows := func(data traffic.Snapshot) map[string]traffic.ClientMon {
+		rows := make(map[string]traffic.ClientMon, len(data.Clients))
 		for _, row := range data.Clients {
 			rows[row.ID] = row
 		}
@@ -161,7 +161,7 @@ func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testin
 	if during.Totals.RXBytes != 1_250_000 || duringClients[idB].UploadBytes != 625_000 ||
 		afterClients[idB].UploadBytes != 1_250_000 || duringClients[idA].UploadBytes != 0 ||
 		afterClients[idA].UploadBytes != 0 {
-		t.Fatalf("Monitoring JSON must retain tick numeric projection: totals=%+v clients=%+v",
+		t.Fatalf("Monitoring must retain the tick numeric projection: totals=%+v clients=%+v",
 			during.Totals, duringClients)
 	}
 	if duringClients[idA].UploadBps != afterClients[idA].UploadBps ||
@@ -169,19 +169,15 @@ func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testin
 		t.Fatalf("request completion changed tick-based client rates: during=%+v after=%+v",
 			duringClients, afterClients)
 	}
-	final, err := e.traffic.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	finalByID := make(map[string]traffic.ClientMon, len(final.Clients))
-	for _, row := range final.Clients {
+	finalByID := make(map[string]traffic.ClientMon, len(after.Clients))
+	for _, row := range after.Clients {
 		finalByID[row.ID] = row
 	}
-	if len(final.Clients) != 2 || !finalByID[idA].RateAvailable || finalByID[idA].UploadBps != 0 {
-		t.Fatalf("unaffected peer's supported measured-zero rate was suppressed: %+v", final.Clients)
+	if len(after.Clients) != 2 || !finalByID[idA].RateAvailable || finalByID[idA].UploadBps != 0 {
+		t.Fatalf("unaffected peer's supported measured-zero rate was suppressed: %+v", after.Clients)
 	}
-	if finalByID[idB].RateAvailable || final.Totals.RateAvailable || final.Totals.TotalsKnown {
-		t.Fatalf("out-of-order peer observation must stale totals without invalidating independent zero: %+v", final)
+	if finalByID[idB].RateAvailable || after.Totals.RateAvailable || after.Totals.TotalsKnown {
+		t.Fatalf("out-of-order peer observation must stale totals without invalidating independent zero: %+v", after)
 	}
 	fragment := e.do("GET", "/monitoring/fragment", nil, sess)
 	if fragment.Code != http.StatusOK ||
@@ -193,14 +189,13 @@ func TestMonitoringHandlerProbeOverlapKeepsTickAccountingAndLegacyJSON(t *testin
 		t.Fatal(err)
 	}
 	if len(during.History) != len(metrics) {
-		t.Fatalf("JSON history count=%d, stored history=%d", len(during.History), len(metrics))
+		t.Fatalf("snapshot history count=%d, stored history=%d", len(during.History), len(metrics))
 	}
 	for i, metric := range metrics {
-		ts, err := time.Parse(time.RFC3339Nano, during.History[i].Ts)
-		if err != nil || !ts.Equal(metric.Ts.Truncate(time.Second)) || during.History[i].RxBps != metric.RxBps ||
+		if !during.History[i].Ts.Equal(metric.Ts) || during.History[i].RxBps != metric.RxBps ||
 			during.History[i].TxBps != metric.TxBps {
-			t.Fatalf("JSON history[%d]=%+v, stored metric=%+v parseErr=%v",
-				i, during.History[i], metric, err)
+			t.Fatalf("snapshot history[%d]=%+v, stored metric=%+v",
+				i, during.History[i], metric)
 		}
 	}
 
@@ -374,13 +369,13 @@ func TestClientLimitsAndQuotaRoutes(t *testing.T) {
 	}
 }
 
-// TestMonitoringRoutes — контракт §14.2: страница и JSON только читают,
-// requireAuth, JSON-форма фиксирована (polling).
+// TestMonitoringRoutes — контракт §14.2: страница и фрагмент только читают,
+// requireAuth; фрагмент — HTML для polling.
 func TestMonitoringRoutes(t *testing.T) {
 	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
 	sess := e.completeSetup(testUser, testPass)
 
-	for _, path := range []string{"/monitoring", "/monitoring/fragment", "/monitoring/data"} {
+	for _, path := range []string{"/monitoring", "/monitoring/fragment"} {
 		rec := e.do("GET", path, nil)
 		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/login") {
 			t.Errorf("anon GET %s = %d loc %q, want 303 /login", path, rec.Code, rec.Header().Get("Location"))
@@ -390,13 +385,6 @@ func TestMonitoringRoutes(t *testing.T) {
 	rec := e.do("GET", "/monitoring", nil, sess)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /monitoring = %d, want 200", rec.Code)
-	}
-	body := e.do("GET", "/monitoring/data", nil, sess)
-	if body.Code != http.StatusOK {
-		t.Fatalf("GET /monitoring/data = %d, want 200", body.Code)
-	}
-	if ct := body.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Fatalf("content-type = %q, want json", ct)
 	}
 	fragment := e.do("GET", "/monitoring/fragment", nil, sess)
 	if fragment.Code != http.StatusOK {
@@ -411,47 +399,35 @@ func TestMonitoringRoutes(t *testing.T) {
 	if !strings.Contains(fragment.Body.String(), `id="mon-poll-state"`) {
 		t.Error("monitoring fragment is missing its poll-state marker")
 	}
-	rawJSON, err := io.ReadAll(body.Body)
+	snap, err := e.traffic.Snapshot(context.Background())
 	if err != nil {
-		t.Fatalf("read body: %v", err)
+		t.Fatalf("snapshot: %v", err)
 	}
-	var payload monitoringResponse
-	if err := json.Unmarshal(rawJSON, &payload); err != nil {
-		t.Fatalf("decode: %v", err)
+	if snap.HistoryInterval <= 0 {
+		t.Errorf("history interval = %v, want > 0", snap.HistoryInterval)
 	}
-	if payload.HistoryIntervalSec <= 0 {
-		t.Errorf("history_interval_seconds = %d, want > 0", payload.HistoryIntervalSec)
+	if snap.OnlineThreshold != 180*time.Second {
+		t.Errorf("online threshold = %v, want default 180s", snap.OnlineThreshold)
 	}
-	if payload.OnlineThresholdSec != 180 {
-		t.Errorf("online_threshold_seconds = %d, want default 180", payload.OnlineThresholdSec)
+	if snap.GeneratedAt.IsZero() {
+		t.Error("snapshot generated_at missing")
 	}
-	if payload.GeneratedAt == "" {
-		t.Error("generated_at missing")
-	}
-	var shape map[string]json.RawMessage
-	if err := json.Unmarshal(rawJSON, &shape); err != nil {
-		t.Fatalf("decode shape: %v", err)
-	}
-	var iface map[string]json.RawMessage
-	if err := json.Unmarshal(shape["interface"], &iface); err != nil {
-		t.Fatalf("decode interface: %v", err)
-	}
-	if _, ok := iface["peers"]; !ok {
-		t.Error("interface.peers missing from monitoring JSON")
-	}
-	if _, ok := iface["known"]; ok {
-		t.Error("probe-known state must stay out of the legacy Monitoring JSON")
-	}
-	var totals map[string]json.RawMessage
-	if err := json.Unmarshal(shape["totals"], &totals); err != nil {
-		t.Fatalf("decode totals: %v", err)
-	}
-	if _, ok := totals["rate_available"]; ok {
-		t.Error("internal rate availability must not change the Monitoring JSON shape")
-	}
-	for _, field := range []string{"rx_bps", "tx_bps", "counters_ok"} {
-		if _, ok := totals[field]; !ok {
-			t.Errorf("legacy totals field %q missing", field)
+}
+
+// TestMonitoringJSONEndpointRemoved — GET /monitoring/data is a deliberately
+// removed public API; the route must not silently return.
+func TestMonitoringJSONEndpointRemoved(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+		rec := e.do(method, "/monitoring/data", nil)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("anon %s /monitoring/data = %d, want 404", method, rec.Code)
+		}
+		rec = e.do(method, "/monitoring/data", nil, sess)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("authenticated %s /monitoring/data = %d, want 404", method, rec.Code)
 		}
 	}
 }
@@ -507,36 +483,6 @@ func TestMonitoringHTMLUsesValidatedRuntimePeerRates(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := getFragment()
-	expectedJSON, err := e.traffic.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	jsonRec := e.do("GET", "/monitoring/data", nil, sess)
-	if jsonRec.Code != http.StatusOK {
-		t.Fatalf("GET monitoring data = %d: %s", jsonRec.Code, jsonRec.Body.String())
-	}
-	var legacy monitoringResponse
-	if err := json.Unmarshal(jsonRec.Body.Bytes(), &legacy); err != nil {
-		t.Fatalf("decode monitoring data: %v", err)
-	}
-	if legacy.Totals.RxBps != expectedJSON.Totals.RxBps ||
-		legacy.Totals.TxBps != expectedJSON.Totals.TxBps ||
-		legacy.Totals.RXBytes != expectedJSON.Totals.RXBytes ||
-		legacy.Totals.TXBytes != expectedJSON.Totals.TXBytes {
-		t.Fatalf("legacy aggregate JSON projection changed: got=%+v want snapshot totals=%+v",
-			legacy.Totals, expectedJSON.Totals)
-	}
-	jsonClients := make(map[string]clientResponse, len(legacy.Clients))
-	for _, got := range legacy.Clients {
-		jsonClients[got.ID] = got
-	}
-	for _, row := range expectedJSON.Clients {
-		got, ok := jsonClients[row.ID]
-		if !ok || got.UploadBps != row.UploadBps || got.DownloadBps != row.DownloadBps ||
-			got.UploadBytes != row.UploadBytes || got.DownloadBytes != row.DownloadBytes {
-			t.Fatalf("legacy client JSON projection changed for %s: got=%+v present=%v want=%+v", row.ID, got, ok, row)
-		}
-	}
 	if !strings.Contains(row(body, "aaaaaaaaaaaaaaa1"), "0 Mbps") {
 		t.Fatal("valid independent zero-rate peer must render its measured zero")
 	}
@@ -680,12 +626,14 @@ func TestMonitoringHTMLUsesValidatedRuntimePeerRates(t *testing.T) {
 	if !strings.Contains(fragment, `id="mon-rx" data-none="—" data-no-data="Нет данных">Нет данных</span>`) {
 		t.Fatal("confirmed A+B to A membership change must mark cached total stale in HTML")
 	}
-	jsonRec = e.do("GET", "/monitoring/data", nil, sess)
-	if jsonRec.Code != http.StatusOK || json.Unmarshal(jsonRec.Body.Bytes(), &legacy) != nil ||
-		legacy.Totals.RXBytes != beforeMembershipChange.RXBytes ||
-		legacy.Totals.RxBps != beforeMembershipChange.RxBps {
-		t.Fatalf("membership observation changed legacy JSON numeric totals: status=%d body=%s",
-			jsonRec.Code, jsonRec.Body.String())
+	afterMembershipChange, err := e.traffic.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterMembershipChange.Totals.RXBytes != beforeMembershipChange.RXBytes ||
+		afterMembershipChange.Totals.RxBps != beforeMembershipChange.RxBps {
+		t.Fatalf("membership observation changed numeric totals: got=%+v want=%+v",
+			afterMembershipChange.Totals, beforeMembershipChange)
 	}
 
 	e.fakeAWG.ShowAll = "interface: awg0\n\npeer: " + pubA +
@@ -705,7 +653,7 @@ func TestMonitoringHTMLUsesValidatedRuntimePeerRates(t *testing.T) {
 	}
 }
 
-func TestConfirmedAbsentMonitoringFragmentShowsDashAndKeepsLegacyJSON(t *testing.T) {
+func TestConfirmedAbsentMonitoringFragmentShowsDashAndKeepsNumericProjection(t *testing.T) {
 	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
 	sess := e.completeSetup(testUser, testPass)
 	client := store.Client{
@@ -746,14 +694,12 @@ func TestConfirmedAbsentMonitoringFragmentShowsDashAndKeepsLegacyJSON(t *testing
 		t.Fatalf("authenticated fragment should show absent status and speed dash: %d %s",
 			fragment.Code, fragment.Body.String())
 	}
-	jsonRec := e.do("GET", "/monitoring/data", nil, sess)
-	var legacy monitoringResponse
-	if jsonRec.Code != http.StatusOK || json.Unmarshal(jsonRec.Body.Bytes(), &legacy) != nil ||
-		len(legacy.Clients) != 1 ||
-		legacy.Totals.RxBps != beforeAbsent.Totals.RxBps ||
-		legacy.Clients[0].UploadBps != beforeAbsent.Clients[0].UploadBps {
-		t.Fatalf("legacy JSON numeric projection changed: status=%d body=%s data=%+v",
-			jsonRec.Code, jsonRec.Body.String(), legacy)
+	afterAbsent, err := e.traffic.Snapshot(context.Background())
+	if err != nil || len(afterAbsent.Clients) != 1 ||
+		afterAbsent.Totals.RxBps != beforeAbsent.Totals.RxBps ||
+		afterAbsent.Clients[0].UploadBps != beforeAbsent.Clients[0].UploadBps {
+		t.Fatalf("numeric projection changed while interface is absent: snapshot=%+v err=%v",
+			afterAbsent, err)
 	}
 }
 
