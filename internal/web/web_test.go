@@ -5292,22 +5292,33 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
-// TestPanelCSSFramedTextFormat — binding-правило пользователя 2026-12-08
-// (live-testing feedback: «рамка вокруг текста должна быть единого формата во
-// всем проекте»; docs §4.1): единый формат рамки для .server-chip/.badge/
-// .freshness закреплён вместе с измеренным отступлением чипа (8px-отступ не
-// укладывается в одну строку готовности на RU 768; конфликт и варианты
-// решения — docs §4.1), чтобы отступление не «включилось» молча до решения
-// владельца.
+// TestPanelCSSFramedTextFormat — binding-правила пользователя 2026-12-08
+// (docs §4.1): единый формат рамки для .server-chip/.badge/.freshness —
+// 2px 8px / 1px / 999px / 24px / --type-xs — действует и у чипов (решение
+// владельца, вариант «Д»: без отступления 0 2px; бюджет полосы готовности
+// держат сокращённые подписи чипов в i18n), «рамка внутри рамки»
+// недопустима, и контейнер вокруг текста в рамке теряет свою рамку
+// (карточка «Рамка в рамке: оставшиеся случаи», вариант «Б»): у текста в
+// рамке ровно одна рамка — .server-chips/.ack-block и группа контейнеров
+// (.mon-strip, .auth-card, HPK-диалог, .diag-details, .server-basic,
+// .adv-details, .create-client[open], .danger-zone/restore) без обрамления,
+// а create-форма держит композицию с списком фоном, а не рамкой.
 func TestPanelCSSFramedTextFormat(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "framed-text-format", string(raw), []string{
+	css := string(raw)
+	mustContain(t, "framed-text-format", css, []string{
 		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
-		".server-chip { padding: 0 2px; }",
+		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
+		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
+		".mon-strip, .auth-card, .modal.hpk-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
+		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",
 	})
+	if strings.Contains(css, ".server-chip { padding: 0 2px; }") {
+		t.Fatal("chip padding exception is back: framed text format must stay uniform 2px 8px")
+	}
 }
 
 // TestAccessibilityFixes — правки блокирующих a11y-находок независимого

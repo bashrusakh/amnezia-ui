@@ -437,6 +437,29 @@ func TestCreateRollsBackWhenSyncconfFails(t *testing.T) {
 	}
 }
 
+// TestFailApplyDetailMarker — failApply маркирует РАСПОЗНАННУЮ причину в
+// Detail события нейтральным маркером (op|interface_unavailable), причину без
+// сигнатуры — нет; SplitApplyDetail разбирает обе формы обратно (op, cause).
+func TestFailApplyDetailMarker(t *testing.T) {
+	h := newHarness(t, "")
+	h.svc.failApply("create", errors.New("Unable to retrieve current interface configuration"))
+	h.svc.failApply("disable", errors.New("denied"))
+	evs, err := h.st.ListEvents(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, ev := range evs {
+		if ev.Type == store.EventConfigApplyFailed {
+			op, cause := SplitApplyDetail(ev.Detail)
+			got[op] = cause
+		}
+	}
+	if len(got) != 2 || got["create"] != CauseInterfaceUnavailable || got["disable"] != "" {
+		t.Errorf("event details = %v, want create|%s + disable (без маркера)", got, CauseInterfaceUnavailable)
+	}
+}
+
 // TestBulkHandlesPartialFailures — массовые операции: ошибка одного клиента не
 // прерывает цикл, результат детализирует succeeded/failed.
 func TestBulkHandlesPartialFailures(t *testing.T) {

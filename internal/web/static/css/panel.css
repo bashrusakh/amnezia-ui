@@ -1854,9 +1854,12 @@ summary.btn::-webkit-details-marker { display: none; }
   text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--text-2);
 }
+/* Правило пользователя 2026-12-08 («рамка внутри рамки» недопустима, docs
+   §4.1): у текста в рамке ровно одна рамка — внешняя рамка обёртки над
+   .callout снята, композицию держит фон surface-2. */
 .ack-block {
   gap: 4px; padding: 5px 8px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  border: 0; border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
 .ack-block .callout { padding: 5px 7px; font-size: 10px; }
@@ -2151,13 +2154,17 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .settings-page .group-legend,
 .settings-about .kv dt { color: var(--text); }
 
-/* ---------- Framed text: единый формат рамки (правило пользователя) ----------
-   Правило пользователя 2026-12-08 по итогам live-тестирования: «рамка вокруг
-   текста должна быть единого формата во всем проекте» (docs §4.1). Один
+/* ---------- Framed text: единый формат рамки и единственная рамка ----------
+   Правила пользователя 2026-12-08 по итогам live-тестирования (docs §4.1):
+   1) «рамка вокруг текста должна быть единого формата во всем проекте» — один
    владелец формата для всего framed text (.server-chip, .badge, .freshness):
    граница 1px solid (нейтрально — --border; статусные варианты несут свой
    семантический цвет границы), радиус 999px, отступ 2px 8px, min-height 24px,
-   текст — --type-xs (12px). */
+   текст — --type-xs (12px). Решение владельца (вариант «Д»): единый отступ
+   2px 8px действует и у чипов — без отступления; бюджет полосы готовности
+   держат сокращённые подписи чипов (i18n; замеры — docs §4.1).
+   2) «рамка внутри рамки» недопустима: у текста в рамке ровно одна рамка,
+   группирующие обёртки не добавляют вторую (пример — .ack-block). */
 .server-chip, .badge, .freshness {
   border-width: 1px;
   border-style: solid;
@@ -2166,9 +2173,17 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
   min-height: 24px;
   font-size: var(--type-xs);
 }
-/* Измеренное отступление до решения владельца (fixture-замер 8 декабря 2026):
-   8px-отступ чипа не помещает полосу готовности в одну строку ≤40px на RU 768
-   (missing-endpoint + «Неизвестно»): +36px переполнения box полосы и 14px
-   page hscroll против принятого containment-края 1–2px. Чип держит прежний
-   отступ 0 2px; варианты решения — docs §4.1. */
-.server-chip { padding: 0 2px; }
+/* ---------- Framed text: контейнер вокруг текста в рамке — без рамки ----------
+   Правило 2 в полном виде (решение «Б» пользователя 2026-12-08, карточка
+   «Рамка в рамке: оставшиеся случаи» с рендер-примерами колонок сейчас/Б/В):
+   где текст в рамке (badge / callout / message / empty-state) сидит в рамке
+   контейнера — контейнер теряет рамку, текст сохраняет свою (docs §4.1).
+   Фон, радиус и отступы контейнера остаются: композиция держится тоном фона,
+   отступами и выравниванием, без второй рамки. Список — прод-аудит §4.1;
+   контейнеры вне списка рамку не теряют. */
+.mon-strip, .auth-card, .modal.hpk-dialog,
+.diag-details, .server-basic, .adv-details,
+.create-client[open], .danger-zone,
+.settings-page .settings-restore {
+  border: 0;
+}

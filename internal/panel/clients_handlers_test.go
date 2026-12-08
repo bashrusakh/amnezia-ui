@@ -18,6 +18,7 @@ import (
 
 	"amnezia-ui/internal/awg"
 	"amnezia-ui/internal/awg/awgtest"
+	"amnezia-ui/internal/clients"
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/store"
 )
@@ -547,6 +548,15 @@ func TestCreateOperationalFailureRendersFormErrorWithEcho(t *testing.T) {
 	if e.confText(t) != confBefore {
 		t.Errorf("conf changed despite failed syncconf (откат A7 нарушен):\n%s", e.confText(t))
 	}
+	// Неизвестная причина: общее сообщение сохраняется, ложный класс причины
+	// не утверждается; legacy-событие (detail без маркера) рендерится как раньше.
+	if strings.Contains(body, "Не удалось применить конфигурацию: интерфейс awg0 недоступен") {
+		t.Error("unknown cause must not claim interface-unavailable")
+	}
+	legacy := store.Event{Type: store.EventConfigApplyFailed, Detail: "create"}
+	if got, want := eventMessage(i18n.LangRU, legacy), i18n.T(i18n.LangRU, "event.config_apply_failed", "create"); got != want {
+		t.Errorf("legacy journal rendering changed: %q", got)
+	}
 }
 
 // TestRowMutationOperationalFailureRendersFormError — строковая мутация
@@ -573,6 +583,67 @@ func TestRowMutationOperationalFailureRendersFormError(t *testing.T) {
 	}
 	if e.confText(t) != confBefore {
 		t.Errorf("conf changed despite failed syncconf:\n%s", e.confText(t))
+	}
+}
+
+// TestCreateIfaceUnavailableNamesCauseClass — распознанный класс причины
+// «интерфейс недоступен» (сигнатура wg(8)): форма создания НАЗЫВАЕТ причину и
+// атомарный исход (RU/EN, без общего «применение не удалось»), клиент не
+// создан, конфиг байт-в-байт, журнал несёт маркер op|interface_unavailable и
+// рендерится причиной в обоих языках; сырой stderr — только в лог (ТЗ §13).
+func TestCreateIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+	for lang, want := range map[string]string{
+		i18n.LangRU: "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Клиент не создан.",
+		i18n.LangEN: "Failed to apply configuration: interface awg0 is unavailable. The client was not created.",
+	} {
+		body := e.do("POST", "/clients", url.Values{"name": {"typed"}}, sess, &http.Cookie{Name: CookieLang, Value: lang}).Body.String()
+		if generic, raw := i18n.T(lang, "err.apply_failed"), "Unable to retrieve current interface configuration"; strings.Contains(body, generic) || strings.Contains(body, raw) {
+			t.Errorf("%s: body leaks generic fallback or raw wg stderr", lang)
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: body lacks causal message %q", lang, want)
+		}
+		if evs := e.events(t, store.EventConfigApplyFailed); len(evs) == 0 {
+			t.Fatal("config_apply_failed event missing")
+		} else if op, cause := clients.SplitApplyDetail(evs[0].Detail); op != "create" || cause != clients.CauseInterfaceUnavailable {
+			t.Errorf("%s: journal detail = %q, want create|%s", lang, evs[0].Detail, clients.CauseInterfaceUnavailable)
+		} else if got, w := eventMessage(lang, evs[0]), i18n.T(lang, "event.config_apply_failed_interface_unavailable", "create"); got != w {
+			t.Errorf("%s: journal = %q, want %q", lang, got, w)
+		}
+	}
+	if rows, err := e.st.ListClients(); err != nil || len(rows) != 0 || e.confText(t) != confBefore {
+		t.Errorf("rollback broken: rows=%v err=%v conf-unchanged=%v", rows, err, e.confText(t) == confBefore)
+	}
+}
+
+// TestRowMutationIfaceUnavailableNamesCauseClass — та же причина на строковой
+// мутации (disable): вариант «Изменения не применены» (не «Клиент не создан»),
+// журнал несёт disable|interface_unavailable, состояние строки и конфига не
+// тронуто.
+func TestRowMutationIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t)
+	sess := e.completeSetup(testUser, testPass)
+	id, _ := e.createClient(t, sess, url.Values{"name": {"alice"}})
+	confBefore := e.confText(t)
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+	body := e.do("POST", "/clients/"+id+"/disable", nil, sess).Body.String()
+	if want := "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Изменения не применены."; !strings.Contains(body, want) {
+		t.Errorf("body lacks causal mutation message %q", want)
+	}
+	if strings.Contains(body, "Клиент не создан") {
+		t.Error("row mutation must not claim «Клиент не создан»")
+	}
+	if client, found, err := e.st.GetClient(id); err != nil || !found || !client.Enabled || e.confText(t) != confBefore {
+		t.Errorf("state changed despite failed apply: found=%v err=%v conf-unchanged=%v", found, err, e.confText(t) == confBefore)
+	}
+	if evs := e.events(t, store.EventConfigApplyFailed); len(evs) != 1 {
+		t.Errorf("config_apply_failed events = %d, want 1", len(evs))
+	} else if op, cause := clients.SplitApplyDetail(evs[0].Detail); op != "disable" || cause != clients.CauseInterfaceUnavailable {
+		t.Errorf("journal detail = %q, want disable|%s", evs[0].Detail, clients.CauseInterfaceUnavailable)
 	}
 }
 
