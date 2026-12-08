@@ -1,12 +1,11 @@
 /* AmneziaWG panel — Monitoring (vanilla JS, no libraries):
    1) refresh live status and client rows from GET /monitoring/fragment;
-      /monitoring/data remains a separate legacy JSON contract;
    2) draw the short history as an SVG chart with real timestamps, axes and
       speed units.
    The server-rendered page remains readable without JS. On polling failure the
    last values stay in place and only freshness changes. The response is rendered
    by html/template; only its fixed live-section IDs are replaced, with no
-   unchecked HTML assignment or client-side legacy numeric JSON interpretation. */
+   unchecked HTML assignment. */
 (function () {
   'use strict';
 
@@ -48,7 +47,7 @@
 
   /* ---------- formats (mirror humanBytes/humanSpeed/humanUptime) ---------- */
 
-  // Kept in parity with the legacy volume projection used by JSON consumers.
+  // Kept in parity with the server humanBytes volume formatting.
   function fmtBytes(n) {
     n = n || 0;
     if (!(n > 0)) return '0 MB';

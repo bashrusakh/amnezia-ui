@@ -102,7 +102,7 @@ Server проверку в том прежнем состоянии. Все эт
 - **Фикстура:** 3 клиента, 2 enabled, 1 online, `interface.peers = 2`;
   Dashboard и Monitoring показывают `ОНЛАЙН 1 / 3`. bob offline имеет
   `0 Mbps` (alice/server totals не менялись). Поле `interface.peers`
-  остаётся в JSON/диагностике, но в UI не выводится: в полосе Monitoring —
+  остаётся во внутреннем снимке, но в UI не выводится: в полосе Monitoring —
   только порт. alice — quota `4.2 / 5 GB · 84%` (`quota-bar-warn`), carol —
   `2.24 / 1 MB · 223%`, `quota-bar-err` value capped at 100, статус «Отключён»; bob —
   без квоты. Видимого флага квоты нет. В manage-замерах открыто управление
@@ -1021,8 +1021,7 @@ EN screenshots не снимались.
 - **Polling Monitoring и flash** (кадры не показывают этот сценарий): fragment
   `GET /monitoring/fragment` перестал рендерить `Base` — polling (в том числе в
   другой вкладке) больше не съедает flash после мутации (пин
-  `TestMonitoringFragmentDoesNotConsumeSessionFlash`); прежний JSON
-  `/monitoring/data` сохранён.
+  `TestMonitoringFragmentDoesNotConsumeSessionFlash`).
 
 Прочие изменения `4ff4989…` в CSS мелкие (`line-height` `.mon-strip-note`,
 зазоры `.dash-status-strip` ниже 768px, band 768–860 компактной строки) — см.

@@ -877,8 +877,8 @@ func (s *Service) captureAtInterfaceEpoch(st awg.RuntimeStatus, updates []store.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev := s.sample
-	// Legacy JSON rates retain their tick-based projection independently of the
-	// stricter runtime observation window's applicability.
+	// Legacy numeric rates retain their tick-based projection independently of
+	// the stricter runtime observation window's applicability.
 	totalRX, totalTX := sumTransferSplit(st)
 	legacyDT := now.Sub(prev.legacyAt)
 	if !prev.legacyAt.IsZero() && legacyDT > 0 {

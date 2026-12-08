@@ -260,7 +260,6 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("POST /clients/{id}/quota/restore", a.page(a.handleClientQuotaRestore, true))
 	mux.Handle("GET /monitoring", a.page(a.handleMonitoring, true))
 	mux.Handle("GET /monitoring/fragment", a.page(a.handleMonitoringFragment, true))
-	mux.Handle("GET /monitoring/data", a.page(a.handleMonitoringData, true))
 
 	mux.Handle("GET /settings", a.page(a.handleSettings, true))
 	// Backup/restore (ТЗ §11, пакет 6.1c, контракт §15): скачивание — только

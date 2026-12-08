@@ -2706,7 +2706,7 @@ func TestMonitoringPageStates(t *testing.T) {
 			t.Errorf("placeholder dashes = %d, want ≥2 for the empty chart summary", n)
 		}
 		// Страница read-only (ТЗ §7.3): мутаций и HTMX-атрибутов нет —
-		// автообновление идёт через fetch JSON (контракт §14.2).
+		// автообновление идёт через fetch HTML-фрагмента (контракт §14.2).
 		if strings.Contains(html, `method="get"`) ||
 			strings.Contains(html, "hx-get") || strings.Contains(html, "hx-post") {
 			t.Error("monitoring page must stay read-only: no GET forms, no HTMX attributes")
@@ -2867,9 +2867,10 @@ func TestMonitoringClientRateRequiresFreshPresentPeer(t *testing.T) {
 	})
 }
 
-// TestMonitoringPeersNotPresented — runtime peers stay in the JSON diagnostics
-// but are not a user-facing denominator or subline text. The subline keeps the
-// port only; the server template and polling JS expose no peer count.
+// TestMonitoringPeersNotPresented — runtime peers stay in the internal
+// Monitoring snapshot but are not a user-facing denominator or subline text.
+// The subline keeps the port only; the server template and polling JS expose no
+// peer count.
 func TestMonitoringPeersNotPresented(t *testing.T) {
 	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
 	for _, gone := range []string{"Peers", "Пиров", "data-peers", "mon-iface-peers"} {
@@ -2917,7 +2918,7 @@ func TestMonitoringJSNoInnerHTML(t *testing.T) {
 }
 
 // TestMonitoringJSConsumesServerFragment — rendered status labels and values
-// remain owned by the localized server fragment rather than legacy JSON fields.
+// remain owned by the localized server fragment.
 func TestMonitoringJSLabelQuoteStrip(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {

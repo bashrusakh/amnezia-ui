@@ -30,7 +30,7 @@ func (a *App) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleMonitoringFragment — GET /monitoring/fragment: компактный HTML для
-// обновления текущих фактов Monitoring; JSON polling endpoint остается отдельным.
+// обновления текущих фактов Monitoring.
 func (a *App) handleMonitoringFragment(w http.ResponseWriter, r *http.Request) {
 	data, err := a.monitoringData(r, false)
 	if err != nil {
@@ -102,104 +102,6 @@ func (a *App) trafficStats(r traffic.Rates) web.TrafficStats {
 		RateAvailable: r.RateAvailable,
 		RateAt:        r.RateAt,
 		At:            r.At,
-	}
-}
-
-// ---------- JSON для polling (GET /monitoring/data) ----------
-
-// monitoringResponse — контракт §14.3: тот же набор фактов, что и страница;
-// направления клиентов названы честно (upload = rx сервера), суммы сервера —
-// rx/tx интерфейса.
-type monitoringResponse struct {
-	GeneratedAt        string           `json:"generated_at"`
-	RuntimeOK          bool             `json:"runtime_ok"`
-	Interface          ifaceResponse    `json:"interface"`
-	Totals             totalsResponse   `json:"totals"`
-	Clients            []clientResponse `json:"clients"`
-	History            []metricResponse `json:"history"`
-	HistoryIntervalSec int              `json:"history_interval_seconds"`
-	OnlineThresholdSec int              `json:"online_threshold_seconds"`
-}
-
-type ifaceResponse struct {
-	Present    bool   `json:"present"`
-	Name       string `json:"name"`
-	ListenPort string `json:"listen_port"`
-	Peers      int    `json:"peers"`
-}
-
-type totalsResponse struct {
-	CountersOK bool   `json:"counters_ok"`
-	RXBytes    uint64 `json:"rx_bytes"`
-	TXBytes    uint64 `json:"tx_bytes"`
-	RxBps      uint64 `json:"rx_bps"`
-	TxBps      uint64 `json:"tx_bps"`
-}
-
-type clientResponse struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	VPNIP            string `json:"vpn_ip"`
-	Enabled          bool   `json:"enabled"`
-	PeerPresent      bool   `json:"peer_present"`
-	Online           bool   `json:"online"`
-	HandshakeOK      bool   `json:"handshake_ok"`
-	LastHandshakeSec int64  `json:"last_handshake_seconds"`
-	UploadBytes      uint64 `json:"upload_bytes"`
-	DownloadBytes    uint64 `json:"download_bytes"`
-	UploadBps        uint64 `json:"upload_bps"`
-	DownloadBps      uint64 `json:"download_bps"`
-	CountersOK       bool   `json:"counters_ok"`
-}
-
-type metricResponse struct {
-	Ts    string `json:"ts"`
-	RxBps uint64 `json:"rx_bps"`
-	TxBps uint64 `json:"tx_bps"`
-}
-
-// handleMonitoringData — GET /monitoring/data: read-only JSON для polling
-// страницы Monitoring (без шаблона — не зависит от наличия HTMX-фрагмента).
-func (a *App) handleMonitoringData(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
-	defer cancel()
-	snap, err := a.traffic.Snapshot(ctx)
-	if err != nil {
-		a.internalError(w, r, err)
-		return
-	}
-
-	out := monitoringResponse{
-		GeneratedAt:        snap.GeneratedAt.Format(time.RFC3339),
-		RuntimeOK:          snap.RuntimeOK,
-		Interface:          ifaceResponse{Present: snap.Interface.Present, Name: snap.Interface.Name, ListenPort: snap.Interface.ListenPort, Peers: snap.Interface.Peers},
-		Totals:             totalsResponse{CountersOK: snap.Totals.OK, RXBytes: snap.Totals.RXBytes, TXBytes: snap.Totals.TXBytes, RxBps: snap.Totals.RxBps, TxBps: snap.Totals.TxBps},
-		HistoryIntervalSec: int(snap.HistoryInterval / time.Second),
-		OnlineThresholdSec: int(snap.OnlineThreshold / time.Second),
-	}
-	for _, c := range snap.Clients {
-		out.Clients = append(out.Clients, clientResponse{
-			ID: c.ID, Name: c.Name, VPNIP: c.VPNIP,
-			Enabled: c.Enabled, PeerPresent: c.PeerPresent, Online: c.Online,
-			HandshakeOK:      c.HandshakeOK,
-			LastHandshakeSec: int64(c.LastHandshake / time.Second),
-			UploadBytes:      c.UploadBytes,
-			DownloadBytes:    c.DownloadBytes,
-			UploadBps:        c.UploadBps,
-			DownloadBps:      c.DownloadBps,
-			CountersOK:       c.CountersOK,
-		})
-	}
-	for _, m := range snap.History {
-		out.History = append(out.History, metricResponse{Ts: m.Ts.Format(time.RFC3339), RxBps: m.RxBps, TxBps: m.TxBps})
-	}
-
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := writeJSON(w, out); err != nil {
-		a.log.Error("monitoring data write failed",
-			"component", "panel", "operation", "monitoring_data", "result", "error",
-			"error", err.Error())
 	}
 }
 

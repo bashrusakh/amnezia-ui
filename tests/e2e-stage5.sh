@@ -294,10 +294,10 @@ echo "$DASH" | grep -q "Доступ восстановлен вручную" ||
 echo "$DASH" | grep -q "Восстановлены tc-правила" || fail "tc_restored event missing"
 echo "ok: events rendered localized on the dashboard"
 
-step "18. monitoring: страница и JSON (§14)"
+step "18. monitoring: страница и фрагмент (§14)"
 get /monitoring | grep -q "<title>" || fail "monitoring page does not render"
-get /monitoring/data | grep -q '"history_interval_seconds"' || fail "monitoring JSON missing"
-get /monitoring/data | grep -q "\"vpn_ip\":\"$ALICE_IP\"" || fail "monitoring JSON misses the client"
+get /monitoring/fragment | grep -q 'id="mon-poll-state"' || fail "monitoring fragment missing poll state"
+get /monitoring/fragment | grep -q "data-id=\"$ALICE\"" || fail "monitoring fragment misses the client"
 
 step "19. docker stop → ExitCode=0"
 docker stop "$NAME" >/dev/null
