@@ -1,3 +1,10 @@
+Scope: the MIT License below covers the original code of this repository only,
+except for the files and the Dockerfile-derived block listed in
+THIRD_PARTY_NOTICES.md. Those files and that block are third-party material
+licensed under GPL-3.0-only (GNU General Public License version 3 only), not
+under the MIT License. The full GPL-3.0-only text is in
+LICENSES/GPL-3.0-only.txt.
+
 MIT License
 
 Copyright (c) 2026 bashrusakh

@@ -24,6 +24,8 @@ FROM amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c
 
 # UPSTREAM: строка 3
 LABEL maintainer="AmneziaVPN"
+# PROJECT: SPDX license expression for the distributed image (see THIRD_PARTY_NOTICES.md)
+LABEL org.opencontainers.image.licenses="MIT AND GPL-2.0-only AND GPL-3.0-only"
 
 # UPSTREAM: строка 5
 #Install required packages
@@ -99,6 +101,10 @@ RUN replace-vars /opt/amnezia/start.sh.upstream /opt/amnezia/awg-defaults.env \
 
 # PROJECT: Go-приложение — foreground process под dumb-init (ТЗ §3.3)
 COPY --from=builder /out/awg-panel /opt/amnezia/bin/awg-panel
+
+# PROJECT: лицензии и сторонние уведомления в составе распространяемого образа
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/amnezia-ui/
+COPY LICENSES/ /usr/share/licenses/amnezia-ui/
 
 # PROJECT: слушатель контейнера — все интерфейсы: публикация docker -p ходит
 # через docker-proxy на eth0, loopback-дефолт (config.DefaultAddr) вне

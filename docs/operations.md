@@ -4,7 +4,7 @@ Operational facts that are not covered by the README (showcase) or by the `docs/
 
 ## Persistence: what survives container recreation
 
-The state volume is `/opt/amnezia/awg` (default `amnezia-ui-state`).
+The state directory inside the container is `/opt/amnezia/awg`. Its host side depends on how the container is started: `scripts/run-container.sh` defaults to the named volume `amnezia-ui-state` (`STATE_VOLUME`), while the README Compose and plain `docker run` examples bind-mount the host directory `./amnezia-data`. These are alternative mount choices for the same container path; the persistence facts below apply to both.
 
 | Survives | Does not survive |
 |---|---|

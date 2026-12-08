@@ -3,9 +3,11 @@
 **Status:** an implementation-local report on the compact/simplification pass, not
 independent certification. The numeric measurements below refer to the historical
 states specified in each section; they are not new verification results for the
-current candidate. The fresh 1440px Dashboard/Monitoring synthetic captures were
-taken on the templates, CSS and JS of state `b9347fcd43c243235448583b328029b03a8a1a2a`
-on 4 December 2026, before the visible UI changes in `4ff4989…`; details — below and in §5.
+current candidate. The 1440px Dashboard/Monitoring synthetic captures in this
+report were taken on the templates, CSS and JS of state
+`b9347fcd43c243235448583b328029b03a8a1a2a` on 4 December 2026; they are
+historical and are not current captures. The current README gallery was
+captured on 9 December 2026 (§5); details — below.
 Supplements
 [`ui-presentation-contract.md`](ui-presentation-contract.md); functional
 truth remains in [`templates-contract.md`](templates-contract.md). The measurements
@@ -977,7 +979,7 @@ AWG/E2E, QR-scan proof, or WCAG certification.
 Capture method, source template/CSS/JS hashes, limitations, and per-file
 SHA-256 checksums are in
 [`assets/screenshots/README.md`](assets/screenshots/README.md). The previous
-December 3 gallery assets and their per-page asset directory were removed
+4 December gallery assets and their per-page asset directory were removed
 with this update; the old captures and their file references are no longer
 part of the repository.
 

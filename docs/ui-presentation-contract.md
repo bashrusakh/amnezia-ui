@@ -148,11 +148,11 @@ synthetic fixture — 47px at 768/800/860/861/1024. The targets do **not** exten
 to wrap/stack states of chips and strips at 390/800/768 and to the Clients card
 mode below 768: there, only the absence of page horizontal scrolling is required,
 their numbers are not compared with these thresholds and are not considered a failure
-of the targets. At 390px server chips — 52–53px (86px with export-fix link), monitoring
-strip — 94.8px (a responsive value, not a failure of the desktop target ≤64px), clients
-cards — 129.1px (alice/carol) and 124.1px (bob), dashboard strip — 48.2px; at
-800/768 server chips — 24px normal / 58px with export-fix link, monitoring
-strip — 55px, dashboard strip — 40px, clients row — 47px (compact row,
+of the targets. At 390px server chips — 52px (58px with export-fix link), monitoring
+strip — 99px (a responsive value, not a failure of the desktop target ≤64px), clients
+cards — 129.1px (alice/carol) and 124.1px (bob), dashboard strip — 49.19px; at
+768/800 server chips — 24px normal / 30px with export-fix link, monitoring
+strip — 58px, dashboard strip — 40px, clients row — 47px (compact row,
 within the ≤48px target). There is no horizontal scrolling; mobile chip
 and strip values are not claimed to meet the desktop targets.
 
@@ -840,10 +840,11 @@ Rules:
   "AWG polling is unavailable: statuses and traffic are unknown". There is no
   freshness badge in the header anymore — it is inside the top strip.
 - **Top strip "Now"** `.mon-strip` (`aria-label` = `monitoring.now`,
-  60px at 768–1440 (RU; EN at 1440 — 40px) — desktop/table values within the
-  hard target ≤64px; 80px at 640 and 101px at 390 —
-  responsive state, not a target check; the previous 40px/55px/94.8px — stale,
-  current measurements — `ui-measurements.md` §2.2): one flex-wrap row
+  58px at 768–1440 (RU; EN at 1440 — 40px) — desktop/table values within the
+  hard target ≤64px; 78px at 640 RU / 57px EN and 99px at 390 —
+  responsive state, not a target check; the previous 60px/80px/101px (and
+  40px/55px/94.8px) — stale, current measurements — `ui-measurements.md` §2.2):
+  one flex-wrap row
   `.mon-strip-item`:
   - **Interface** — present → `status-ok` with the name + sub **port only**
     (`55424`); the peer count **is not rendered**. Absent with available
@@ -869,8 +870,9 @@ Rules:
     time; it must not be substituted as "last poll"
     (`TestMonitoringJSStaleWordingTruthful`).
   Separate `.now-panel`/`.now-grid`/`.now-block` no longer exist. At 390px the strip
-  occupies 101px — responsive; at 800/768 — 60px, also not a separate
-  acceptance claim (the previous 94.8px / 55px — **stale**; exact measurements —
+  occupies 99px — responsive; at 640 — 78px RU / 57px EN and at 768/800 — 58px,
+  also not a separate acceptance claim (the previous 101px / 80px / 60px and
+  94.8px / 55px — **stale**; exact measurements —
   `ui-measurements.md`).
 - **Short history** — the `.card.chart-panel` card: a title + the range
   `Range: DD.MM HH:MM–DD.MM HH:MM` (first–last sample; empty
@@ -903,7 +905,7 @@ Rules:
   `.table-wrap.mon-table-wrap` — `role="region" tabindex="0" aria-label`
   ("Clients"): a keyboard-scrollable region with a visible focus outline
   (`.mon-table-wrap:focus-visible`) where the table exceeds the width.
-  The row is 44px ≥640px. **≤639px** the table becomes cards
+  The row is 47px ≥640px. **≤639px** the table becomes cards
   (alice/bob 244.3px, carol 189.3px at 390px): `thead` is hidden, the cell —
   "label: value" via `td::before { content: attr(data-label) }`, the client cell
   is the card header; `.client-ip` in the card — `var(--text)` on
@@ -1235,7 +1237,7 @@ rows off as "offline". The status column remains truthful ("No polling").
   [`ui-measurements.md`](ui-measurements.md) with their historical SHAs and
   limitations. They are not an independent check of the current candidate.
   Current RU synthetic-fixture screenshots cover five screens ×
-  1440/1024/390; zero page overflow, images, Monitoring fragment responses
+  1440/390; zero page overflow, images, Monitoring fragment responses
   and the synthetic PNG QR response for rendering Clients
   thumbnails were checked locally. This is implementation-local visual verification, not live AWG/E2E,
   production authentication or QR scanning, and not a full WCAG/screen-reader assessment.

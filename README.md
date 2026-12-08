@@ -6,14 +6,14 @@
 
 <p><strong>Clients, configs, limits, and monitoring for AmneziaWG — in one self-hosted container.</strong></p>
 
-<p><sub>Web control panel for the official AmneziaWG runtime · ~17.5 MB compressed pull · RU / EN UI · MIT</sub></p>
+<p><sub>Web control panel for the official AmneziaWG runtime · ~17.5 MB compressed pull · RU / EN UI · MIT code / GPL components</sub></p>
 
 <p>
   <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&amp;logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&amp;logoColor=white">
   <img alt="AmneziaWG 3.x" src="https://img.shields.io/badge/AmneziaWG-3.x-6366f1">
   <img alt="UI RU / EN" src="https://img.shields.io/badge/UI-RU%20%2F%20EN-8b5cf6">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f172a"></a>
+  <a href="#license"><img alt="License: MIT for original code; GPL components" src="https://img.shields.io/badge/license-MIT%20%2B%20GPL%20components-0f172a"></a>
 </p>
 
 <p>
@@ -125,6 +125,8 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 
 The compressed pull is what Docker downloads from GHCR; the on-disk figure is what `docker images` reports after extraction. The panel binary is about 11.7 MB (with embedded web assets); the remainder is the official AmneziaWG base/runtime and Alpine/tools.
 
+The digest and on-disk size above are for the published image built from `ec083aa94e467959f3ab7e79b817f7f0436018df`. The license build adds Dockerfile notice copies and may change the image digest and/or size. After the next workflow publish, refresh these values from GHCR if they change; the digest above does not describe that later image.
+
 The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
 
 > **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, pin the manifest digest above, or use a `sha-<commit>` tag. Rebuilding can replace the same tag; the digest identifies the exact image.
@@ -229,7 +231,9 @@ Do not run `docker compose down -v` for this setup: the data is a host directory
 | [`docs/ui-presentation-contract.md`](docs/ui-presentation-contract.md) | UI presentation and accessibility decisions. |
 | [`docs/ui-measurements.md`](docs/ui-measurements.md) | Layout measurements and screenshot history. |
 | [`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md) | Screenshot provenance, capture method, and SHA-256 hashes. |
-| [`LICENSE`](LICENSE) | MIT license for this repository. |
+| [`LICENSE`](LICENSE) | MIT license for the original repository code. |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Third-party, upstream, and GPL-3.0 notices. |
+| [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt) | Full GPL-3.0-only license text. |
 
 ## Development
 
@@ -248,8 +252,10 @@ The UI is rendered server-side from `internal/web/templates` and `internal/web/s
 
 ## License
 
-This repository is released under the [MIT License](LICENSE).
+Original repository code is licensed under the [MIT License](LICENSE), Copyright (c) 2026 bashrusakh.
 
-Copyright (c) 2026 bashrusakh.
+The files under [`upstream/awg/*`](upstream/awg/) and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
 
-AmneziaWG is a project of Amnezia. This is an independent panel built around the official AmneziaWG runtime; upstream components and notices remain subject to their own licenses. Inter and JetBrains Mono are distributed under the SIL Open Font License; the bundled license texts are in [`internal/web/static/fonts/`](internal/web/static/fonts/).
+The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0; Alpine and other bundled tools carry their own notices.
+
+AmneziaWG is a project of Amnezia. This is an independent panel built around the official AmneziaWG runtime; upstream components retain their own licenses and notices. Inter and JetBrains Mono are distributed under the SIL Open Font License; the bundled license texts are in [`internal/web/static/fonts/`](internal/web/static/fonts/).
