@@ -600,16 +600,20 @@ Popover позиционируется относительно правого �
 
 ### 2.7 Dashboard metrics (вариант A)
 
-Состояние источника: ветка `feat/dashboard-metrics`, HEAD
-`33e1c15378a2a87729404b32abd62c06dbc011a4`; в worktree — незакоммиченные
-backend-правки контракта метрик и UI/docs/test-правки (без коммита). Замеры
-сняты с копии этого worktree после реализации варианта A (решение пользователя
-2026-12-09: диск — unframed-строка в заголовке секции, ниже три карточки
-CPU/RAM/Network) и повторены на финальных шаблонах/CSS. `panel.css` SHA256
+Состояние источника: ветка `feat/dashboard-metrics`, кандидат
+`85c93540a03e000d23e4e2b57f3f96de0fe71f47` — два коммита над
+`origin/master` (`bc20421cce17f738a430ecdf0a431d117f9033ce`):
+`33e1c15378a2a87729404b32abd62c06dbc011a4` +
+`85c93540a03e000d23e4e2b57f3f96de0fe71f47`; на момент замера worktree
+чистый. Замеры сняты с копии этого кандидата после реализации варианта A
+(решение пользователя 2026-12-09: диск — unframed-строка в заголовке секции,
+ниже три карточки CPU/RAM/Network) и повторены на финальных шаблонах/CSS.
+`panel.css` SHA256
 `a4ebddaa651deeb179300ebaed13878643aa485a9c51a33833df4960f4190870`;
 `templates/fragments/dashboard-status.html` SHA256
 `235af4304751e8aa230a84b746cae13043215e63044404d35b0e3d64ed5f1fb7`;
-отчёт `measure.json` SHA256
+внешний отчёт `measure.json` (харнесс и файл вне репозитория; из репозитория
+не проверяется) SHA256
 `d53abe12affc6df38d2236c971bbdb5afb63e4bd79904e54c80e08c5d3d82d43`
 (JS enabled, scripts stripped; true JS-disabled flash numbers — separate
 evidence below). Повторный прогон дал те же геометрические числа, что в
