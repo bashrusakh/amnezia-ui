@@ -128,6 +128,28 @@ type TrafficStats struct {
 	At time.Time
 }
 
+// NetworkStats — данные карточки сети Dashboard: текущее состояние и флаги
+// достоверности те же, что у полосы статуса (встроенный TrafficStats), плюс
+// серверная история скорости за последние 5 минут. Карточка обязана показывать
+// текущее значение только при RateAvailable=true; история остаётся историей.
+type NetworkStats struct {
+	TrafficStats
+	History NetworkHistory
+}
+
+// NetworkHistory — две серии (RX/TX) последних сохранённых точек истории
+// скорости. Высоты столбцов нормированы к общему пику обоих направлений;
+// Average/Peak — бит/с по доступным точкам истории.
+type NetworkHistory struct {
+	HistoryMeta
+	AverageRxBps uint64
+	PeakRxBps    uint64
+	AverageTxBps uint64
+	PeakTxBps    uint64
+	RxBuckets    []ChartBucket // 50, старые → новые
+	TxBuckets    []ChartBucket
+}
+
 // ClientCounts — счётчики клиентов Dashboard.
 type ClientCounts struct {
 	Total  int
@@ -145,13 +167,36 @@ type EventItem struct {
 	Message  string
 }
 
+// ChartBucket — один столбец серверной мини-диаграммы (без JS). Height —
+// presentation-only высота 0–100; Available=false — в этом слое истории нет
+// измеренной точки (отсутствие данных, не измеренный ноль).
+type ChartBucket struct {
+	Available bool
+	Height    int
+}
+
+// HistoryMeta — метаданные окна истории для честной подписи UI.
+// Points — число включённых сохранённых точек: у системной истории это все
+// снимки (включая недоступные), у трафика — сохранённые измерения скорости.
+// Window — номинальный охват сетки бакетов, LastAt — самая новая точка.
+type HistoryMeta struct {
+	Interval time.Duration
+	Window   time.Duration
+	Points   int
+	LastAt   time.Time
+}
+
 // SystemStats — системные метрики хоста/VM для Dashboard.
-// Каждая метрика несёт Available: false — значение неизвестно (UI рендерит
-// «—»), а нули не выдаются за факту.
+// Каждая метрика несёт Available: false — текущее значение неизвестно (UI
+// рендерит «—»), а нули не выдаются за факту. История — 50 бакетов для карточек
+// CPU и RAM: CPU нормируется к наблюдаемому пику с небольшим запасом, RAM — к
+// 0–100 % ёмкости. Disk — только текущая строка заголовка секции, без графика;
+// Average*/Peak* считаются только по доступным точкам истории.
 type SystemStats struct {
-	CPU  CPUStats
-	RAM  RAMStats
-	Disk DiskStats
+	CPU     CPUStats
+	RAM     RAMStats
+	Disk    DiskStats
+	History HistoryMeta
 }
 
 // CPUStats — загрузка CPU за окно фонового сэмплера (реальная дельта, не
@@ -160,6 +205,11 @@ type CPUStats struct {
 	Available bool
 	Percent   int
 	Cores     int // число CPU в /proc/stat; 0 → «—»
+
+	AveragePercent int // среднее по доступным точкам истории, %
+	PeakPercent    int // пик по доступным точкам истории, %
+	HistoryPoints  int // доступных точек, вошедших в Average/Peak
+	Buckets        []ChartBucket
 }
 
 // RAMStats — память хоста: UsedBytes = TotalBytes − MemAvailable
@@ -170,10 +220,16 @@ type RAMStats struct {
 	UsedBytes  uint64
 	TotalBytes uint64
 	Percent    int
+
+	AverageBytes  uint64 // среднее по доступным точкам истории
+	PeakBytes     uint64 // пик по доступным точкам истории
+	HistoryPoints int
+	Buckets       []ChartBucket
 }
 
 // DiskStats — занятость файловой системы, содержащей каталог состояния AWG
-// (host volume, не overlay контейнера). Percent ограничен 0–100.
+// (host volume, не overlay контейнера). Percent ограничен 0–100. Disk — строка
+// в заголовке секции (текущее значение + meter), без истории/графика.
 type DiskStats struct {
 	Available  bool
 	UsedBytes  uint64
@@ -186,6 +242,7 @@ type DashboardData struct {
 	Base
 	Server  ServerState
 	Traffic TrafficStats
+	Network NetworkStats // карточка сети: те же текущие факты + история
 	Clients ClientCounts
 	Events  []EventItem // новые первыми, максимум ~10
 	System  SystemStats

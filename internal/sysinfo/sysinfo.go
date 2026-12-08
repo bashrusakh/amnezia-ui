@@ -26,6 +26,11 @@ import (
 // DefaultInterval — окно дельты CPU и период фонового обновления снимка.
 const DefaultInterval = 2 * time.Second
 
+// HistorySize — ёмкость истории снимков: 5 минут при DefaultInterval
+// (150 × 2 с). Недоступные точки остаются в истории с Available=false:
+// отсутствие данных — факт, а не измеренный ноль.
+const HistorySize = 150
+
 // CPU — загрузка процессора за окно между двумя чтениями /proc/stat.
 type CPU struct {
 	Available bool // удалось посчитать дельту; false — данных ещё/уже нет
@@ -56,6 +61,12 @@ type Snapshot struct {
 	Disk Disk
 }
 
+// Sample — точка истории: снимок и время его обновления.
+type Sample struct {
+	At time.Time
+	Snapshot
+}
+
 // Options — параметры сэмплера.
 type Options struct {
 	// DiskPath — каталог, по файловой системе которого считается занятость
@@ -76,6 +87,9 @@ type Sampler struct {
 
 	mu   sync.RWMutex
 	snap Snapshot
+	// history — последние HistorySize снимков, старые → новые. Пишет только
+	// refresh под mu; History отдаёт копию.
+	history []Sample
 
 	// prevCPU/havePrev принадлежат только горутине Run (refresh).
 	prevCPU  cpuTimes
@@ -108,6 +122,20 @@ func (s *Sampler) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.snap
+}
+
+// Interval — фактический период обновления снимка (для подписи окна истории).
+func (s *Sampler) Interval() time.Duration { return s.interval }
+
+// History возвращает копию последних снимков от старых к новым (не более
+// HistorySize). Копия безопасна для конкурентных читателей: изменения
+// возвращённого среза и его элементов не затрагивают состояние сэмплера.
+func (s *Sampler) History() []Sample {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Sample, len(s.history))
+	copy(out, s.history)
+	return out
 }
 
 // Run собирает первый снимок и обновляет его каждые Interval до отмены ctx.
@@ -174,7 +202,20 @@ func (s *Sampler) refresh() {
 
 	s.mu.Lock()
 	s.snap = snap
+	s.appendHistoryLocked(time.Now(), snap)
 	s.mu.Unlock()
+}
+
+// appendHistoryLocked добавляет снимок в ограниченную историю (mu удерживается).
+// При переполнении старейшая точка вытесняется; порядок старые → новые.
+func (s *Sampler) appendHistoryLocked(at time.Time, snap Snapshot) {
+	sample := Sample{At: at, Snapshot: snap}
+	if len(s.history) < HistorySize {
+		s.history = append(s.history, sample)
+		return
+	}
+	copy(s.history, s.history[1:])
+	s.history[HistorySize-1] = sample
 }
 
 // cpuTimes — агрегированные тики первого поля cpu в /proc/stat.

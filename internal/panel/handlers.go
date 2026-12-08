@@ -116,11 +116,19 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	if !clients.RuntimeOK {
 		rates.RateAvailable = false
 	}
+	trafficView := a.trafficStats(rates)
+	interval := a.traffic.Interval()
+	slots := trafficHistorySlots(interval)
+	recent, err := a.traffic.RecentHistory(slots)
+	if err != nil {
+		return web.DashboardData{}, err
+	}
 
 	return web.DashboardData{
 		Base:    a.baseFor(r, web.PageDashboard),
 		Server:  server,
-		Traffic: a.trafficStats(rates),
+		Traffic: trafficView,
+		Network: networkStatsFrom(trafficView, recent, slots, interval),
 		Clients: counts,
 		Events:  items,
 		System:  a.systemStats(),

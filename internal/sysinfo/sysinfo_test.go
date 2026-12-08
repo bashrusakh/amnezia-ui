@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -273,6 +275,119 @@ func TestRunStopsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not stop after context cancellation")
+	}
+}
+
+func TestSamplerHistory(t *testing.T) {
+	proc := t.TempDir()
+	statPath := filepath.Join(proc, "stat")
+	memPath := filepath.Join(proc, "meminfo")
+	writeFixture(t, statPath, `cpu  200 0 0 800 0 0 0 0
+cpu0 100 0 0 400 0 0 0 0
+cpu1 100 0 0 400 0 0 0 0
+`)
+	writeFixture(t, memPath, "MemTotal: 1000 kB\nMemAvailable: 999 kB\n")
+	s, err := New(Options{DiskPath: t.TempDir(), ProcRoot: proc, Interval: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// Ring cap/order: 155 refreshes with a changing RAM value.
+	for i := 1; i <= HistorySize+5; i++ {
+		writeFixture(t, memPath, "MemTotal: 1000 kB\nMemAvailable: "+strconv.Itoa(1000-i)+" kB\n")
+		s.refresh()
+	}
+	history := s.History()
+	if len(history) != HistorySize {
+		t.Fatalf("history len = %d, want %d", len(history), HistorySize)
+	}
+	if got := history[0].RAM.UsedBytes; got != 6*1024 {
+		t.Errorf("oldest used = %d, want %d", got, 6*1024)
+	}
+	if got := history[len(history)-1].RAM.UsedBytes; got != uint64(HistorySize+5)*1024 {
+		t.Errorf("newest used = %d, want %d", got, uint64(HistorySize+5)*1024)
+	}
+	if history[0].At.After(history[len(history)-1].At) {
+		t.Error("history is not oldest→newest by timestamp")
+	}
+
+	// History copy isolation: mutating the returned slice must not leak.
+	history[0].RAM.UsedBytes = 42
+	history[len(history)-1].CPU.Percent = 99
+	again := s.History()
+	if again[0].RAM.UsedBytes != 6*1024 || again[len(again)-1].CPU.Percent != 0 {
+		t.Errorf("history copy leaked mutation: first=%d lastCPU=%d",
+			again[0].RAM.UsedBytes, again[len(again)-1].CPU.Percent)
+	}
+	if got := s.Snapshot().RAM.UsedBytes; got != uint64(HistorySize+5)*1024 {
+		t.Errorf("Snapshot used = %d after history mutation", got)
+	}
+
+	// Per-metric availability and CPU baseline reset across a failed read.
+	writeFixture(t, memPath, "MemTotal: 1000 kB\nMemAvailable: 250 kB\n")
+	for _, step := range []struct {
+		stat string
+		ok   bool
+		pct  int
+	}{
+		{stat: "cpu  250 0 0 850 0 0 0 0\n", ok: true, pct: 50},
+		{stat: "", ok: false},
+		{stat: "cpu  600 0 0 2400 0 0 0 0\n", ok: false},
+		{stat: "cpu  800 0 0 3200 0 0 0 0\n", ok: true, pct: 20},
+	} {
+		if step.stat == "" {
+			if err := os.Remove(statPath); err != nil {
+				t.Fatalf("remove stat: %v", err)
+			}
+		} else {
+			writeFixture(t, statPath, step.stat)
+		}
+		s.refresh()
+	}
+	recent := s.History()
+	recent = recent[len(recent)-4:]
+	for i, want := range []struct {
+		ok  bool
+		pct int
+	}{{true, 50}, {false, 0}, {false, 0}, {true, 20}} {
+		if got := recent[i].CPU; got.Available != want.ok || got.Percent != want.pct {
+			t.Errorf("recent CPU %d = %+v, want available %v %d%%", i, got, want.ok, want.pct)
+		}
+		if !recent[i].RAM.Available || recent[i].RAM.Percent != 75 || !recent[i].Disk.Available {
+			t.Errorf("recent %d lost per-metric availability: RAM=%+v Disk=%+v",
+				i, recent[i].RAM, recent[i].Disk)
+		}
+	}
+
+	// Concurrent Snapshot/History safety; the race detector is the oracle.
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer close(stop)
+		for i := 0; i < 200; i++ {
+			s.refresh()
+		}
+	}()
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = s.Snapshot()
+					_ = s.History()
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if got := len(s.History()); got > HistorySize {
+		t.Errorf("history len = %d, want <= %d", got, HistorySize)
 	}
 }
 

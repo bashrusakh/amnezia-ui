@@ -1169,6 +1169,26 @@ func (s *Service) Rates() Rates {
 		RxBps: snap.rxBps, TxBps: snap.txBps}
 }
 
+// RecentHistory возвращает не более limit последних сохранённых точек истории
+// скорости в хронологическом порядке (старые → новые). Читается только
+// ограниченное окно, которое могут занимать limit точек (плюс один интервал
+// запаса на джиттер тика), а не весь retention. Метод только читает store:
+// порядок тика, квота/tc и Monitoring-снимок не меняются.
+func (s *Service) RecentHistory(limit int) ([]store.Metric, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	since := s.now().Add(-time.Duration(limit+1) * s.interval)
+	metrics, err := s.st.ListMetrics(since)
+	if err != nil {
+		return nil, err
+	}
+	if len(metrics) > limit {
+		metrics = metrics[len(metrics)-limit:]
+	}
+	return metrics, nil
+}
+
 func (s *Service) reconcileRateObservation(st awg.RuntimeStatus) {
 	clientByKey := s.rateClientMap()
 	s.mu.Lock()

@@ -11,8 +11,8 @@
 истина остаётся в [`templates-contract.md`](templates-contract.md). Замеры
 отражают последний simplification-проход: видимые подсказки Clients/Server
 убраны, видимый флаг квоты заменён тоном полосы, удаление клиента — per-row,
-bulk-popover — button-only, Dashboard — без карточки трафика, с полосой
-ресурсов между статусной полосой и событиями.
+bulk-popover — button-only, Dashboard — без карточки трафика, с метриками
+варианта A (строка диска + три карточки CPU/RAM/Network, §2.7).
 
 ### Candidate captures (4 декабря 2026)
 
@@ -29,7 +29,8 @@ Chromium через Playwright снимал полные страницы 1440×
 с текущими локальными CSS, шрифтами и JS. Все 15 сочетаний проверены: page
 horizontal overflow = 0, нет ошибок страницы/консоли, неуспешных network
 requests или сломанных видимых изображений. Controls не скрывались для кадра.
-Dashboard показывает resource band; Monitoring chart отрисован из локально
+Dashboard показывает историческую полосу ресурсов (заменена вариантом A, §2.7);
+Monitoring chart отрисован из локально
 отрендеренного polling fragment. Для Clients локальная подстановка ответа
 `GET /clients/{id}/qr` отдала настоящий PNG QR, сгенерированный уже имеющейся
 зависимостью `go-qrcode`; его synthetic payload не является `.conf` реального
@@ -93,8 +94,8 @@ Server проверку в том прежнем состоянии. Все эт
 - **Что измерялось:** `getBoundingClientRect()` у реальных узлов
   (`.roster-head`, `.client-row`, `.row-delivery`, `.row-delete-form`,
   `.row-delete`, `.quota-bar`, `.server-chips`, `.mon-strip`,
-  `.dash-status-strip`, `.dash-resources`, `.dash-resource`,
-  `.dash-resource-meter`, `.dash-events`, `.system-details`,
+  `.dash-status-strip`, `.dash-metrics`, `.dash-metric-card`,
+  `.dash-disk-meter`, `.dash-chart`, `.dash-events`, `.system-details`,
   `.bulk-danger-body`, `.manage-body`, `.manage-block`, `#endpoint-field`,
   `.input`), `documentElement.scrollWidth - innerWidth` для горизонтального
   скролла.
@@ -131,8 +132,8 @@ Responsive-состояния ≤767 (включая 390) **намеренно �
 2026 повторно, **после** введения единого формата рамок `2px 8px` и
 сокращённых подписей чипов (§4.1 presentation-контракта; источник и
 идентичность — §2.2, вечерний прогон): на 390px server chips — 52px (58px с
-export-fix link), monitoring strip — 99px, dashboard strip — 48.19px
-(прежний замер, не перемерялся); clients cards —
+export-fix link), monitoring strip — 99px, dashboard strip — 49.19px
+(фикстура §2.7; прежний 48.19px — иная фикстура); clients cards —
 129.1px (alice/carol) и 124.1px (bob) для фикстуры §1 и 129.19–136.19px для
 фикстур §2.9. Server chips: цель ≤40px действует на 768/800/1024 — полоса
 держит одну строку (24px normal / 30px с export-fix link, вечерний замер
@@ -246,19 +247,20 @@ report2-post.json` (SHA256
 client row Monitoring (`44.0` / `244.3`) остаётся историческим значением
 прежнего прогона/фикстуры (spot-замер текущего состояния даёт 47px для
 desktop-строк и 259.5px для карточки alice в 4-строчной фикстуре harness — не
-строго сопоставимо с фикстурой §1); Dashboard strip / system top и Clients —
-исторические значения прежних прогонов (†, §2.9). Горизонтальный overflow = 0
-на всех перечисленных ширинах и страницах.
+строго сопоставимо с фикстурой §1); Clients — исторические значения прежних
+прогонов (†, §2.9); Dashboard strip/system top на 1440/1024/768/390 обновлены
+в §2.7, на 861/860/800 после замены band на метрики не перемерялись.
+Горизонтальный overflow = 0 на всех перечисленных ширинах и страницах.
 
 | Viewport | Clients header / row (alice) | Server chips, normal (с export-fix link) | Monitoring strip / client row (alice) | Dashboard strip / system top | hscroll |
 |---|---:|---:|---:|---:|---:|
-| 1440 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / 379.6 | 0 |
-| 1024 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / 377.6 | 0 |
-| 861 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / 377.6 | 0 |
-| 860 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / 401.6 | 0 |
-| 800 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / 401.6 | 0 |
-| 768 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / 401.6 | 0 |
-| 390 | — / 130.09 | 52 (58.0) | 99.0‡ / 244.3 | 48.19 / 487.8 | 0 |
+| 1440 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / 495.36 | 0 |
+| 1024 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / 491.06 | 0 |
+| 861 | grid / 47.0† | 24.0 (30.0) | 58.0‡ / 44.0 | 40.0 / —†† | 0 |
+| 860 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / —†† | 0 |
+| 800 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / —†† | 0 |
+| 768 | grid / 47.0 (§2.9) | 24.0 (30.0) | 58.0 / 44.0 | 40.0 / 647.55 | 0 |
+| 390 | — / 130.09 | 52 (58.0) | 99.0‡ / 244.3 | 49.19 / 866.92 | 0 |
 
 `†` Текущая implementation-local проверка после независимого enabled/runtime
 статуса: закрытая строка с двумя вертикальными чипами измерена Chromium/
@@ -272,6 +274,10 @@ Playwright на реальном HTML `web.Render` и `panel.css`: 47px на 861
 возможных строках. Предыдущая проверка RU/EN с квотой/без неё и разными rates
 относится к прежнему состоянию; остальные ячейки таблицы — исторические
 значения §1 и этой сессией не перемерены.
+
+`††` Dashboard system top на 861/860/800 после замены ресурсной band на
+метрики варианта A не перемерялся; прежние 377.6 / 401.6 / 401.6 описывают
+старую композицию. Актуальные 1440/1024/768/390 — в §2.7.
 
 `‡` Текущая проверка Monitoring: реальный HTML `web.Render`/шаблона для RU/EN
 с текущим встроенным `panel.css`, локальный Chromium/Playwright. Полоса
@@ -417,20 +423,17 @@ Playwright на реальном HTML `web.Render` и `panel.css`: 47px на 861
   58px, строки Clients 47px ≥768, карточки 390 — 130.19–136.19px, hscroll 0,
   композиция create-формы (открытое состояние) без наложений, потоки
   удаления сохранены.
-- **Dashboard:** статусная полоса 40px на 1440/1024 (цель ≤64px); 861 — 40px
-  table-reference; на 390px — 48.19px, на 800/768 — 40px. Полоса ресурсов
-  `.dash-resources` — **51.58px** на 1440/1024/390 (цель ≈50–52px, soft
-  ≤56px), три колонки без stacking; она сдвигает события на **65.58px**
-  (51.58 + gap 14). События идут на всю ширину — **1124 / 740 / 362px** на
-  1440/1024/390 (861 — 745, 860 — 744, 800 — 684, 768 — 652), их низ теперь
-  **365.58 / 363.58 / 473.77px** (Δ 65.58 от прежних 300 / 298 / 408.19);
-  отдельной
-  карточки трафика нет, в полосе одна строка скоростей. «Данные системы»
-  начинаются на 379.6 / 377.6 / 377.6 / 401.6 / 401.6 / 401.6 / 487.8px для
-  1440/1024/861/860/800/768/390 (прежние значения + 65.58 от полосы
-  ресурсов). Это ориентир по фикстурным данным, а не жёсткая высота: длинный
-  endpoint или иной текст может перенести строку. Суммы RX/TX — decimal
-  MB/GB (`5.4 MB`, `1.05 MB`), без KB/KiB/MiB. Детали полосы ресурсов — §2.7.
+- **Dashboard:** статусная полоса 40px на 1440/1024/768 (цель ≤64px);
+  на 390px — 49.19px (responsive-значение фикстуры §2.7). Метрики варианта A
+  (unframed строка диска + три карточки) — **154.77 / 152.47 / 284.95 /
+  284.95 / 284.95 / 415.14px** на 1440/1024/861/800/768/390; события шириной
+  **1124 / 740 / 745 / 684 / 652 / 362px** начинаются на **288.77 / 284.47 /
+  416.95 / 440.95 / 440.95 / 660.33px** и начинаются above the fold на
+  900/900/900/900/900/844. Отдельной карточки трафика нет; в полосе одна
+  строка скоростей. Прежние значения полосы `.dash-resources` (51.58px,
+  Δ событий 65.58px) относятся к предыдущей band-версии и заменены §2.7;
+  860 в этом прогоне не перемерялся. Суммы RX/TX — decimal MB/GB (`5.4 MB`,
+  `1.05 MB`), без KB/KiB/MiB. Детали метрик — §2.7.
 - **hscroll = 0** на всех перечисленных ширинах для Dashboard, Clients,
   Server и Monitoring.
 
@@ -595,70 +598,121 @@ Popover позиционируется относительно правого �
   `dashboard-status.html` (`dash.endpoint_unset` + `dash.configure` →
   `/server`). Раскрытие и полоса сохраняются; hscroll = 0.
 
-### 2.7 Dashboard resource band
+### 2.7 Dashboard metrics (вариант A)
 
-Полоса `.dash-resources` вставлена между статусной полосой и событиями внутри
-`#dash-status`: без карточки и видимого заголовка, три колонки на всех
-ширинах. Замеры — Chromium/Playwright, 1440×900 / 1024×900 / 390×844, рендер
-`sampleDashboard` (5 клиентов, 3 online); геометрия полосы от содержимого
-событий не зависит.
+Состояние источника: ветка `feat/dashboard-metrics`, HEAD
+`bc20421cce17f738a430ecdf0a431d117f9033ce`; в worktree — незакоммиченный
+backend-фич (7 modified + 4 новых backend-файла) и UI-правки метрик. Замеры
+сняты с копии этого worktree после реализации варианта A (решение пользователя
+2026-12-09: диск — unframed-строка в заголовке секции, ниже три карточки
+CPU/RAM/Network). `panel.css` SHA256
+`7ef671494dbc1883f87bdcc8e1b95a71d9a4450973405578ce4cabbbd5320bd0`;
+отчёт `measure.json` SHA256
+`c6c9692d14700768a7f795123af31dcca24cd859ffaf4894aaea06b6d575d210`
+(JS enabled, scripts stripped; true JS-disabled flash numbers — separate
+evidence below).
 
-**Проверка длинных системных значений (2 декабря 2026):** CSS ellipsis удалён
-с `.dash-resource-total`; текст теперь переносится, включая длинные числовые
-токены, и не скрывается. Render-тест покрывает `1234.56 / 2199.02 GB`;
-существующие renderer-тесты сохраняют измеренный ноль, недоступность, RU/EN
-и fragment-render. Chromium с актуальным `panel.css` и репрезентативным DOM
-ресурсной полосы измерен на 390/861/1024/1440: 3 колонки, page hscroll = 0,
-значения целиком присутствуют в DOM и визуально переносятся; ресурсная полоса
-на 390 выросла до 64.8px (с длинными примерами), на 861/1024/1440 осталась
-51.6px. События остаются после полосы и не перекрываются. Это геометрическая
-CSS-проба с репрезентативной разметкой, не браузерный запуск полной
-`web.Render`-страницы; измеренные размеры зависят от шрифтов/данных.
+**Метод и команда.** Полная страница `/dashboard` рендерилась настоящими
+`web.New` / `web.Render` из копии worktree; временный harness лежал вне
+репозитория. Скрипты (`<script>`) удалены из HTML, но Chromium/Playwright
+запускался с **JavaScript enabled**: страница не исполняет JS, однако это
+server-rendered/scripts-stripped прогон, а не `<noscript>`-путь. Локальные
+шрифты, `file://`, Chromium/Playwright (Python):
 
-**Независимые browser measurements (session `ses_dcd3844c7ffePot9gFwsniPir7`):**
-проверена полная цепочка `web.New` / `RenderPage` / `RenderFragment` / `Static`
-с CSS `panel.css` SHA256
-`5216f3ac1d5665917900df22f5a4d1ca2333163fd5771d1874e36064374e8ed5`.
-В Chromium проверены RU и EN на ширинах 390/861/1024/1440; состояния
-включали дробные и целые значения, нули, недоступные ресурсы, `uint64` max
-и максимальное значение числа CPU-ядер. Во всех проверенных вариантах полоса
-сохраняет три колонки; текст виден целиком, не выходит за страницу и не
-перекрывает соседнее содержимое. На 390px высота `.dash-resources` — 64.77px
-для дробных значений и 77.95px для максимальных; на остальных измеренных
-ширинах — 51.58px. В fixture проверены также no-JS рендер и htmx fragment
-update. Это полоса ресурсов `.dash-resources`, расположенная между отдельной
-desktop-target статусной полосой `.dash-status-strip` и событиями; её
-мобильная высота не является desktop-целью статусной полосы. Chromium —
-единственный проверенный браузер; физические устройства и реальный
-скринридер не проверялись. Результат относится к указанному CSS-содержимому
-и сессии измерения, а не к будущему SHA или неутверждённым скриншотам.
+```
+MEASURE_OUT=/tmp/opencode/an-ui-metrics-measure/out \
+  go test ./internal/web -run TestZZMeasurePages -count=1
+python3 /tmp/opencode/an-ui-metrics-measure/measure.py
+```
 
-| Viewport | `.dash-resources` w×h | cells (w) | meter | events-top Δ | hscroll |
-|---|---:|---:|---:|---:|---:|
-| 1440 | 1124×51.58 | 3×356 | 3×4px | 65.58 | 0 |
-| 1024 | 740×51.58 | 3×228 | 3×4px | 65.58 | 0 |
-| 390 | 362×51.58 | 3×108.66 | 3×4px | 65.58 | 0 |
-| 390 worst | 362×51.58 | 3×108.66 | 3×4px | 65.58 | 0 |
+**Фикстура.** `sampleDashboard`: 5 клиентов, 3 online, скорости
+`1.24 Mbps` / `<0.01 Mbps`, 37 точек истории, по 50 бакетов CPU/RAM/Rx/Tx;
+RU и EN, dark на 1440×900 / 1024×900 / 861×900 / 800×900 / 768×900 /
+390×844. Light проверен на 1440/390; long-values (RAM
+`1234.56 / 2199.02 GB`, диск `1850 / 2000 GB`, 92%) — на 1440/390 RU и
+390 EN. В measurement fixture `Flashes` **очищается** (`data.Flashes=nil`),
+потому что сам `sampleDashboard` несёт flash: все числа ниже — flash-free.
 
-- **Высота и Δ:** 51.58px входит в цель ≈50–52px и soft ≤56px; события
-  сдвигаются на 65.58px = высота полосы + один `.dash-stack` gap 14px.
-  Padding по бокам — 12px на 1440/1024 и 10px на 390 (первая ячейка x=290
-  при полосе x=278; 24 при 14).
-- **Meters:** все три `<progress>` имеют height 4px и общий верх в каждом
-  вьюпорте — y=221.58 на 1440, 219.58 на 1024, 329.77 на 390; track —
-  `--surface-2`, value — `--accent`. В полосе нет заголовков, 0 focusable
-  элементов, `progress.tabIndex = -1` — новых tab stops нет.
-- **390 worst-case:** `1850 / 2000 GB` в ячейке 108.66px;
-  `clientWidth == scrollWidth == 109`, ellipsis не срабатывает,
-  `documentElement.scrollWidth - innerWidth = 0`. Обычная фикстура на 390:
-  `1.3 / 3.2 GB` и `18.4 / 29.8 GB`; все вторые строки и метры на общей
-  базовой линии.
-- **Цвета:** фон полосы — `--surface` (`#ffffff` light / `#1e1e2a` dark),
-  подписи и вторые строки — `--text-2` на нём: **4.76:1 light / 6.40:1 dark**;
-  значения — `--text` (**17.74:1 / 9.91:1**); track — `--surface-2`,
-  заполнение — `--accent` (**4.63:1 / 4.17:1** на track). Severity-цветов,
-  подсказок и порогов нет. RU/EN-геометрия совпадает; EN — `CPU`, `RAM`,
-  `Disk`, `Cores: 8`, `Server resources`.
+**Flash provenance (не входит в основную таблицу).** Independent tester,
+**true JS disabled** (`java_script_enabled=False`, срабатывает
+`<noscript>.flash-close{display:none}</noscript>`): `.flash` — **35px**;
+events top растёт на **+49px** на 1440 и на **+47px** на 390; page height на
+390 — **977px**. Прогон выше — **JS enabled, scripts stripped**: `.flash` —
+**40px** (24×24 `.flash-close` не скрыт), events top **+54px** на 1440 (40px +
+14px gap; page height остаётся 900) и **+52px** на 390 (40px + 12px gap;
+page height 930→982px); геометрия `.dash-metrics` (header/grid/cards) в обоих
+режимах не меняется, flash сдвигает только содержимое ниже. Числа 40px/+54/+52
+нельзя подписывать как JS-disabled. Поэтому таблицу нельзя воспроизводить из
+flashed `sampleDashboard` без этой поправки.
+
+| Viewport | `.dash-metrics` w×h | grid | card h (CPU/RAM/Net) | header | events top | hscroll |
+|---|---:|---|---:|---:|---:|---:|
+| 1440 | 1124×154.77 | 3×366.67 | 130.17 / 130.17 / 130.17 | 15.59 | 288.77 | 0 |
+| 1024 | 740×152.47 | 3×238.67 | 127.88 / 127.88 / 127.88 | 15.59 | 284.47 | 0 |
+| 861 | 745×284.95 | 2×366.5 + Network 745 | 118.19 / 118.19 / 130.17 | 15.59 | 416.95 | 0 |
+| 800 | 684×284.95 | 2×336 + Network 684 | 118.19 / 118.19 / 130.17 | 15.59 | 440.95 | 0 |
+| 768 | 652×284.95 | 2×320 + Network 652 | 118.19 / 118.19 / 130.17 | 15.59 | 440.95 | 0 |
+| 390 | 362×415.14 | 1×362 | 118.19 / 118.19 / 130.17 | 15.59 | 660.33 | 0 |
+
+Снятие рамки/фона/паддинга у disk-строки уменьшило header с 23.59 до
+**15.59px** и events top на **8px**; card heights и grid не изменились.
+Long-values на 390 больше не переносят disk-строку: header 15.59px, metrics
+415.14px, events top 660.33px, hscroll 0.
+
+- **Сетка:** три колонки на ≥1000px; на 1024 карточка — 238.67px (самая узкая
+  из измеренных), поэтому сеть использует 14px и держит обе скорости в одной
+  строке. 640–999 — две колонки, Network на всю ширину (861 — 745px,
+  800 — 684px, 768 — 652px); <640 — одна колонка. Events top —
+  288.77/284.47/416.95/440.95/440.95/660.33px на
+  1440/1024/861/800/768/390; все начинаются above the fold на
+  900/900/900/900/900/844. Страница на 390 — 930px, карточка событий
+  начинается выше fold и доступна скроллом.
+- **Строка диска:** header 15.59px; `.dash-disk` — **unframed** (без
+  border/background/padding/radius), 200×15.59px RU / 195×15.59px EN,
+  meter 40×6px, `progress.tabIndex = -1`; текст — `--text` на `--bg`.
+  На 390 строка x=176..376 RU. Long-values на 390 — 210×15.59px,
+  x=166..376, остаются в одну строку; header/metrics/events не растут,
+  hscroll 0.
+- **Типографика:** в metrics присутствуют только 12/14/16/20px; минимальный
+  видимый текст — 12px (chart arrows/подписи), значения CPU/RAM — 20px, сеть
+  — 16px (14px на 1024), avg/pk — 12px. Tabular-nums; header/labels uppercase
+  12px. Light-тема даёт те же размеры.
+- **Графики:** 200 серверных столбцов (50 CPU + 50 RAM + 2×50 сеть),
+  `.dash-chart` — 28px, gap 2px, `aria-hidden`. Ширина столбца гибкая:
+  4.84px (1440), 2.28px (1024), 3.91px (768), 4.75px (390) — фиксированные
+  3px × 50 + 2px gaps не помещаются в карточку 1024, поэтому 50 бакетов
+  сохраняются, а столбцы сжимаются. Измеренный ноль (`is-zero`, 1px) и
+  невидимый missing-bucket проверены render/CSS-тестами
+  (`TestDashboardMetricsStates`, `TestPanelCSSDashboardMetrics`), не этой
+  браузерной фикстурой.
+- **Длинные значения:** RAM capacity `1234.56 / 2199.02 GB` — 129×15.59px,
+  disk total `1850 / 2000 GB` — 93×15.59px; `scrollWidth == clientWidth`,
+  `text-overflow: clip`, `white-space: normal`, `overflow-wrap: anywhere`,
+  значения внутри карточек/строки, без ellipsis; hscroll 0 на 390/1440.
+- **История:** title у всех трёх avg/pk — `Доступных точек: 37 · последняя
+  точка: 21:05:00` (EN `Available samples: 37 · last point: 21:05:00`) на
+  всех измеренных ширинах и в light; CPU/RAM используют собственные
+  `HistoryPoints`, сеть — `Network.History.Points`; общий
+  `System.History.Points` и номинальное окно в title не попадают
+  (`TestDashboardHistoryTitlesHonest`: 150 vs 37, без `5m0s`).
+- **A11y/цвета:** в metrics 0 focusable, 0 `aria-live`, 1 `<progress>`
+  (tabIndex −1); графики/иконки `aria-hidden`. `.dash-metrics-title` и текст
+  disk-строки — `--text` на `--bg`: **16.54:1 light / 11.88:1 dark** (не
+  `--text-2` с 4.44:1); disk-строка не добавляет третий framed-text класс.
+  Карточки — `--surface` (`#1e1e2a` dark / `#ffffff` light), border
+  `--border`, radius 10px, shadow none. Иконки и столбцы: CPU/RX —
+  `--accent` (`#6366f1` dark / `#2563eb` light), RAM/TX — `--ok`
+  (`#10b981`); Network icon — accent; подписи, capacity и avg/pk —
+  нейтральные `--text`/`--text-2`. RU/EN-геометрия совпадает.
+- **Границы доказательств:** Chromium — единственный браузер; screen reader,
+  физические устройства, реальный htmx-swap и production runtime не
+  проверялись. Light проверен на 1440/390, EN light не снимался; flash
+  проверен отдельными страницами 1440/390 RU и 1440 EN в контексте
+  JS enabled / scripts stripped; true JS-disabled flash-числа — independent
+  tester evidence выше; состояния unavailable/stale/unpolled/zero/no-history
+  проверены render-тестами, не скриншотами. Числа относятся к указанному CSS
+  SHA/worktree, а не к будущим изменениям.
+
 
 ### 2.8 Clients: статус и трафик в Candidate-дереве
 
@@ -1116,12 +1170,20 @@ SHA-256 актуальных gallery-файлов (сверены после cap
   увеличивает высоту строки/карточки; hscroll = 0 на всех четырёх ширинах.
   Источник — `verify-final.json`; это регрессионные границы, не новые hard
   targets (§2.8).
-- **Dashboard без карточки:** `.dash-events` — 1124/740/362px на
-  1440/1024/390 (низ 365.58/363.58/473.77), отдельной карточки трафика нет; в
-  `.dash-status-strip` одна строка скоростей (`.dash-strip-rates`), высота
-  40/40/48.19px. `.dash-resources` — 51.58px, 3 колонки, 4px meters,
-  Δ событий 65.58px, hscroll 0 (в т.ч. worst-case 390 `1850 / 2000 GB`,
-  §2.7; `TestDashboardResourceBand`, `TestPanelCSSDashboardResources`).
+- **Dashboard без карточки трафика:** `.dash-events` —
+  1124/740/745/684/652/362px на 1440/1024/861/800/768/390; отдельной карточки
+  трафика нет; в `.dash-status-strip` одна строка скоростей
+  (`.dash-strip-rates`), высота 40/40/40/40/40/49.19px. Метрики варианта A —
+  `.dash-metrics` 154.77/152.47/284.95/284.95/284.95/415.14px, сетка
+  3/3/2/2/2/1 колонки, disk meter 40×6, chart 28px с gap 2px; disk-строка
+  unframed, title и её текст — `--text`; иконки и столбцы CPU/RX — accent,
+  RAM/TX — ok; avg/pk title — число доступных точек и последняя точка без
+  номинального окна; события начинаются на
+  288.77/284.47/416.95/440.95/440.95/660.33px; hscroll 0; long values
+  `1234.56 / 2199.02 GB` и `1850 / 2000 GB` видимы целиком, на 390
+  disk-строка остаётся в одну строку (§2.7; `TestDashboardMetricsStructure`,
+  `TestDashboardMetricsStates`, `TestDashboardHistoryTitlesHonest`,
+  `TestPanelCSSDashboardMetrics`).
 - **Quota tone:** alice — `quota-bar-warn` 84, carol — `quota-bar-err` (процент
   актуального usage, max 100; rollover/0 остаётся value 0 с красной обводкой),
   normal — `quota-bar`; видимого флага нет; процент — обычный текст,
