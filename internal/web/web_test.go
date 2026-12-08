@@ -5313,8 +5313,9 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
 		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
 		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
-		".mon-strip, .auth-card, .modal.hpk-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
+		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
 		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",
+		".form-error {\n  border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));\n  border-left: 3px solid var(--err);",
 	})
 	if strings.Contains(css, ".server-chip { padding: 0 2px; }") {
 		t.Fatal("chip padding exception is back: framed text format must stay uniform 2px 8px")

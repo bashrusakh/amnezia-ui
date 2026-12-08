@@ -325,23 +325,25 @@ RU 768 и 1px на 769 в tight-комбинации), высота 24px / 30px 
 | `.freshness` | `.mon-strip-item` → `.mon-strip` | `.mon-strip` — 1px, radius 10px | **рамка `.mon-strip` снята**; фон `--surface`, padding и раскладка полосы остались |
 | `.callout` (login: apply-failed/restored) и `.form-error` | `.auth-card.panel` | 1px, radius 10px | **рамка снята** (login и setup — тот же контейнер) |
 | `.form-error` (основная и Advanced формы) | `.card.server-basic`, `.card.adv-details` | 1px, radius 10px | **рамки сняты** |
-| `.callout` (HPK-диалог) | `dialog.modal.hpk-dialog` | 1px, radius 10px | **рамка снята** (только HPK-диалог; иные диалоги — «вне списка» ниже) |
+| `.callout` (HPK-диалог) | `dialog.modal.hpk-dialog` | 1px, radius 10px | **рамка снята** (вариант «Б») |
+| `.form-error` `#qr-error` (ошибка загрузки QR, `clients.js`) | `dialog.modal.qr-dialog` | 1px, radius 10px | **рамка снята** (правило 2(b), инструкция пользователя 2026-12-08 — тот же вариант «Б», что у HPK-диалога: текст `#qr-error` сохраняет свою рамку, separation диалога держат фон `--surface` затемнение backdrop) |
 | `.empty-state` (диагностика без конфига) | `.card.diag-details` | 1px, radius 10px | **рамка снята** |
 | `.form-error` (форма создания клиента) | `.create-client[open]` | 1px, radius 10px | **рамка снята**; связь с списком — фон `--surface`, padding 12px, общая левая кромка (наложений нет на всех ширинах: gap до тулбара 19px, выравнивание по левой кромке композиции) |
 | `.form-error` (восстановление из бэкапа) | `.danger-zone` / `.settings-page .settings-restore` | 1px, err-тон границы | **рамка снята**; err-тон фона (`--err` 4%) остался |
 | `.form-error` / `.flash` в иных местах | `.settings-section`, `.hpk-row`, `.row-manage`/`.manage-block`, `.clients-panel`, `.page-container` | только `border-top`-разделители либо без рамки | без изменений: enclosing-рамки нет — снимать нечего (разделитель не окружает текст) |
 
 Владелец правила в CSS — одно правило в конце `panel.css` (`.mon-strip,
-.auth-card, .modal.hpk-dialog, .diag-details, .server-basic, .adv-details,
+.auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog, .diag-details,
+.server-basic, .adv-details,
 .create-client[open], .danger-zone, .settings-page .settings-restore {
 border: 0; }`) рядом с владельцем формата; фон/радиус/отступы контейнеров при
 этом сохранены.
 
 **Вне списка — не тронуто** (контейнеры, постоянно или условно вмещающие
 framed text, но не входившие в решение; расширять — по вопросу к
-пользователю):
-- `dialog.modal.qr-dialog` — вмещает `#qr-error` (`.form-error`); рамка
-  диалога осталась;
+пользователю). Ранее перечисленный здесь QR-диалог **исправлен** и приведён в
+таблице выше: отдельное ограничение scope исполнителя не было принятием
+пользователя; действует правило 2(b) (инструкция пользователя 2026-12-08).
 - `dialog.modal.vpn-dialog` — соседний диалог без framed text; рамка осталась;
 - `.clients-panel` — вмещает `.empty-state` (`#clients-empty`,
   `#clients-no-match`) и `#export-error`; сам контейнер и так без рамки;
@@ -352,7 +354,8 @@ framed text, но не входившие в решение; расширять 
 
 Pin правила — `TestPanelCSSFramedTextFormat` (единый формат без отступлений +
 безрамочные `.server-chips`, `.ack-block` и группа контейнеров выше + фон
-create-формы как не-рамочная связь композиции).
+create-формы как не-рамочная связь композиции + сохранение рамки самого
+текста сообщения `.form-error`).
 
 ## 5. Словарь состояний и правдивость вывода
 

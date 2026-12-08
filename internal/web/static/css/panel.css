@@ -2181,7 +2181,7 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
    Фон, радиус и отступы контейнера остаются: композиция держится тоном фона,
    отступами и выравниванием, без второй рамки. Список — прод-аудит §4.1;
    контейнеры вне списка рамку не теряют. */
-.mon-strip, .auth-card, .modal.hpk-dialog,
+.mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,
 .diag-details, .server-basic, .adv-details,
 .create-client[open], .danger-zone,
 .settings-page .settings-restore {
