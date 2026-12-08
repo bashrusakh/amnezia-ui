@@ -4,7 +4,9 @@
 (P0–P4, polish), compact-прохода («плотная операторская консоль») и
 simplification-прохода (видимые подсказки Clients/Server убраны, видимый флаг
 квоты заменён тоном полосы, удаление клиента — per-row, bulk-popover —
-button-only, Dashboard — без карточки трафика). **Владелец зоны:**
+button-only, Dashboard — без карточки трафика). Метрики Dashboard — **вариант A
+(решение пользователя 2026-12-09):** диск — компактная строка в заголовке
+секции, ниже три карточки CPU / RAM / Network. **Владелец зоны:**
 `internal/web/templates/*.html`,
 `internal/web/static/css/panel.css`, `internal/web/static/js/*.js`.
 Функциональный контракт — [`templates-contract.md`](templates-contract.md)
@@ -35,7 +37,8 @@ button-only, Dashboard — без карточки трафика). **Владе
   какие изменения безопасны», Мониторинг — «что сейчас и как в последнее
   время», Настройки — «чем управляю».
 - **Факт → интерпретация → действие.** Факт — `.dash-status-strip`,
-  `.dash-resources`, `.mon-strip`, `.dash-strip-rates`, `.row-handshake`, `.row-traffic`,
+  `.dash-metrics`, `.dash-metric-card`, `.mon-strip`, `.dash-strip-rates`,
+  `.row-handshake`, `.row-traffic`,
   `.row-limits`, `.kv`; интерпретация — `.status`, `.callout`, `.state-note`,
   `.hint`;
   действие — `.btn` рядом с фактом, который его требует (endpoint не настроен
@@ -117,8 +120,10 @@ button-only, Dashboard — без карточки трафика). **Владе
 
 | Ширина | Поведение контента |
 |---|---|
-| ≥1101 | Dashboard: статусная полоса, полоса ресурсов (3 ячейки) и события — на всю ширину, одна внешняя колонка |
-| ≤1100 | та же одноколоночная раскладка; полосы Dashboard/Monitoring переносятся, ресурсы остаются тремя колонками |
+| ≥1200 | Dashboard: статусная полоса, метрики (строка диска + три карточки, сеть 16px) и события — на всю ширину, одна внешняя колонка |
+| 1000–1199 | та же одноколоночная раскладка; метрики остаются тремя карточками (сеть 14px), полосы Dashboard/Monitoring переносятся |
+| 640–999 | метрики Dashboard — две колонки, Network на всю ширину; полосы переносятся |
+| ≤639 | метрики Dashboard — одна колонка |
 | ≥768 | Clients — семиколоночный ростер-таблица (`.roster-head` + закрытые строки 47px); на 768–860 колонки ужимаются (gap 3px) |
 | ≤860 | шапка страницы одноколоночная; серверные чипы уходят под `h1` |
 | ≥640 | Monitoring — нативная таблица клиентов; ≤639 — карточки строк (244.3/189.3px при 390px) |
@@ -183,7 +188,7 @@ tabular-nums у чисел) и JetBrains Mono (`.mono` — IP, порты, кл�
 |---|---|
 | Оболочка | `.app`, `.app-sidebar`, `.app-main`, `.page-container`, `.brand`, `.brand-mark`, `.brand-name`, `.brand-center`, `.app-nav`, `.nav-primary`, `.nav-settings`, `.nav-item` (`.is-active`), `.nav-label`, `.app-foot`, `.who`, `.skip-link`, `.sr-only`, `.ic`/`.ic-*` (локальные SVG через mask) |
 | Заголовок и секции | `.page-head`, `.sub`, `.page-lede`, `.page-actions`, `.section`, `.section-head`, `.section-title`, `.section-desc`, `.panel`, `.card`, `.card-title`, `.state-note`, `.hint`, `.empty` |
-| Факты и метрики | `.dash-status-strip`, `.dash-strip-item`, `.dash-strip-label`, `.dash-strip-value`, `.dash-strip-muted`, `.dash-strip-rates`, `.dash-strip-when`; `.dash-resources`, `.dash-resource`, `.dash-resource-head`, `.dash-resource-label`, `.dash-resource-value`, `.dash-resource-na`, `.dash-resource-total`, `.dash-resource-meter` (`<progress>`); `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`; `.block-head`, `.block-title`, `.block-meta`, `.block-note`, `.metric`, `.metric-value`, `.kv` |
+| Факты и метрики | `.dash-status-strip`, `.dash-strip-item`, `.dash-strip-label`, `.dash-strip-value`, `.dash-strip-muted`, `.dash-strip-rates`, `.dash-strip-when`; `.dash-metrics`, `.dash-metrics-head`, `.dash-metrics-title`, `.dash-disk*`, `.dash-metrics-grid`, `.dash-metric-card`, `.dash-metric-*`, `.dash-net-*`, `.dash-chart*`; `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`; `.block-head`, `.block-title`, `.block-meta`, `.block-note`, `.metric`, `.metric-value`, `.kv` |
 | Состояния и бейджи | `.status` + варианты `.status-ok`, `.status-degraded`, `.status-unknown`, `.status-absent`, `.status-stale`, `.status-partial`, `.status-unconfigured`, `.status-offline`, `.status-disabled`, `.status-no-data`; `.badge` (`-ok`, `-warn`, `-err`, `-off`) |
 | Таблицы и события | `.table-wrap`, `.table`, `.num`, `.events`, `.event-list`, `.event` (`.event-info/warning/error`), `.event-time`, `.event-sev`, `.event-msg` |
 | Кнопки | `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-destructive`/`.btn-danger`, `.btn-sm`, `.btn-block`; `.segmented`, `.seg-btn` (`aria-pressed`), `.seg-field` |
@@ -191,7 +196,7 @@ tabular-nums у чисел) и JetBrains Mono (`.mono` — IP, порты, кл�
 | Flash, callout, опасное | `.flash` (`.flash-success/info/warning/error`), `.flash-close[data-dismiss]`, `.callout` (`.callout-info/success/warning/danger`), `.danger-zone` |
 | Disclosure и диалоги | `.disclosure > summary` (шеврон), `.create-client`, `.row-manage`, `.manage-*`, `dialog.modal`, `.dialog-actions`, `.qr-dialog`, `.vpn-dialog`, `.hpk-dialog` |
 | Clients | `.clients-panel` (задаёт `--client-cols`), `.clients-grid`, `.roster-head`, `.col-check`, `.clients-toolbar`, `.clients-count`, `.bulk-bar`, `.bulk-check`, `.bulk-label`, `.bulk-selected`, `.bulk-danger`, `.bulk-danger-body`, `.roster`, `.client-row`, `.row-summary`, `.row-check`, `.row-identity`, `.row-name`, `.row-ip`, `.row-status`, `.row-handshake`, `.row-traffic`, `.row-limits`, `.limit-rate`, `.row-quota`, `.quota-disclosure`, `.quota-nums`, `.quota-full-value`, `.quota-bar` (`<progress>`) с `.quota-bar-warn`/`.quota-bar-err`, `.row-delivery`, `.qr-thumb`, `.row-delete-form`, `.row-delete`, `.ic-trash`, `.manage-body`, `.manage-block`, `.manage-block-head`, `.manage-title`, `.manage-facts`, `.manage-facts-block`, `.empty-state`, `.empty-state-title` |
-| Dashboard | `.dash-stack`, `.dash-status-strip`, `.dash-resources`, `.dash-resource*`, `.dash-events`, `.block-head`, `.block-title`, `.event-list`, `.system-details`, `.system-facts`, `.system-hint` |
+| Dashboard | `.dash-stack`, `.dash-status-strip`, `.dash-metrics`, `.dash-metrics-head`, `.dash-metrics-title`, `.dash-disk`, `.dash-disk-label`, `.dash-disk-value`, `.dash-disk-meter` (`<progress>`), `.dash-disk-total`, `.dash-disk-na`, `.dash-metrics-grid`, `.dash-metric-card` (`.dash-metric-card--cpu`, `--ram`, `--network`), `.dash-metric-head`, `.dash-metric-icon`, `.dash-metric-label`, `.dash-metric-cap`, `.dash-metric-value` (`.dash-metric-value-net`, `.dash-metric-value-state`, `.dash-metric-na`), `.dash-metric-avg`, `.dash-net-avg`, `.dash-net-rate`, `.dash-net-sep`, `.dash-chart` (`.dash-chart-net`), `.dash-chart-row` (`.dash-chart-row-rx`/`-tx`), `.dash-chart-dir`, `.dash-chart-bars`, `.dash-chart-bar` (`.is-on`, `.is-zero`), `.dash-events`, `.block-head`, `.block-title`, `.event-list`, `.system-details`, `.system-facts`, `.system-hint` |
 | Monitoring | `.mon-head`, `.mon-strip`, `.mon-strip-item`, `.mon-strip-label`, `.mon-strip-sub`, `.mon-strip-value`, `.mon-strip-total`, `.mon-strip-fresh`, `.mon-strip-note`, `.freshness` (`.is-stale`, `.is-offline`), `.freshness-age`, `.chart-panel`, `.chart`, `.chart-axis`, `.chart-grid`, `.chart-zero`, `.spark-rx`, `.spark-tx`, `.chart-legend`, `.legend-item`, `.legend-line`, `.legend-rx`, `.legend-tx`, `.chart-summary`, `.summary-label`, `.chart-meta`, `.mon-clients-panel`, `.mon-table-wrap`, `.mon-table`, `.client-cell`, `.client-name`, `.client-ip`, `.client-status`, `.mon-line` |
 | Server / Settings | `.server-head`, `.server-chips`, `.server-chip`, `.server-chip-label`, `.server-basic`, `.adv-details`, `.adv-summary`, `.adv-group`, `.adv-grid`, `.hpk-row`, `.hpk-info`, `.hpk-head`, `.hpk-title`, `.hpk-risk`, `.hpk-action`, `.hpk-form`, `.diag-details`, `.config-pre`, `.settings-page`, `.settings-row`, `.settings-section`, `.settings-span`, `.settings-fields`, `.settings-account`, `.settings-appearance`, `.settings-monitoring`, `.settings-backup`, `.settings-restore`, `.settings-about`, `.settings-two`, `.settings-block`, `.restore-consequence` |
 | Auth / Error | `.auth`, `.auth-card`, `.auth-head`, `.auth-title`, `.auth-foot`, `.error-card`, `.error-code`, `.code-line` |
@@ -200,8 +205,9 @@ tabular-nums у чисел) и JetBrains Mono (`.mono` — IP, порты, кл�
 `.row-summary` становится карточной сеткой ≤767px, а на 768–860px
 семиколоночная сетка ужимается до 3px gap (компактная строка сохраняется от
 768px); Dashboard не переключает
-внешнюю сетку — полоса, полоса ресурсов (внутри всегда три колонки) и события
-остаются одной колонкой на всех ширинах;
+внешнюю сетку — полоса, метрики (собственная сетка 3/2/1 колонки: ≥1000 три,
+640–999 две с Network на всю ширину, <640 одна) и события остаются одной
+колонкой на всех ширинах;
 `.hpk-row` — одна колонка ≤767px; `.server-basic .form-grid`
 и `.settings-monitoring .form-grid` — одна колонка, две ≥720px; таблица
 Monitoring ≤639px становится карточками строк (§6.4). Серверные чипы
@@ -263,6 +269,8 @@ scope «один формат для всего framed text» против фо�
 | Фон | сохранён по типу (err/warn-тон, `--surface`, 55% `--surface` у `.empty-state`) |
 
 Эталон класса — `.form-error`/`.callout` (были `7px 10px` до решения).
+Строка диска Dashboard (`.dash-disk`) — **не framed text**: без границы,
+фона, паддинга и радиуса; третий framed-text класс не вводится.
 Приведены к формату: `.flash` (`11px 13px` → `7px 10px`; радиус и
 акцент-по-типу у `.flash-success/-info/-warning/-error` уже соответствовали),
 `.empty-state` (пунктир `1px dashed` + `--radius-md` + `18px 14px` →
@@ -486,23 +494,68 @@ create-формы как не-рамочная связь композиции +
   - **Состав полосы:** interface, online, rates и time; порт и endpoint
     живут в «Данных системы» (ниже). Старые `.health-band`/`.fact-strip` и
     `.health-cause` заменены этой полосой.
-- **Ресурсы сервера** `.dash-resources` (`role="group"`,
-  `aria-label` = `dash.resources`): одна полоса без карточки и видимого
-  заголовка, сразу под статусной полосой; фон — `--surface`, без
-  border/radius. Сетка
-  `repeat(3, minmax(0, 1fr))`, порядок **CPU → RAM → Disk** на всех ширинах,
-  без stacking. Ячейка `.dash-resource`: `label + percent` одной строкой,
-  muted-строка (`Ядер: N` / `used / total` через `quotaPair`) и 4px
-  `<progress max="100" value="N" aria-labelledby="dash-res-…">` у нижнего края;
-  meters трёх ячеек выровнены по одной базовой линии. Подпись и вторая строка —
-  `--text-2`, значение — `--text`, дорожка — `--surface-2`, заполнение —
-  `--accent`. Без подсказок, порогов, severity-цветов, карточек и новых tab
-  stops. `0%` — измеренное значение; `Available=false` → `—` в `--text-2` с
-  `title` и sr-only `dash.resources.unavailable`, **без meter и второй строки**
-  (старые значения не выдаются за актуальные). Padding 8px 12px, ≤480 — 8px
-  10px; высота ≈50–52px, soft ≤56px. Источник — `DashboardData.System`
-  (`internal/sysinfo`, снимок обновляется ~2s; полоса перерисовывается вместе
-  с 10s-фрагментом).
+- **Метрики (вариант A, решение пользователя 2026-12-09).** Сразу под
+  статусной полосой — `.dash-metrics` (`role="group"`,
+  `aria-labelledby="dash-metrics-title"`). `.dash-metrics-head` — не карточка:
+  без border/background; слева видимая подпись `dash.resources`
+  (`.dash-metrics-title`, 12px uppercase, `--text` на `--bg`), справа
+  **unframed**-строка `.dash-disk` без border/background/padding/radius:
+  `Диск`, процент, 40×6
+  `<progress class="dash-disk-meter" max="100" aria-labelledby="dash-disk-label">`
+  и `quotaPair used/total` (12px). Текст строки — `--text` на `--bg`;
+  третий framed-text класс не вводится. `Disk.Available=false` → «—» с
+  `title` и sr-only `dash.resources.unavailable`, **без meter/totals**.
+- **Три карточки** `.dash-metrics-grid` → CPU, RAM, Network
+  (`.dash-metric-card` с модификаторами `--cpu`, `--ram`, `--network`). Шапка:
+  декоративная inline SVG (`aria-hidden`), подпись (12px uppercase) и capacity
+  справа (`Ядер: N` / `quotaPair` / имя интерфейса). Значение — 20px (сеть
+  16px; 14px в узкой 3-колоночной полосе 1000–1199px), tabular-nums;
+  `Available`/`RateAvailable` — единственный источник текущего значения,
+  `0%`/`0 Mbps` — измеренный ноль. Иначе — «—» / `dash.traffic_stale` /
+  `dash.traffic_unavailable` с `At`, без выдачи истории за текущее.
+  Ниже — `avg … · pk …` (12px) только по доступной истории
+  (CPU/RAM — собственный `HistoryPoints` карточки; сеть —
+  `Network.History.Points` сохранённых точек), иначе «—» + sr-only
+  `dash.resources.no_history`;
+  у сети две строки по направлениям (↑ RX/Upload, ↓ TX/Download) с sr-only
+  подписями. RAM capacity — `quotaPair` без ellipsis (перенос длинных
+  значений), сеть при `TotalsKnown` — суммы RX/TX в `title`.
+- **Цвета метрик:** иконки и столбцы — CPU `--accent`, RAM `--ok`, Network
+  icon/RX `--accent`, TX `--ok`; подписи, capacity и avg/pk остаются
+  нейтральными `--text-2`/`--text`. Без новых цветов, shadows и снижения
+  контраста текста.
+- **Графики:** server-rendered, no-JS, `aria-hidden`; Dozzle-геометрия:
+  dense-сетка — 50 столбцов (`Buckets`, старые → новые) для карточки с
+  content width ≥248px (50×3px + 49×2px); базовая ширина столбца 3px,
+  `gap: 2px`, cap `max-width: 6px`, `flex: 1 1 0; min-width: 0;`, контейнер
+  `justify-content: space-between` — на широкой карточке столбцы растут до
+  6px, остаток уходит в промежутки. При content width <248px CSS container
+  query `@container (max-width: 248px)` на `.dash-metric-card`
+  (`container-type: inline-size`) скрывает dense и показывает coarse:
+  25 столбцов, попарно усреднённых из 50 (available+available — округлённое
+  среднее, available+missing — available, missing+missing — missing;
+  измеренный ноль остаётся `is-zero`); обе сетки в DOM, видима одна.
+  `.dash-chart` — 28px; missing bucket — невидимый placeholder, измеренный
+  ноль — видимый 1px; CPU авто-масштаб к наблюдаемому пику, RAM — к 0–100%;
+  сеть — две серии Rx/Tx с общим пиком, отдельные строки и стрелки (различие
+  не только цветом).
+  Title у avg/pk: CPU/RAM — `dash.resources.samples` («Доступных точек», свой
+  `HistoryPoints`) + `dash.resources.last_point` (свой `LastAt`); сеть —
+  `dash.resources.stored_samples` («Сохранённых точек»,
+  `Network.History.Points`) + `dash.resources.last_point`
+  (`Network.History.LastAt`). Сеть — legacy numeric projection успешно
+  опрошенных тиков без per-point validity: текущие значения и их пригодность
+  определяют `RateAvailable`/`CountersOK`/`At`, а не история. Сбой чтения
+  истории сети не подменяет текущие значения: история остаётся пустой, факты и
+  флаги сохраняются. Номинальное окно/интервал не выводятся
+  (`Window`/`Interval` в модели отсутствуют), полные 5 минут не заявляются
+  при короткой серии.
+- **A11y и типографика:** group + labelled cards; charts/icons `aria-hidden`;
+  disk `<progress>` non-focusable с accessible label; `aria-live` и новые tab
+  stops отсутствуют; видимый текст ≥12px; `.dash-metrics-title` и текст
+  disk-строки — `--text` на `--bg` для контраста; токены `--surface`,
+  `--border`, `--radius-md`, `--text`, `--text-2`, `--accent`, `--ok`; без
+  shadows, порогов и новой палитры.
 - **События** (`.dash-events`): карточка на всю ширину; один список
   `.event-list` — события выводятся **новые первыми** в переданном порядке,
   независимо от severity, без дублирования (`TestDashboardEventsPreserveOrder`);
@@ -520,13 +573,18 @@ create-формы как не-рамочная связь композиции +
   `ServerState.Endpoint` (публичный адрес сервера); наблюдаемый адрес
   клиента выводится в «Сведениях» управления строкой (`IP клиента`).
 - **Раскладка**: одна внешняя колонка на всех ширинах — статусная полоса,
-  полоса ресурсов (внутри три ячейки), затем события на всю ширину
-  (1124 / 740 / 362px на 1440/1024/390), ниже — «Данные системы». Отдельной
-  сетки Dashboard нет; высоты — в `ui-measurements.md`. Статусная полоса —
-  40px при 1440/1024 (цель ≤64px; 861 — table-reference), 48.2px при 390 —
-  responsive-значение, не проверка desktop-цели. Полоса ресурсов — 51.6px на
-  1440/1024/390 (цель ≈50–52px, soft ≤56px); события сдвигаются на 65.6px
-  (высота полосы + существующий gap 14px), горизонтального скролла нет.
+  метрики (собственная сетка: 3 колонки ≥1000px, 2 с Network на всю ширину
+  640–999px, 1 <640px), затем события на всю ширину
+  (1124 / 740 / 745 / 684 / 652 / 362px на 1440/1024/861/800/768/390), ниже —
+  «Данные системы». Отдельной сетки Dashboard нет; высоты — в
+  `ui-measurements.md`. Статусная полоса — 40px на 1440/1024/768 (цель ≤64px),
+  49.19px на 390 — responsive-значение, не проверка desktop-цели. Метрики —
+  154.77 / 152.47 / 284.95 / 284.95 / 284.95 / 415.14px на
+  1440/1024/861/800/768/390; события начинаются на 288.77 / 284.47 / 416.95 /
+  440.95 / 440.95 / 660.33px (above the fold на 900/900/900/900/900/844; на
+  390 карточка продолжается ниже fold и доступна скроллом); горизонтального
+  скролла нет. Длинные значения RAM/Disk остаются видимыми; на 390 длинная
+  disk-строка остаётся в одну строку (header 15.59px), без hscroll.
 
 ### 6.2 Clients (Клиенты)
 
@@ -1125,8 +1183,20 @@ Advanced — при ошибках своих полей, управление �
     `TestDashboardDirectionFrame`, `TestDashboardEventsNotDuplicated`,
     `TestDashboardStatusStripCompact` (только interface/online/rates/time),
     `TestDashboardStatusStripNotFactBand` (compact strip вместо band),
-    `TestDashboardResourceBand` (CPU/RAM/Disk, проценты/meters/0%/«—»),
-    `TestPanelCSSDashboardResources` (3 колонки, 4px meter, ≤480 без stack),
+    `TestDashboardMetricsStructure` (вариант A: strip → header с диском →
+    три карточки CPU/RAM/Network → события; dense 50 + coarse 25 на серию,
+    RU/EN, fragment, отсутствие новых tab stops),
+    `TestDashboardMetricsStates` (измеренный ноль ≠ missing, unavailable
+    CPU/RAM/Disk, network stale/unpolled/baseline, no history),
+    `TestCoarseBuckets` (попарное усреднение: available+available,
+    available+missing, missing+missing, нечётный хвост),
+    `TestDashboardHistoryTitlesHonest` (per-card sample count and LastAt,
+    network stored-samples key, no total snapshot count, no raw
+    `5m0s`/nominal window claim, RU/EN),
+    `TestDashboardMetricsLongValuesRemainInRenderedText`,
+    `TestPanelCSSDashboardMetrics` (3/2/1 колонки, 28px chart, 3px base /
+    6px cap / 2px gap, container-query coarse <248px, 1px zero bar,
+    40×6 disk meter, ≥12px, перенос без ellipsis),
     `TestHumanSpeedMbpsOnly` / `TestMonitoringSpeedFormattingMbps`
     (Mbps-only max-2 и `<0.01 Mbps`), `TestClientMB` (unitless MB-ячейки),
     `TestClientsPeerMissingShortLabels` (короткий `нет peer`/`no peer`),
