@@ -3,6 +3,7 @@ package traffic
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -448,6 +449,10 @@ func TestRatesAndMetricSampling(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	h.addClient("aaaaaaaaaaaaaaa1", "10.8.1.5", "PUB1", true)
+	mustQuota(t, h.st, store.Quota{
+		ClientID: "aaaaaaaaaaaaaaa1", LimitBytes: 10_000_000,
+		Period: store.QuotaPeriodNone, PeriodStart: h.time(),
+	})
 	h.setCounters("PUB1", 0, 0)
 
 	if err := h.svc.Tick(ctx); err != nil {
@@ -457,7 +462,7 @@ func TestRatesAndMetricSampling(t *testing.T) {
 	if !r.OK {
 		t.Fatal("rates must be OK after a successful probe")
 	}
-	if r.RxBps != 0 || r.At.IsZero() {
+	if r.RateAvailable || r.RxBps != 0 || r.At.IsZero() {
 		t.Fatalf("first tick must not claim a rate (window is unknown): %+v", r)
 	}
 	if m, _ := h.st.ListMetrics(h.time().Add(-24 * time.Hour)); len(m) != 0 {
@@ -471,7 +476,7 @@ func TestRatesAndMetricSampling(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = h.svc.Rates()
-	if r.RxBps != 1_000_000 {
+	if !r.RateAvailable || r.RxBps != 1_000_000 {
 		t.Fatalf("rx_bps = %d, want 1000000", r.RxBps)
 	}
 	if r.RXBytes != 625_000 {
@@ -487,6 +492,9 @@ func TestRatesAndMetricSampling(t *testing.T) {
 
 	// Снимок мониторинга: клиентская подпись Upload = rx сервера.
 	h.advance(5 * time.Second)
+	h.svc.probeInterface = func(context.Context, string, *slog.Logger) awg.Status {
+		return awg.Status{Known: true}
+	}
 	snap, err := h.svc.Snapshot(ctx)
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
@@ -498,10 +506,57 @@ func TestRatesAndMetricSampling(t *testing.T) {
 	if c.UploadBytes != 625_000 || c.DownloadBytes != 0 {
 		t.Errorf("upload/download = %d/%d, want 625000/0 (rx=Upload, tx=Download)", c.UploadBytes, c.DownloadBytes)
 	}
-	if !c.Online || !c.PeerPresent {
-		t.Errorf("row = %+v, want online+present (handshake 5s ≤ порога)", c)
+	if !c.Online || !c.PeerPresent || c.RateAvailable || c.RuntimeUploadBps != 1_000_000 {
+		t.Errorf("row = %+v, want online+present, legacy 1Mbps and unavailable contradictory runtime rate", c)
 	}
 	if !snap.RuntimeOK {
 		t.Error("runtime must be OK: фейковый awg отвечает")
+	}
+	if !snap.Interface.Known || snap.Interface.Present || snap.Totals.RateAvailable {
+		t.Errorf("interface probe/rate = %+v/%v, want confirmed absent and unavailable applicability",
+			snap.Interface, snap.Totals.RateAvailable)
+	}
+
+	// A confirmed absent-interface observation invalidates the old window.
+	// This successful tick is a fresh baseline, even with a zero-count peer.
+	h.peers = append(h.peers, peerFixture{pub: "NEW", ip: "10.8.1.99"})
+	h.syncAwg()
+	h.advance(5 * time.Second)
+	h.setCounters("PUB1", 1_250_000, 0)
+	if err := h.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.svc.Rates().RateAvailable {
+		t.Fatal("first tick after confirmed absence must only establish a baseline")
+	}
+	h.advance(5 * time.Second)
+	h.setCounters("PUB1", 1_875_000, 0)
+	if err := h.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !h.svc.Rates().RateAvailable {
+		t.Fatal("clean tick after rebaseline must restore aggregate applicability")
+	}
+	if metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour)); err != nil || len(metrics) != 3 {
+		t.Fatalf("history after absent-interface recovery = %+v, err=%v; want three points", metrics, err)
+	}
+	// An accumulated new endpoint cannot be assigned a rate for this interval.
+	h.peers = append(h.peers, peerFixture{pub: "NEW2", ip: "10.8.1.100", rx: 100_000})
+	h.syncAwg()
+	h.advance(5 * time.Second)
+	h.setCounters("PUB1", 2_500_000, 0)
+	if err := h.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.svc.Rates().RateAvailable {
+		t.Fatal("membership-changed aggregate must not be rated")
+	}
+	if metrics, err := h.st.ListMetrics(h.time().Add(-time.Hour)); err != nil || len(metrics) != 4 {
+		t.Fatalf("history after unavailable-but-successful window = %+v, err=%v; want legacy point retained", metrics, err)
+	} else if metrics[3].RxBps != 1_160_000 {
+		t.Errorf("legacy history projection = %d, want 1160000 bps", metrics[3].RxBps)
+	}
+	if q := h.quota("aaaaaaaaaaaaaaa1"); q.Used() != 2_500_000 {
+		t.Fatalf("quota accounting = %d, want 2500000", q.Used())
 	}
 }

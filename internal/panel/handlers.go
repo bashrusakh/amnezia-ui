@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"amnezia-ui/internal/awg"
+	"amnezia-ui/internal/clients"
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/store"
 	"amnezia-ui/internal/web"
@@ -57,16 +58,19 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
 	defer cancel()
 
-	st := awg.Probe(ctx, awg.DefaultInterface, a.log)
+	st := a.traffic.InterfaceStatus(ctx)
 
-	clients, err := a.st.ListClients()
+	clients, err := a.traffic.ClientStatus(ctx)
 	if err != nil {
 		return web.DashboardData{}, err
 	}
-	counts := web.ClientCounts{Total: len(clients)}
-	for _, c := range clients {
-		if c.Enabled {
+	counts := web.ClientCounts{Total: len(clients.Rows), RuntimeOK: clients.RuntimeOK}
+	for _, row := range clients.Rows {
+		if row.Client.Enabled {
 			counts.Active++
+		}
+		if row.Online {
+			counts.Online++
 		}
 	}
 
@@ -84,11 +88,23 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 		})
 	}
 
+	// Действующий endpoint: настройка store, иначе SERVER_ENDPOINT процесса
+	// (server.View без awg0.conf endpoint не резолвит).
+	endpoint, ok, err := a.st.GetSetting(store.KeyServerEndpoint)
+	if err != nil {
+		return web.DashboardData{}, err
+	}
+	if !ok {
+		endpoint = a.cfg.ServerEndpoint
+	}
+
 	server := web.ServerState{
-		InterfaceUp: st.Present,
-		Version:     a.awgVersion,
-		Uptime:      time.Since(a.startedAt),
-		Port:        st.ListenPort,
+		InterfaceUp:    st.Present,
+		InterfaceKnown: st.Known,
+		Version:        a.awgVersion,
+		Uptime:         time.Since(a.startedAt),
+		Endpoint:       endpoint,
+		Port:           st.ListenPort,
 	}
 	if st.Present {
 		server.Interface = awg.DefaultInterface
@@ -97,6 +113,9 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	// Трафик/скорость — снимок последнего тика учёта (Этап 5, §9.1): без
 	// успешного опроса CountersOK=false и нули не выдаются за факту (§3.4).
 	rates := a.traffic.Rates()
+	if !clients.RuntimeOK {
+		rates.RateAvailable = false
+	}
 
 	return web.DashboardData{
 		Base:    a.baseFor(r, web.PageDashboard),
@@ -104,6 +123,7 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 		Traffic: a.trafficStats(rates),
 		Clients: counts,
 		Events:  items,
+		System:  a.systemStats(),
 	}, nil
 }
 
@@ -210,8 +230,19 @@ func tText(lang, key string, args ...any) string { return i18n.T(lang, key, args
 // eventMessage — перевод события по стабильному Type через каталог (контракт
 // §7: Message переводит вызывающая сторона через i18n.T). Detail содержит
 // только нейтральные параметры события и подставляется в шаблон ключа
-// event.<type>.
+// event.<type>. Особый случай: config_apply_failed может нести нейтральный
+// маркер класса причины (clients.SplitApplyDetail) — класс называется ключом
+// event.<type>_<cause>, в слот %s идёт имя операции; записи без маркера
+// рендерятся как раньше.
 func eventMessage(lang string, ev store.Event) string {
+	if ev.Type == store.EventConfigApplyFailed {
+		if op, cause := clients.SplitApplyDetail(ev.Detail); cause != "" {
+			if key := "event." + ev.Type + "_" + cause; i18n.Has(lang, key) {
+				return tText(lang, key, op)
+			}
+			return tText(lang, "event."+ev.Type, op)
+		}
+	}
 	return tText(lang, "event."+ev.Type, ev.Detail)
 }
 

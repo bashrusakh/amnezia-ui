@@ -2,6 +2,8 @@
 
 **Статус:** binding-контракт presentation-слоя Этапа 2. **Владельцы:** `internal/web` и `internal/i18n` созданы пакетом 2.2; пакет 2.3 монтирует маршруты, сессии, валидацию и бизнес-логику, используя только описанные здесь сущности. Мутации — только POST (GET ничего не меняет, ТЗ §7.3).
 
+**Компаньон:** контракт презентации v2 после редизайна — [`ui-presentation-contract.md`](ui-presentation-contract.md): классы `panel.css`, словарь состояний, контракты экранов, адаптивность, доступность и no-JS. Он описывает только то, **как** выводится, и не авторизует функциональные изменения; функциональная истина (маршруты, методы, поля, редиректы/flash, auth/домен) — настоящий документ.
+
 ## 1. Go API
 
 ```go
@@ -67,14 +69,30 @@ i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → ключ**
 |---|---|---|
 | `/setup` | `SetupData` | `Token`, `Username` (остатки ввода; пароли не возвращаются), `Errors` |
 | `/login` | `LoginData` | `Username`, `ShowSetupHint bool`, `Errors` |
-| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, Version, Uptime time.Duration, Endpoint, Port, Interface}`; `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps}` (скорость — бит/с); `Clients ClientCounts{Total, Active}`; `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
+| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, InterfaceKnown, Version, Uptime time.Duration, Endpoint, Port, Interface}` (`InterfaceKnown` — probe подтвердил наличие или отсутствие; false — unknown); `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps, CountersOK, TotalsKnown, RateAvailable, RateAt time.Time, At time.Time}` (скорость — бит/с; `CountersOK` — false: счётчики не опрашивались, нули не утверждают факту, шаблон рендерит «—» (§3.4); `TotalsKnown` — полный набор `transfer` подтверждён в снимке, false — суммы не утверждают факту; `RateAvailable` — скорость измерена окном runtime-счётчиков, false — нули не утверждают факту (§3.4); `RateAt` — время последнего измеренного окна скорости; `At` — время последнего успешного опроса счётчиков: ноль — опроса ещё не было, ненулевое при `CountersOK=false` — устаревший снимок); `Clients ClientCounts{Total, Active, Online, RuntimeOK}` (`Total` — всего клиентов; `Active` — включённые (`store.Enabled`), это не «online»; `Online` — свежий handshake по `clients.List`, при `RuntimeOK=false` всегда 0; `RuntimeOK` — опрос `awg` был доступен; false — `Online` неизвестен, не «0 online»); `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent}, Disk DiskStats{...}}` (Percent 0–100, 0 — измеренное значение; `Available=false` → «—» без meter/total); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
 | `/clients` | `ClientsData` | Base + список клиентов, статусы и формы строки (состав — §11.1, §13.1) |
 | `/server` | `ServerData` | Base + формы сервера и просмотр конфига (состав — §12.1) |
 | `/monitoring` | `MonitoringData` | Base + состояние интерфейса, общие суммы/скорости, строки клиентов и история (состав — §14.1) |
 | `/settings` | `SettingsData` | `PanelVersion`, `AWGVersion` (пусто → «—»), `Errors` |
 | 404/500 (не маршрут) | `ErrorData` | `Status int`; `Base` — `NewBase(PageError, lang, theme)`, `Minimal=true`; `Username`/`Flashes` не заполняются |
 
-Template-func: `t` (перевод), `bytes` (1536 → `1.5 KiB`), `speed` (бит/с → `760 bps`/`1.2 Mbps`/`1.05 Gbps`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe). Пустые строковые факты рендерятся как `—`.
+**Порядок `Events`.** `DashboardData.Events` — **новые первыми**, ~10. Dashboard
+отображает события одним проходом в переданном порядке, независимо от severity;
+каждое событие показывается один раз. Известные метки severity локализованы,
+неожиданное значение severity также отображается.
+
+**Примечание (редизайн):** `TrafficStats.At`, `ClientCounts.Online` и
+`ClientCounts.RuntimeOK` — presentation-факты для правдивых подписей
+(time-only `HH:MM`, `monitoring.no_poll` вместо «0 online»); маршруты, домен и
+формы не меняются. `System` собирает `internal/sysinfo`: CPU — дельта
+`/proc/stat` за ~2s, RAM — `/proc/meminfo` (used = total − MemAvailable),
+Disk — `statfs` каталога состояния AWG (host volume, не overlay); снимок
+обновляется ~2s, а в полосе Dashboard перерисовывается вместе с 10s-фрагментом
+`dashboard-status`. Правила вывода —
+[`ui-presentation-contract.md`](ui-presentation-contract.md) (раздел
+«Представление данных»).
+
+Template-func: `t` (перевод), `bytes` (объём → **десятичные MB/GB adaptive**: `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 знака), `clientMB` (unitless-ячейки MB для заголовка `Трафик, МБ`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (бит/с → **Mbps-only, не более 2 знаков**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 не превращается в ложный `0`, юнитов bps/kbps/Gbps нет), `quotaPair` (used / limit **UNIT**, unit from limit within **B/KB/MB/GB**; step-down preserves precision only while limit stays at most four digits, otherwise nonzero rounded-to-zero used is `<0.01`; exact byte values are available through the closed native Clients quota disclosure; not more than 2 decimals; `quota_gb` remains exact/editable, e.g. `0.001`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe), `gbnum` (лимит квоты → точное GB-значение для `value=` формы `quota_gb` без округления и хвостовых нулей: `0`, `5`, `1.5`, `0.001`), `clientIP` (наблюдаемый `Endpoint` → host без порта — значение `IP клиента`; без порта — как есть, полный endpoint — в `title`), `onlineCount` (число online-строк `[]MonitorRow` по свежести handshake ≤ порога; Monitoring выводит `onlineCount / len`). Все отображаемые quantities — max 2 decimals; form values остаются точными; в traffic displays нет KB/KiB/MiB (quota `B` — отдельно). Пустые строковые факты рендерятся как `—`.
 
 ## 5. Flash и ошибки полей
 
@@ -136,13 +154,13 @@ web.ClientRow{ ID, Name, Notes, VPNIP string; Enabled bool; CreatedAt time.Time;
 web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 ```
 
-- `RuntimeOK=false` — опрос `awg show` недоступен: статусы пустые, `Online=false` (отсутствие опроса ≠ отсутствие подключений, §3.4). «Online» из store НЕ выводится: `Online = handshake ≤ порога` (порог `DefaultOnlineThreshold` = 180 s, переопределяется настройкой store `clients.online_threshold_seconds` в секундах).
+- `RuntimeOK=false` — опрос `awg show` недоступен: `Online` неизвестен и online не выводится (отсутствие опроса ≠ отсутствие подключений, §3.4). Сохранённое `Enabled` показывается независимо; неизвестный runtime показывается только для включённой записи. «Online» из store НЕ выводится: `Online = handshake ≤ порога` (порог `DefaultOnlineThreshold` = 180 s, переопределяется настройкой store `clients.online_threshold_seconds` в секундах).
 - `RXBytes`/`TXBytes` — точные счётчики `awg show awg0 transfer`: **первое поле = received (получено интерфейсом awg0), второе = sent**. Направления подписаны с точки зрения интерфейса и НЕ перекраиваются в download/upload клиента — вопрос §16.4 остаётся открытым (upstream-парсер направления инвертирует; здесь этого нет).
 - `Errors` — ключи полей формы **создания**: `name`, `notes`, `"_form"` (правила §5); значения уже переведены. `Name`/`Notes` — **echo** введённых значений формы создания после неудачного POST (ввод не теряется, ТЗ §9.3; при ошибке строки-действия — пустые). `Meta` (`MetaForm`) — состояние формы **метаданных** строки после неудачного `POST /clients/{id}/metadata`: `ID` — клиент-источник (пусто — состояние не задано), `Name`/`Notes` — введённые значения (echo: ввод не теряется, ТЗ §9.3), `Errors` — ключи полей этой же формы; шаблон рендерит их только в строке с `ID`, форме создания ничего не достаётся. Доменные лимиты: имя 1–64 символа без управляющих, заметки ≤1000 символов (`\n`/`\t` разрешены).
 - Домен: `internal/clients.Service` (A7: запись conf → `awg syncconf` → commit store; сбой шага 1/2 → откат файла, сбой шага 3 → откат файла + повторный syncconf; непреодолимый остаток фиксируется реконсиляцией).
 - Аллокация адреса (`Create`): кандидат считается занятым, если он есть в store **или** в `AllowedIPs` любой `[Peer]`-секции awg0.conf **или** (при успешном опросе) у живого peer интерфейса — занятый адрес СДВИГАЕТСЯ, легитимное создание не отклоняется (коллизия /32 молча уводит маршрут у чужого устройства, ТЗ §3.4/§4.1); недоступный опрос runtime созданию не мешает.
 - Реконсиляция берёт тот же `confMu`, что и применение изменений, и держит его на чтении конфига, store и опроса интерфейса — сверка видит согласованный снимок и не пишет ложных `peer_*`-событий из переходного состояния A7.
-- Признак дрейфа в строке: `RuntimeOK && Enabled && !PeerPresent` → бейдж `clients.status.peer_missing` (без опроса и для отключённого клиента бейдж не показывается — отсутствие опроса ≠ дрейф, §3.4).
+- Статус строки сохраняет независимость сохранённого `Enabled` и runtime-фактов: при доступном runtime для включённой записи показывается peer-missing прежде offline/online; при недоступном runtime показывается «Нет опроса», а не offline. Для отключённой записи online показывается только при фактически подтверждённом свежем handshake; offline или peer-missing для неё не выводятся. Monitoring server render и polling используют одинаковый приоритет и подписи. Полные `clients.status.peer_missing` и `_hint` остаются в каталоге; короткая подпись — `clients.status.peer_missing_short`.
 
 ### 11.2 Маршруты
 
@@ -154,7 +172,7 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 | POST | `/clients/{id}/enable` | — | 303 + `flash.client_enabled` | 404; `err.no_config` → flash; прочие известные операционные → 200 `_form` = `err.apply_failed`; неожиданные → 500 |
 | POST | `/clients/{id}/disable` | — | 303 + `flash.client_disabled` | как выше |
 | POST | `/clients/{id}/delete` | — | 303 + `flash.client_deleted` | как выше |
-| POST | `/clients/bulk` | `action` = `enable\|disable\|delete`, `id` (поле повторяется) | 303 + `flash.clients_bulk` (первое `%d` = выполнено, второе = запрошено); уровень flash: все ок → `success`, частично → `warning`, ни одного → `error`; `id` дедуплицируются и сортируются | неизвестное `action` → `flash.error`; сбой отдельного элемента попадает в счётчики flash (частичный успех), не в 500 |
+| POST | `/clients/bulk` | `action` = `enable\|disable\|delete`, `id` (поле повторяется) | 303 + `flash.clients_bulk` (первое `%d` = выполнено, второе = запрошено); уровень flash: все ок → `success`, частично → `warning`, ни одного → `error`; `id` дедуплицируются и сортируются; при распознанном классе причины «интерфейс недоступен» у **всех** сбоев — вместо счётчиков причинное сообщение: `flash.clients_bulk_interface_unavailable` (ни одного выполненного: причина + «Изменения не применены» + счётчики `%d`/`%d`) либо `flash.clients_bulk_interface_unavailable_partial` (частичный успех: причина + счётчики, исход «Изменения не применены» не утверждается) | неизвестное `action` → `flash.error`; сбой отдельного элемента попадает в счётчики flash (частичный успех), не в 500; смешанные/нераспознанные причины сбоев остаются со счётчиками без имени причины (ложный класс не утверждается) |
 | POST | `/clients/reconcile` | — | 303 + `flash.clients_reconcile` | `err.no_config` → flash; иначе 500 |
 | GET | `/clients/{id}/conf` | — | 200 `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="amnezia_for_awg.conf"` | 404; `err.no_config`/`err.endpoint_unset` → **409** (перевод); иначе 500 |
 | GET | `/clients/{id}/vpn` | — | 200 `text/plain; charset=utf-8`, тело = ссылка `vpn://…` (без trailing newline) | как выше |
@@ -166,7 +184,7 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 Классы ошибок мутаций (единое правило для строк таблицы выше):
 
 - **Валидационные** → 200 с картой `Errors`/`Meta.Errors` формы-источника; echo введённых значений сохраняется.
-- **Известные операционные** — ровно те классы, которые домен возвращает типизированно: `ErrNoConfig`/`ErrNoSubnet`/`ErrSubnetExhausted` (собственные сообщения, см. строку create) и `ErrMutationFailed` — сбой применения A7 (запись конфига/`awg syncconf`/commit store) и сбой commit метаданных → **200 с `_form`** = переведённое сообщение (`err.apply_failed` для `ErrMutationFailed`), без деталей причины (ТЗ §13); введённые значения формы не теряются.
+- **Известные операционные** — ровно те классы, которые домен возвращает типизированно: `ErrNoConfig`/`ErrNoSubnet`/`ErrSubnetExhausted` (собственные сообщения, см. строку create) и `ErrMutationFailed` — сбой применения A7 (запись конфига/`awg syncconf`/commit store) и сбой commit метаданных → **200 с `_form`** = переведённое сообщение (`err.apply_failed` для `ErrMutationFailed`). Для распознанного класса причины «интерфейс недоступен» (`clients.ErrInterfaceUnavailable`) сообщение называет КЛАСС причины и атомарный исход: `err.apply_failed_interface_unavailable_create` («Клиент не создан») на форме создания, `err.apply_failed_interface_unavailable` («Изменения не применены») на остальных путях, где проходит `failApply` (enable/disable/delete, restore-access из traffic); массовые операции несут тот же класс причин во flash — `flash.clients_bulk_interface_unavailable*` с сохранением счётчиков (строка `/clients/bulk`). Нераспознанные/непознаваемые причины сохраняют общий `err.apply_failed` — ложный класс не утверждается. Сырые детали (stderr команды, пути, содержимое) в ответ не попадают ни при каком классе: называется только класс причины, технические детали остаются в логе (ТЗ §13); введённые значения формы не теряются.
 - **Неожиданные** (нетипизированные: битый формат `awg0.conf`, сбой чтения store, отказ генерации ключей/чтения файлов окружения до этапа применения) → **500**, детали в лог (ТЗ §13).
 
 ### 11.3 Экспорт: форматы и имена
@@ -179,7 +197,7 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 
 ### 11.4 События (связка с i18n)
 
-Новые типы (реестр `store.AllEventTypes`; связка «тип ↔ ключ `event.<Type>` в ОБОИХ каталогах, ровно один `%s» проверяется тестом): `client_updated`, `client_enabled`, `client_disabled`, `peer_orphan` (секция без записи), `peer_missing` (enabled-запись без секции), `peer_runtime_drift` (peer в интерфейсе без секции), `peer_not_applied` (секция без peer в интерфейсе), `config_apply_failed` (сбой применения, detail = имя операции). Реконсиляция пишет события только для ЭЛЕМЕНТОВ, появившихся против прошлой сверки (снимок — настройка store `clients.reconcile_drift`): повторный старт журнал не засоряет.
+Новые типы (реестр `store.AllEventTypes`; связка «тип ↔ ключ `event.<Type>` в ОБОИХ каталогах, ровно один `%s» проверяется тестом): `client_updated`, `client_enabled`, `client_disabled`, `peer_orphan` (секция без записи), `peer_missing` (enabled-запись без секции), `peer_runtime_drift` (peer в интерфейсе без секции), `peer_not_applied` (секция без peer в интерфейсе), `config_apply_failed` (сбой применения, detail = имя операции; при распознанном классе причины «интерфейс недоступен» — `операция|interface_unavailable`: отрисовка выбирает ключ `event.config_apply_failed_interface_unavailable` (тоже ровно один `%s` — имя операции) и называет класс причины, detail без маркера рендерится ключом `event.config_apply_failed` как раньше). Реконсиляция пишет события только для ЭЛЕМЕНТОВ, появившихся против прошлой сверки (снимок — настройка store `clients.reconcile_drift`): повторный старт журнал не засоряет.
 
 ### 11.5 Не покрыто пакетом 3.1 (зона 3.2 / смежные этапы)
 
@@ -196,7 +214,7 @@ web.ServerData{ Base;
                 Basic    web.ServerBasicForm;    // форма основных параметров
                 Advanced web.ServerAdvancedForm; // форма Advanced AWG 3.x
                 HPK      web.ServerHPKForm;      // форма регенерации ключа
-                RestartRequired, RuntimeOK, ConfigOK, HPKSet bool;
+                RestartRequired, RestartKnown, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
                 AWGVersion string;               // `awg --version`, пусто → «—»
                 Config string }                  // read-only просмотр [Interface]
 
@@ -214,10 +232,12 @@ web.ServerHPKForm{ Confirm string; Errors map[string]string }
 
 - У каждой формы **своя** карта `Errors` (контракт §5): валидация одной формы не перетирает другую. Ключи полей совпадают с именами полей формы (§12.2), `"_form"` — сообщение над формой.
 - `Basic`/`Advanced` при GET содержат **действующие** значения (echo); после неудачного POST в форму возвращаются введённые значения — ввод не теряется (ТЗ §9.3).
+- `ExportEndpointSet` отражает только наличие действующего непустого Endpoint (store, иначе `SERVER_ENDPOINT`); рассчитывается независимо от echo введённых, но не сохранённых значений. В чипе экспортной конфигурации этот факт показывается только при `ConfigOK`; иначе виден статус отсутствующего конфига без ссылки на Endpoint. Это не гарантия успешности экспорта: операция дополнительно проверяет конфиг, endpoint/порт, ключи и данные клиента.
 - `HeaderProtectionKey` в форме отсутствует: ввод запрещён, ключ только регенерируется (§12.5). `HPKSet=true` — ключ в конфиге есть (для предупреждения «S1–S4 ≥ 12»).
 - `Config` — секция `[Interface]` исходными байтами, но со строками `PrivateKey = (hidden)` и `HeaderProtectionKey = (hidden)` (та же маска, что у `awg show`); `[Peer]`-секции в просмотр не входят.
 - `ConfigOK=false` — `awg0.conf` ещё не создан: страница всё равно рендерится (200), причина — в `Basic.Errors["_form"] = err.no_config`; значения полей пустые.
-- **`RestartRequired`** — применение/сохранение потребует (либо требовало, но не удалось) контролируемого перезапуска `awg0`. Флаг складывается из двух НЕЗАВИСИМЫХ частей: (1) **дрейф-часть** — конфиг разошёлся с живым интерфейсом по `Address`/`MTU`, и вычисляется ТОЛЬКО по факту УСПЕШНОГО опроса `ip`: `RuntimeOK=false` ⇒ дрейф-часть не вычисляется и не утверждается (отсутствие опроса ≠ расхождение, §3.4); (2) **pending-часть** — в форме правятся `Address`/`MTU`, показывается ВСЕГДА, независимо от доступности опроса. `RestartRequired = дрейф ∨ pending`. UI обязан показывать предупреждение при `true` и требовать чекбокс подтверждения в форме basic.
+- **`RestartRequired`** — подтверждённое расхождение `Address`/`MTU` с live-интерфейсом либо pending-правка этих полей. Pending-правка показывается независимо от runtime probe; подтверждённый drift требует успешного probe и хотя бы одного фактического несовпадения.
+- **`RestartKnown`** — отсутствие drift можно подтвердить только при наличии конфига, успешном probe и непустых ожидаемых и фактических `Address` и `MTU`. Если этого основания нет и pending-правка не требует restart, UI показывает неизвестное состояние, а не «Не требуется». Пустой MTU в конфиге остаётся неизвестным: его awg-quick default здесь не выводится.
 - Домен: `internal/server.Service` — валидация ДО применения, затем протокол A7: атомарная запись `awg0.conf` → применение (`awg syncconf` либо `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **одной транзакцией на весь батч** (инвариант A7: частичной записи настроек не бывает); сбой шага → откат файла и компенсация runtime + событие `server_apply_failed`. Запись конфига сериализована общим `sync.Locker` с доменом клиентов (read-modify-write одного файла, §3.4).
 
 ### 12.2 Маршруты
@@ -461,9 +481,10 @@ web.TrafficStats += CountersOK bool             // false → нули не вы�
 
 ## 14. Monitoring (Этап 5, пакет 5.1)
 
-**Статус:** binding-контракт зоны 5.1 — данные Monitoring, JSON для polling и
-настройки очистки (§10). Разделы §1–§13 не изменяются; шаблон
-`/monitoring` и подписи — зона 5.2.
+**Статус:** binding-контракт зоны 5.1 описывает данные Monitoring и настройки
+очистки (§10); его JSON-маршрут сохраняется как отдельный контракт. Текущий UI
+polling использует защищённый HTML-маршрут `/monitoring/fragment` (§14.2).
+Разделы §1–§13 не изменяются; шаблон `/monitoring` и подписи — зона 5.2.
 
 ### 14.1 Go API
 
@@ -472,10 +493,11 @@ web.MonitoringData{ Base; RuntimeOK bool; Interface web.MonitorInterface;
                     Server web.TrafficStats; Clients []web.MonitorRow;
                     History []web.MetricPoint; HistoryInterval time.Duration;
                     OnlineThreshold time.Duration; GeneratedAt time.Time }
-web.MonitorInterface{ Present bool; Name, ListenPort string; Peers int }
+web.MonitorInterface{ Known bool; Present bool; Name, ListenPort string; Peers int }
 web.MonitorRow{ ID, Name, VPNIP string; Enabled, PeerPresent, Online, HandshakeOK bool;
                 LastHandshake time.Duration; UploadBytes, DownloadBytes uint64;
-                UploadBps, DownloadBps uint64; CountersOK bool }
+                UploadBps, DownloadBps uint64; CountersOK bool;
+                RateAvailable bool; RuntimeUploadBps, RuntimeDownloadBps uint64 }
 web.MetricPoint{ Ts time.Time; RxBps, TxBps uint64 }
 web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
                             MetricsMaxPoints, EventsRetentionHours,
@@ -484,6 +506,13 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
 
 - `Upload*/Download*` в строках — клиентская подпись (§13.1); `Server`
   (`TrafficStats`) — rx/tx интерфейса, `CountersOK=false` → «—».
+- `MonitorInterface.Known` — probe подтвердил наличие или отсутствие интерфейса
+  (`Known=true, Present=false` — подтверждённое отсутствие; `Known=false` —
+  ошибка пробы, состояние неизвестно).
+- `MonitorRow.RateAvailable` — собственное окно runtime-счётчиков этого клиента
+  позволяет считать скорость; `RuntimeUploadBps`/`RuntimeDownloadBps` —
+  измеренные скорости (клиентская подпись, §13.1), в отличие от
+  `UploadBps/DownloadBps` — скорости с прошлого тика учёта.
 - `OnlineThreshold` — действующий порог «online» (§4.2), настройка
   `clients.online_threshold_seconds` (закрытие N2: порог UI-доступен, §14.3).
 - `History` — короткое окно: последние **720** точек (1 ч при тике 5 с);
@@ -496,12 +525,15 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
 | Метод | Путь | Поля | Успех | Ошибка |
 |---|---|---|---|---|
 | GET | `/monitoring` | — | 200 `MonitoringData` (только чтение) | сбой store → 500 |
-| GET | `/monitoring/data` | — | 200 JSON (§14.3), `Cache-Control: no-store` | 500 |
+| GET | `/monitoring/fragment` | — | 200 HTML-фрагмент для UI polling, `Cache-Control: no-store` | сбой store/render → 500 |
+| GET | `/monitoring/data` | — | 200 JSON (§14.3), `Cache-Control: no-store`; сохранённый контракт для существующих потребителей | 500 |
 | POST | `/settings/monitoring` | `online_threshold_seconds`, `metrics_retention_hours`, `metrics_max_points`, `events_retention_hours`, `events_max_items` | **303 → `/settings`** + `flash.saved` (батч `PutSettings`, одна транзакция A7) | пусто → 200 `Monitoring.Errors[field]` = `err.required`; вне диапазона/не число → `err.form` (echo сохраняется); иначе 500 |
 
-`GET /monitoring`/`/monitoring/data` не зависят от HTMX-фрагмента: polling
-страницы идёт через JSON (vanilla `fetch`, ТЗ §2.2), HTML-фрагмент может быть
-добавлен пакетом 5.2 поверх той же модели.
+Все три GET-маршрута защищены `requireAuth` и только читают данные. Страница
+остаётся полноценной серверной HTML-страницей без JavaScript; с JavaScript
+polling использует отдельный HTML-фрагмент `/monitoring/fragment`. JSON
+`/monitoring/data` остаётся отдельным read-only контрактом с прежней схемой
+§14.3; UI-фрагмент не заменяет и не меняет его.
 
 ### 14.3 JSON `GET /monitoring/data`
 
@@ -546,7 +578,9 @@ HTML-шаблоны `/monitoring` и правка `/clients`/`/settings` под 
 `monitoring.stage` удалены, часть подписей переиспользует существующие
 `clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`),
 график
-истории и polling-скрипт на `GET /monitoring/data`.
+истории и polling-скрипт. Текущий UI polling использует
+`GET /monitoring/fragment`; JSON `GET /monitoring/data` остаётся отдельным
+контрактом для потребителей, которым нужен JSON.
 
 ## 15. Backup (Этап 6, пакет 6.1c)
 

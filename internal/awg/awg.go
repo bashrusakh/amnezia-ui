@@ -6,6 +6,7 @@ package awg
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"strings"
@@ -21,6 +22,7 @@ const probeTimeout = 3 * time.Second
 // Status — краткое состояние интерфейса для /status и Dashboard.
 type Status struct {
 	Present    bool   `json:"present"`
+	Known      bool   `json:"-"`
 	ListenPort string `json:"listen_port,omitempty"`
 	Peers      int    `json:"peers"`
 }
@@ -33,10 +35,17 @@ func Probe(ctx context.Context, iface string, log *slog.Logger) Status {
 	defer cancel()
 
 	var st Status
-	if err := exec.CommandContext(ctx, "ip", "-o", "link", "show", iface).Run(); err != nil {
+	cmd := exec.CommandContext(ctx, "ip", "-o", "link", "show", iface)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() == nil && confirmsInterfaceAbsent(string(out), iface) {
+			st.Known = true
+		} else {
+			warnProbe(log, "interface", err)
+		}
 		return st
 	}
 	st.Present = true
+	st.Known = true
 
 	if out, err := exec.CommandContext(ctx, "awg", "show", iface, "listen-port").Output(); err != nil {
 		warnProbe(log, "listen-port", err)
@@ -54,6 +63,12 @@ func Probe(ctx context.Context, iface string, log *slog.Logger) Status {
 		}
 	}
 	return st
+}
+
+func confirmsInterfaceAbsent(output, iface string) bool {
+	output = strings.TrimSpace(output)
+	return output == fmt.Sprintf("Device %q does not exist.", iface) ||
+		output == fmt.Sprintf("ip: can't find device '%s'", iface)
 }
 
 // Version возвращает первую строку `awg --version` (для Settings/Dashboard);

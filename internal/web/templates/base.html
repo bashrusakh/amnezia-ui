@@ -7,38 +7,55 @@
 <title>{{.Title}} — {{t "app.name"}}</title>
 <link rel="icon" type="image/svg+xml" href="/static/svg/favicon.svg">
 <link rel="stylesheet" href="/static/css/panel.css">
+<noscript><style>.flash-close{display:none}</style></noscript>
 <script src="/static/vendor/htmx.min.js" defer></script>
 <script src="/static/js/panel.js" defer></script>
 </head>
-<body class="{{if .Minimal}}is-minimal{{end}}">
+<body{{if .Minimal}} class="is-minimal"{{end}}>
 <a class="skip-link" href="#main">{{t "nav.skip"}}</a>
 <div class="app">
 {{if not .Minimal}}
-  <aside class="sidebar">
+  <aside class="app-sidebar">
     <a class="brand" href="/dashboard">
       <span class="brand-mark" aria-hidden="true">A</span>
       <span class="brand-name">{{t "app.name"}}</span>
     </a>
-    <nav class="nav" aria-label="{{t "nav.label"}}">
-      <a class="nav-item{{if eq .Page "dashboard"}} is-active{{end}}" href="/dashboard"{{if eq .Page "dashboard"}} aria-current="page"{{end}}><span class="ic ic-dashboard" aria-hidden="true"></span><span>{{t "nav.dashboard"}}</span></a>
-      <a class="nav-item{{if eq .Page "clients"}} is-active{{end}}" href="/clients"{{if eq .Page "clients"}} aria-current="page"{{end}}><span class="ic ic-clients" aria-hidden="true"></span><span>{{t "nav.clients"}}</span></a>
-      <a class="nav-item{{if eq .Page "server"}} is-active{{end}}" href="/server"{{if eq .Page "server"}} aria-current="page"{{end}}><span class="ic ic-server" aria-hidden="true"></span><span>{{t "nav.server"}}</span></a>
-      <a class="nav-item{{if eq .Page "monitoring"}} is-active{{end}}" href="/monitoring"{{if eq .Page "monitoring"}} aria-current="page"{{end}}><span class="ic ic-monitoring" aria-hidden="true"></span><span>{{t "nav.monitoring"}}</span></a>
-      <a class="nav-item{{if eq .Page "settings"}} is-active{{end}}" href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}><span class="ic ic-settings" aria-hidden="true"></span><span>{{t "nav.settings"}}</span></a>
+    <nav class="app-nav" aria-label="{{t "nav.label"}}">
+      <div class="nav-primary">
+        <a class="nav-item{{if eq .Page "dashboard"}} is-active{{end}}" href="/dashboard"{{if eq .Page "dashboard"}} aria-current="page"{{end}}>
+          <span class="ic ic-dashboard" aria-hidden="true"></span><span class="nav-label">{{t "nav.dashboard"}}</span>
+        </a>
+        <a class="nav-item{{if eq .Page "clients"}} is-active{{end}}" href="/clients"{{if eq .Page "clients"}} aria-current="page"{{end}}>
+          <span class="ic ic-clients" aria-hidden="true"></span><span class="nav-label">{{t "nav.clients"}}</span>
+        </a>
+        <a class="nav-item{{if eq .Page "server"}} is-active{{end}}" href="/server"{{if eq .Page "server"}} aria-current="page"{{end}}>
+          <span class="ic ic-server" aria-hidden="true"></span><span class="nav-label">{{t "nav.server"}}</span>
+        </a>
+        <a class="nav-item{{if eq .Page "monitoring"}} is-active{{end}}" href="/monitoring"{{if eq .Page "monitoring"}} aria-current="page"{{end}}>
+          <span class="ic ic-monitoring" aria-hidden="true"></span><span class="nav-label">{{t "nav.monitoring"}}</span>
+        </a>
+      </div>
+      <div class="nav-settings">
+        <a class="nav-item{{if eq .Page "settings"}} is-active{{end}}" href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>
+          <span class="ic ic-settings" aria-hidden="true"></span><span class="nav-label">{{t "nav.settings"}}</span>
+        </a>
+      </div>
     </nav>
 {{if .Username}}
-    <div class="sidebar-foot">
-      <span class="who mono">{{.Username}}</span>
+    <div class="app-foot">
+      <span class="who" title="{{.Username}}">{{.Username}}</span>
       <form method="post" action="/logout">
-        <button class="btn btn-ghost btn-sm" type="submit"><span class="ic ic-logout" aria-hidden="true"></span>{{t "action.logout"}}</button>
+        <button class="btn btn-ghost btn-sm" type="submit"><span class="ic ic-logout" aria-hidden="true"></span><span class="btn-label">{{t "action.logout"}}</span></button>
       </form>
     </div>
 {{end}}
   </aside>
 {{end}}
-  <main class="main" id="main" tabindex="-1">
+  <main class="app-main" id="main" tabindex="-1">
+    <div class="page-container">
 {{template "flash" .}}
 {{template "content" .}}
+    </div>
   </main>
 </div>
 </body>

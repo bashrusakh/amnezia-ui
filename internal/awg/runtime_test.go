@@ -126,7 +126,7 @@ func TestStatusParsesShowAllAndTransfer(t *testing.T) {
 
 	f := awgtest.New()
 	f.ShowAll = show
-	f.Transfer = pubA + "\t12345\t67890\n" // pubB в transfer отсутствует — join по ключу
+	f.Transfer = pubA + "\t12345\t67890\n" // pubB отсутствует: учёт доступен, rate неполон
 	rt := testRuntime(f)
 
 	st, err := rt.Status(context.Background())
@@ -148,6 +148,9 @@ func TestStatusParsesShowAllAndTransfer(t *testing.T) {
 			a.RXBytes, a.TXBytes, a.CountersOK)
 	}
 	b := st.Peers[1]
+	if !a.RateCountersOK || b.RateCountersOK {
+		t.Errorf("per-peer rate validity = A:%v B:%v, want A valid and missing B invalid", a.RateCountersOK, b.RateCountersOK)
+	}
 	if !b.HandshakeOK || b.HandshakeAgo != 48*time.Hour+3*time.Hour {
 		t.Errorf("handshake B = %v ok=%v", b.HandshakeAgo, b.HandshakeOK)
 	}
@@ -156,6 +159,140 @@ func TestStatusParsesShowAllAndTransfer(t *testing.T) {
 	}
 	if !st.CountersKnown {
 		t.Error("CountersKnown = false, want true")
+	}
+	if st.RateCountersKnown {
+		t.Error("RateCountersKnown = true for incomplete transfer peer set")
+	}
+}
+
+func TestStatusMarksTransferPeerSetMismatchUnavailableForRates(t *testing.T) {
+	pubA, pubB, extra := awgtest.Key(61), awgtest.Key(62), awgtest.Key(63)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pubA + "\n\npeer: " + pubB + "\n"
+	for _, transfer := range []string{
+		pubA + "\t0\t0\n" + extra + "\t1\t0\n",
+		pubA + "\t0\t0\nmalformed\n" + pubB + "\tbroken\t0\n",
+	} {
+		f.Transfer = transfer
+		st, err := testRuntime(f).Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		if !st.CountersKnown || st.RateCountersKnown {
+			t.Fatalf("mismatched transfer = %+v, want accounting available/rate incomplete", st)
+		}
+	}
+	f.Transfer = pubA + "\t0\t0\n" + pubB + "\t0\t0\n"
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CountersKnown || !st.RateCountersKnown {
+		t.Fatalf("complete zero transfer = %+v, want measurable rate baseline", st)
+	}
+}
+
+func TestStatusMarksDuplicateTransferPeerIncomplete(t *testing.T) {
+	pub := awgtest.Key(65)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pub + "\n"
+	f.Transfer = pub + "\t1000000\t1000000\n" + pub + "\t0\t0\n"
+
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CountersKnown || st.RateCountersKnown {
+		t.Fatalf("duplicate transfer = %+v, want counters available but observation incomplete", st)
+	}
+	if len(st.Peers) != 1 || !st.Peers[0].CountersOK || st.Peers[0].RateCountersOK ||
+		st.Peers[0].RXBytes != 0 || st.Peers[0].TXBytes != 0 {
+		t.Fatalf("duplicate must preserve the prior last-row numeric projection: %+v", st.Peers)
+	}
+}
+
+func TestStatusRejectsMalformedExtraTransferRowForRates(t *testing.T) {
+	pub := awgtest.Key(64)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pub + "\n"
+	f.Transfer = pub + "\t0\t0\nextra\tbroken\t0\n"
+
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CountersKnown || !st.Peers[0].CountersOK || !st.Peers[0].RateCountersOK {
+		t.Fatalf("valid peer counters should remain available: %+v", st)
+	}
+	if st.RateCountersKnown {
+		t.Fatal("malformed extra row must make aggregate completeness unknown")
+	}
+}
+
+func TestStatusSeparatesPeerIntegrityFromGlobalCompleteness(t *testing.T) {
+	pubA, pubB := awgtest.Key(71), awgtest.Key(72)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pubA + "\n\npeer: " + pubB + "\n"
+	rt := testRuntime(f)
+	cases := []struct {
+		name         string
+		transfer     string
+		wantA, wantB bool
+	}{
+		{"missing peer", pubA + "\t0\t0\n", true, false},
+		{"malformed peer row", pubA + "\t0\t0\n" + pubB + "\tbroken\t0\n", true, false},
+		{"malformed unidentified row", pubA + "\t0\t0\nnoise\n" + pubB + "\t0\t0\n", true, true},
+		{"extra valid row", pubA + "\t0\t0\n" + pubB + "\t0\t0\nextra\t1\t0\n", true, true},
+		{"duplicate peer row", pubA + "\t0\t0\n" + pubA + "\t9\t0\n" + pubB + "\t0\t0\n", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f.Transfer = tc.transfer
+			st, err := rt.Status(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.RateCountersKnown {
+				t.Fatal("incomplete transfer set must not certify aggregate totals")
+			}
+			if st.Peers[0].RateCountersOK != tc.wantA || st.Peers[1].RateCountersOK != tc.wantB {
+				t.Fatalf("peer integrity = %v,%v; want %v,%v",
+					st.Peers[0].RateCountersOK, st.Peers[1].RateCountersOK, tc.wantA, tc.wantB)
+			}
+		})
+	}
+}
+
+func TestStatusDuplicateShowMembershipInvalidatesPeerRateIdentity(t *testing.T) {
+	pub := awgtest.Key(73)
+	f := awgtest.New()
+	f.ShowAll = "interface: awg0\n\npeer: " + pub + "\n\npeer: " + pub + "\n"
+	f.Transfer = pub + "\t0\t0\n"
+	st, err := testRuntime(f).Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.RateCountersKnown || len(st.Peers) != 2 ||
+		st.Peers[0].RateCountersOK || st.Peers[1].RateCountersOK ||
+		len(st.RatePeers) != 1 || st.RatePeers[0].RateCountersOK {
+		t.Fatalf("duplicate show membership must not establish peer identity: %+v", st)
+	}
+}
+
+func TestStatusDoesNotInferCompleteEmptyMembershipFromMalformedShowAll(t *testing.T) {
+	f := awgtest.New()
+	for _, show := range []string{
+		"",
+		"interface: awg0\n\npeer:\n  allowed ips: 10.8.1.5/32\n",
+	} {
+		f.ShowAll, f.Transfer = show, ""
+		st, err := testRuntime(f).Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !st.CountersKnown || st.RateCountersKnown {
+			t.Fatalf("show all %q = %+v, want legacy successful zero projection but unknown completeness", show, st)
+		}
 	}
 }
 

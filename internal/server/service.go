@@ -124,6 +124,9 @@ type View struct {
 	// RuntimeOK — опрос `ip` доступен; без него выводы о runtime не делаются
 	// (отсутствие опроса ≠ отсутствие состояния, §3.4).
 	RuntimeOK bool
+	// RestartKnown — можно ли подтвердить отсутствие drift: конфиг, probe и
+	// оба сравниваемых значения Address/MTU доступны.
+	RestartKnown bool
 	// RestartRequired — действующий конфиг и живой интерфейс разошлись по
 	// параметрам класса (б) (Address/MTU): интерфейс требует перезапуска.
 	// Значение вычисляется по факту опроса, а не по намерениям.
@@ -162,6 +165,8 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	if link, lerr := s.rt.LinkState(ctx); lerr == nil {
 		v.RuntimeOK = true
 		v.RestartRequired = linkDrift(basic, link)
+		v.RestartKnown = basic.Address != "" && link.Addr != "" &&
+			basic.MTU != "" && link.MTU != ""
 	} else {
 		s.log.Warn("link state probe failed",
 			"component", "server", "operation", "view", "result", "warn",

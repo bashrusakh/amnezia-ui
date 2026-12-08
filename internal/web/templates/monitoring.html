@@ -1,90 +1,49 @@
 {{define "content"}}
-<header class="page-head">
+{{$rangeFrom := ""}}{{$rangeTo := ""}}
+{{range $i, $p := .History}}{{if eq $i 0}}{{$rangeFrom = $p.Ts.Format "02.01 15:04"}}{{end}}{{$rangeTo = $p.Ts.Format "02.01 15:04"}}{{end}}
+<header class="page-head mon-head">
   <h1>{{t "monitoring.title"}}</h1>
-  <p class="sub">{{t "monitoring.sub"}}</p>
+  <div class="page-actions">
+    <a class="btn btn-ghost btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
+  </div>
 </header>
-{{$rt := .RuntimeOK}}
-{{if not $rt}}<p class="stub-note">{{t "monitoring.runtime_off"}}</p>{{end}}
-<p class="hint"><span class="badge badge-off">{{t "monitoring.updated"}} <span class="mono" id="mon-updated" data-none="—">{{if .GeneratedAt.IsZero}}—{{else}}{{.GeneratedAt.Format "02.01 15:04:05"}}{{end}}</span></span></p>
+{{template "monitoring-warning" .}}
+{{template "monitoring-now" .}}
 
-<div class="grid grid-stats">
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.interface"}}</span>
-    <span class="stat-value mono" id="mon-iface" data-none="—">{{if .Interface.Present}}{{.Interface.Name}}{{else}}—{{end}}</span>
-    <span class="stat-sub mono" id="mon-iface-sub" data-none="—" data-peers="{{t "monitoring.peers" "%s"}}">{{if .Interface.Present}}{{if .Interface.ListenPort}}{{.Interface.ListenPort}} · {{end}}{{t "monitoring.peers" (printf "%d" .Interface.Peers)}}{{else}}—{{end}}</span>
+<section class="card chart-panel" aria-labelledby="mon-trend-title">
+  <div class="block-head">
+    <h2 class="block-title" id="mon-trend-title">{{t "monitoring.history"}}</h2>
+    <span class="block-meta mono" id="mon-range"
+          data-range="{{t "monitoring.range" "%s" "%s"}}"
+          data-range-last="{{t "monitoring.range_last" "%s"}}">{{if .History}}{{t "monitoring.range" $rangeFrom $rangeTo}}{{else}}—{{end}}</span>
   </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "monitoring.online"}}</span>
-    <span class="stat-value mono" id="mon-online" data-none="—">{{if $rt}}{{onlineCount .Clients}} / {{len .Clients}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "monitoring.handshake"}}</span>
-    <span class="stat-value mono" id="mon-handshake" data-none="—">{{if $rt}}{{uptime (freshestHandshake .Clients)}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "monitoring.total_upload"}}</span>
-    <span class="stat-value mono" id="mon-rx" data-none="—">{{if .Server.CountersOK}}{{bytes .Server.RXBytes}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "monitoring.total_download"}}</span>
-    <span class="stat-value mono" id="mon-tx" data-none="—">{{if .Server.CountersOK}}{{bytes .Server.TXBytes}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "monitoring.speed"}}</span>
-    <span class="stat-value mono" id="mon-speed" data-none="—">{{if .Server.CountersOK}}{{speed .Server.RxBps}} ↑ · {{speed .Server.TxBps}} ↓{{else}}—{{end}}</span>
-  </div>
-</div>
-
-<section class="card">
-  <h2 class="card-title">{{t "monitoring.history"}}</h2>
-  <p class="hint mono" id="mon-history-meta">{{t "monitoring.history_meta" (len .History) (printf "%.0f" .HistoryInterval.Seconds)}}</p>
-  <div class="chart" id="mon-chart" role="img" aria-label="{{t "monitoring.chart_label"}}"
-       data-interval="{{printf "%.0f" .HistoryInterval.Seconds}}" data-none="—">
-    <p class="empty" id="mon-chart-msg" data-empty="{{t "monitoring.empty"}}">{{if .History}}{{t "monitoring.chart_js"}}{{else}}{{t "monitoring.empty"}}{{end}}</p>
+  <div class="chart" id="mon-chart" role="img"
+       aria-label="{{if .History}}{{t "monitoring.chart_aria" $rangeFrom $rangeTo}}{{else}}{{t "monitoring.history_empty"}}{{end}}"
+       data-interval="{{printf "%.0f" .HistoryInterval.Seconds}}"
+       data-empty="{{t "monitoring.history_empty"}}"
+       data-aria="{{t "monitoring.chart_aria" "%s" "%s"}}">
+    <p class="empty" id="mon-chart-msg" data-empty="{{t "monitoring.history_empty"}}">{{if .History}}{{t "monitoring.chart_js"}}{{else}}{{t "monitoring.history_empty"}}{{end}}</p>
   </div>
   <div class="chart-legend">
-    <span class="legend-item"><span class="swatch swatch-rx" aria-hidden="true"></span>{{t "monitoring.legend_rx"}}</span>
-    <span class="legend-item"><span class="swatch swatch-tx" aria-hidden="true"></span>{{t "monitoring.legend_tx"}}</span>
+    <span class="legend-item"><span class="legend-line legend-rx" aria-hidden="true"></span>{{t "monitoring.legend_rx"}}</span>
+    <span class="legend-item"><span class="legend-line legend-tx" aria-hidden="true"></span>{{t "monitoring.legend_tx"}}</span>
   </div>
+<div class="chart-summary" id="mon-chart-summary"{{if not .History}} hidden{{end}}>
+{{if .History}}
+  {{$peak := (index .History 0).RxBps}}{{$lastRx := (index .History 0).RxBps}}{{$lastTx := (index .History 0).TxBps}}
+  {{range .History}}{{if gt .RxBps $peak}}{{$peak = .RxBps}}{{end}}{{if gt .TxBps $peak}}{{$peak = .TxBps}}{{end}}{{$lastRx = .RxBps}}{{$lastTx = .TxBps}}{{end}}
+  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mono" id="mon-peak">{{speed $peak}}</span></span>
+  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mono" id="mon-latest">↑ {{speed $lastRx}} · ↓ {{speed $lastTx}}</span></span>
+{{else}}
+  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mono" id="mon-peak">—</span></span>
+  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mono" id="mon-latest">—</span></span>
+{{end}}
+</div>
+  <p class="chart-meta" id="mon-history-meta"
+     data-meta="{{t "monitoring.history_meta" "%s" "%s"}}">{{t "monitoring.history_meta" (printf "%d" (len .History)) (printf "%.0f" .HistoryInterval.Seconds)}}</p>
 </section>
 
-<section class="card">
-  <h2 class="card-title">{{t "monitoring.clients"}}</h2>
-  <div class="table-wrap">
-    <table class="table mon-table">
-      <thead>
-        <tr>
-          <th scope="col">{{t "clients.col.name"}}</th>
-          <th scope="col">{{t "clients.col.ip"}}</th>
-          <th scope="col">{{t "clients.col.status"}}</th>
-          <th scope="col">{{t "clients.col.last_handshake"}}</th>
-          <th scope="col" class="num">{{t "monitoring.col_upload"}}</th>
-          <th scope="col" class="num">{{t "monitoring.col_download"}}</th>
-          <th scope="col" class="num">{{t "monitoring.col_speed"}}</th>
-        </tr>
-      </thead>
-      <tbody>
-{{range .Clients}}
-        <tr data-mon-row data-id="{{.ID}}">
-          <td class="client-name">{{if .Name}}{{.Name}}{{else}}—{{end}}</td>
-          <td class="mono">{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</td>
-          <td>
-            <span class="badge {{if .Enabled}}badge-ok{{else}}badge-off{{end}}">{{if .Enabled}}{{t "clients.status.enabled"}}{{else}}{{t "clients.status.disabled"}}{{end}}</span>{{if and $rt .Online}}
-            <span class="badge badge-ok">{{t "clients.status.online"}}</span>{{end}}{{if and $rt .Enabled (not .PeerPresent)}}
-            <span class="badge badge-warn" title="{{t "clients.status.peer_missing_hint"}}">{{t "clients.status.peer_missing"}}</span>{{end}}
-          </td>
-          <td class="mono">{{if and $rt .HandshakeOK .LastHandshake}}{{uptime .LastHandshake}}{{else}}—{{end}}</td>
-          <td class="num mono" data-mon="up-bytes" data-none="—">{{if .CountersOK}}{{bytes .UploadBytes}}{{else}}—{{end}}</td>
-          <td class="num mono" data-mon="down-bytes" data-none="—">{{if .CountersOK}}{{bytes .DownloadBytes}}{{else}}—{{end}}</td>
-          <td class="num mono" data-mon="speed" data-none="—">{{if .CountersOK}}{{speed .UploadBps}} ↑ · {{speed .DownloadBps}} ↓{{else}}—{{end}}</td>
-        </tr>
-{{else}}
-        <tr><td class="empty" colspan="7">{{t "clients.empty"}}</td></tr>
-{{end}}
-      </tbody>
-    </table>
-  </div>
-</section>
+{{template "monitoring-clients" .}}
 
 <script src="/static/js/monitoring.js" defer></script>
 {{end}}

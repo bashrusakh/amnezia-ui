@@ -1,0 +1,10 @@
+{{define "monitoring-status"}}
+<span id="mon-poll-state" hidden
+      data-generated-at="{{if not .GeneratedAt.IsZero}}{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}{{end}}"
+      data-history-interval="{{printf "%.0f" .HistoryInterval.Seconds}}">
+{{range .History}}  <i data-mon-history-point data-ts="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}" data-rx-bps="{{.RxBps}}" data-tx-bps="{{.TxBps}}"></i>
+{{end}}</span>
+{{template "monitoring-warning" .}}
+{{template "monitoring-now" .}}
+{{template "monitoring-clients" .}}
+{{end}}

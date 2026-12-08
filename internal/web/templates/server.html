@@ -1,81 +1,92 @@
 {{define "content"}}
-<header class="page-head">
+{{$restartWarn := or .RestartRequired (fieldError .Basic.Errors "restart_ack")}}
+<header class="page-head server-head">
   <h1>{{t "server.title"}}</h1>
-  <p class="sub">{{t "server.sub"}}</p>
+  <div class="server-chips" role="list" aria-label="{{t "server.ready.title"}}">
+    <span class="server-chip" role="listitem">
+      <span class="server-chip-label">{{t "server.ready.config"}}</span>
+      <span class="status {{if .ConfigOK}}status-ok{{else}}status-absent{{end}}">{{if .ConfigOK}}{{t "server.ready.config_found"}}{{else}}{{t "server.ready.config_missing"}}{{end}}</span>
+    </span>
+    <span class="server-chip" role="listitem">
+      <span class="server-chip-label">{{t "awg.interface"}}</span>
+      <span class="status {{if .RuntimeOK}}status-ok{{else}}status-unknown{{end}}">{{if .RuntimeOK}}{{t "server.ready.iface_ok"}}{{else}}{{t "monitoring.no_poll"}}{{end}}</span>
+    </span>
+    <span class="server-chip" role="listitem">
+      <span class="server-chip-label">{{t "server.ready.export"}}</span>
+{{if not .ConfigOK}}      <span class="status status-absent">{{t "server.ready.export_config_missing"}}</span>
+{{else if .ExportEndpointSet}}      <span class="status status-ok">{{t "server.ready.export_endpoint_set"}}</span>
+{{else}}      <span class="status status-unconfigured">{{t "server.ready.export_endpoint_missing"}}</span><a href="#endpoint-field" aria-label="{{t "server.ready.export_fix_aria"}}">{{t "server.ready.export_fix"}}</a>
+{{end}}    </span>
+    <span class="server-chip" role="listitem">
+      <span class="server-chip-label">{{t "server.ready.restart"}}</span>
+      <span class="status {{if .RestartRequired}}status-degraded{{else if .RestartKnown}}status-ok{{else}}status-unknown{{end}}">{{if .RestartRequired}}{{t "server.ready.restart_required"}}{{else if .RestartKnown}}{{t "server.ready.restart_not_required"}}{{else}}{{t "server.ready.restart_unknown"}}{{end}}</span>
+    </span>
+  </div>
 </header>
 
-{{if .RestartRequired}}
-<div class="callout" id="restart-banner">{{t "server.restart.banner"}}</div>
-{{end}}
+<section class="card server-basic" id="server-basic" aria-labelledby="server-basic-title">
+  <h2 class="sr-only" id="server-basic-title">{{t "server.basic"}}</h2>
+  <form class="form" method="post" action="/server/basic">
+    {{with fieldError .Basic.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
-<div class="grid grid-two">
-  <section class="card">
-    <h2 class="card-title">{{t "server.basic"}}</h2>
-    <form class="form" method="post" action="/server/basic">
-      {{with fieldError .Basic.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-      <label class="field">
-        <span class="field-label">{{t "server.field.listen_port"}}</span>
-        <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true" aria-describedby="err-basic-listen_port"{{end}}>
-        <span class="field-hint">{{t "server.hint.listen_port"}}</span>
-        {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
-      </label>
-      <label class="field">
-        <span class="field-label">{{t "server.field.address"}}</span>
-        <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required{{if fieldError .Basic.Errors "address"}} aria-invalid="true" aria-describedby="err-basic-address"{{end}}>
-        <span class="field-hint">{{t "server.hint.address"}}</span>
-        {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
-      </label>
-      <label class="field">
-        <span class="field-label">MTU</span>
-        <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true" aria-describedby="err-basic-mtu"{{end}}>
-        <span class="field-hint">{{t "server.hint.mtu"}}</span>
-        {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
-      </label>
-      <label class="field">
-        <span class="field-label">DNS</span>
-        <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true" aria-describedby="err-basic-dns"{{end}}>
-        <span class="field-hint">{{t "server.hint.dns"}}</span>
-        {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
-      </label>
-      <label class="field">
-        <span class="field-label">{{t "awg.endpoint"}}</span>
-        <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true" aria-describedby="err-basic-endpoint"{{end}}>
-        <span class="field-hint">{{t "server.hint.endpoint"}}</span>
-        {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
-      </label>
-
-      <div class="ack-block">
-        <div class="callout">{{t "server.restart.text"}}</div>
-        <label class="ack-row">
-          <input type="checkbox" name="restart_ack" value="1"{{if fieldError .Basic.Errors "restart_ack"}} aria-invalid="true" aria-describedby="err-basic-restart_ack"{{end}}>
-          <span>{{t "server.restart.ack_label"}}</span>
+    <fieldset class="form-group">
+      <legend class="group-legend">{{t "server.group.publish"}}</legend>
+      <div class="form-grid">
+        <label class="field field-wide" id="endpoint-field">
+          <span class="field-label">{{t "awg.endpoint"}}</span>
+          <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off" aria-label="{{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint{{if fieldError .Basic.Errors "endpoint"}} err-basic-endpoint{{end}}"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true"{{end}} title="{{t "server.hint.endpoint"}}">
+          <span class="sr-only" id="hint-basic-endpoint">{{t "server.hint.endpoint"}}</span>
+          {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
         </label>
-        {{with fieldError .Basic.Errors "restart_ack"}}<span class="field-error" id="err-basic-restart_ack">{{.}}</span>{{end}}
+        <label class="field">
+          <span class="field-label">{{t "server.field.listen_port"}}</span>
+          <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}} title="{{t "server.hint.listen_port"}}">
+          <span class="sr-only" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
+          {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label">DNS</span>
+          <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off" aria-label="DNS" aria-describedby="hint-basic-dns{{if fieldError .Basic.Errors "dns"}} err-basic-dns{{end}}"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true"{{end}} title="{{t "server.hint.dns"}}">
+          <span class="sr-only" id="hint-basic-dns">{{t "server.hint.dns"}}</span>
+          {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
+        </label>
       </div>
+    </fieldset>
 
-      <button class="btn btn-primary" type="submit">{{t "action.apply"}}</button>
-    </form>
-  </section>
+    <fieldset class="form-group">
+      <legend class="group-legend">{{t "awg.interface"}}</legend>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">{{t "server.field.address"}}</span>
+          <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required aria-label="{{t "server.field.address"}}" aria-describedby="hint-basic-address{{if fieldError .Basic.Errors "address"}} err-basic-address{{end}}"{{if fieldError .Basic.Errors "address"}} aria-invalid="true"{{end}} title="{{t "server.hint.address"}}">
+          <span class="sr-only" id="hint-basic-address">{{t "server.hint.address"}}</span>
+          {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label">MTU</span>
+          <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off" aria-label="MTU" aria-describedby="hint-basic-mtu{{if fieldError .Basic.Errors "mtu"}} err-basic-mtu{{end}}"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true"{{end}} title="{{t "server.hint.mtu"}}">
+          <span class="sr-only" id="hint-basic-mtu">{{t "server.hint.mtu"}}</span>
+          {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </fieldset>
 
-  <section class="card">
-    <h2 class="card-title">{{t "server.config_title"}}</h2>
-    <dl class="kv">
-      <dt>{{t "awg.version"}}</dt>
-      <dd class="mono">{{if .AWGVersion}}{{.AWGVersion}}{{else}}—{{end}}</dd>
-    </dl>
-    <details class="config-details">
-      <summary class="btn btn-secondary config-toggle">{{t "server.config_view"}}</summary>
-      {{if .Config}}
-      <pre class="config-pre" tabindex="0">{{.Config}}</pre>
-      <p class="hint">{{t "server.config_hint"}}</p>
-      {{else}}
-      <p class="empty">{{t "server.config.empty"}}</p>
-      {{end}}
-    </details>
-  </section>
-</div>
+    <div class="ack-block{{if $restartWarn}} is-required{{end}}" id="restart-block">
+{{if $restartWarn}}      <p class="callout">{{t "server.restart.text"}}</p>
+{{else if .RestartKnown}}      <p class="field-hint">{{t "server.restart.quiet_hint"}}</p>
+{{else}}      <p class="field-hint">{{t "server.ready.restart_unknown"}}</p>
+{{end}}      <label class="ack-row">
+        <input type="checkbox" name="restart_ack" value="1"{{if fieldError .Basic.Errors "restart_ack"}} aria-invalid="true" aria-describedby="err-basic-restart_ack"{{end}}>
+        <span>{{t "server.restart.ack_label"}}</span>
+      </label>
+      {{with fieldError .Basic.Errors "restart_ack"}}<span class="field-error" id="err-basic-restart_ack">{{.}}</span>{{end}}
+    </div>
 
-<details class="card adv-details" id="server-advanced"{{if or .Advanced.Errors .HPK.Errors}} open{{end}}>
+    <button class="btn btn-primary btn-sm" type="submit">{{t "action.apply"}}</button>
+  </form>
+</section>
+
+<details class="card adv-details" id="server-advanced"{{if .Advanced.Errors}} open{{end}}>
   <summary class="adv-summary">{{t "server.advanced"}}</summary>
   <p class="hint">{{t "server.advanced_hint"}}</p>
   <form class="form" method="post" action="/server/advanced">
@@ -119,6 +130,12 @@
           <span class="field-label mono">S4</span>
           <input class="input mono" type="text" inputmode="numeric" name="S4" value="{{.Advanced.S4}}" autocomplete="off"{{if fieldError .Advanced.Errors "S4"}} aria-invalid="true" aria-describedby="err-adv-s4"{{end}}>
           {{with fieldError .Advanced.Errors "S4"}}<span class="field-error" id="err-adv-s4">{{.}}</span>{{end}}
+        </label>
+        <label class="field">
+          <span class="field-label mono">ContentPaddingAddition</span>
+          <input class="input mono" type="text" name="ContentPaddingAddition" value="{{.Advanced.ContentPaddingAddition}}" autocomplete="off"{{if fieldError .Advanced.Errors "ContentPaddingAddition"}} aria-invalid="true" aria-describedby="err-adv-contentpaddingaddition"{{end}}>
+          <span class="field-hint">{{t "server.hint.range"}}</span>
+          {{with fieldError .Advanced.Errors "ContentPaddingAddition"}}<span class="field-error" id="err-adv-contentpaddingaddition">{{.}}</span>{{end}}
         </label>
       </div>
       {{if .HPKSet}}<p class="field-hint">{{t "server.hpk.s_min_hint"}}</p>{{end}}
@@ -184,18 +201,6 @@
     </fieldset>
 
     <fieldset class="adv-group">
-      <legend>ContentPaddingAddition</legend>
-      <p class="field-hint">{{t "server.hint.range"}}</p>
-      <div class="adv-grid">
-        <label class="field">
-          <span class="field-label mono">ContentPaddingAddition</span>
-          <input class="input mono" type="text" name="ContentPaddingAddition" value="{{.Advanced.ContentPaddingAddition}}" autocomplete="off"{{if fieldError .Advanced.Errors "ContentPaddingAddition"}} aria-invalid="true" aria-describedby="err-adv-contentpaddingaddition"{{end}}>
-          {{with fieldError .Advanced.Errors "ContentPaddingAddition"}}<span class="field-error" id="err-adv-contentpaddingaddition">{{.}}</span>{{end}}
-        </label>
-      </div>
-    </fieldset>
-
-    <fieldset class="adv-group">
       <legend>{{t "server.group.timing"}}</legend>
       <p class="field-hint">{{t "server.hint.range"}}</p>
       <div class="adv-grid">
@@ -252,20 +257,49 @@
       </div>
     </fieldset>
 
-    <button class="btn btn-primary" type="submit">{{t "action.apply"}}</button>
+    <button class="btn btn-primary btn-sm" type="submit">{{t "action.apply"}}</button>
   </form>
+</details>
 
-  <div class="hpk-block">
-    <h3 class="card-title">HeaderProtectionKey</h3>
-    <p><span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span></p>
-    <div class="callout">{{t "server.hpk.warning"}}</div>
-    <p class="field-hint">{{t "server.hpk.input_forbidden"}}</p>
+<section class="hpk-row" id="hpk-section" aria-labelledby="hpk-section-title">
+  <div class="hpk-info">
+    <div class="hpk-head">
+      <h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>
+      <span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span>
+    </div>
+    <details class="hpk-risk">
+      <summary>{{t "server.hpk.risk"}}</summary>
+      <p class="field-hint">{{t "server.hpk.warning"}}</p>
+      <p class="field-hint">{{t "server.hpk.input_forbidden"}}</p>
+    </details>
+  </div>
+  <div class="hpk-action">
     {{with fieldError .HPK.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-    <form id="hpk-form" method="post" action="/server/hpk">
-      <input type="hidden" name="confirm" value="regenerate">
-      <button class="btn btn-destructive" type="submit">{{t "server.hpk.regenerate"}}</button>
+    <form id="hpk-form" class="hpk-form" method="post" action="/server/hpk">
+      <label class="ack-row">
+        <input type="checkbox" name="confirm" value="regenerate" required>
+        <span>{{t "server.hpk.confirm_ack"}}</span>
+      </label>
+      <button class="btn btn-destructive btn-sm" type="submit">{{t "server.hpk.regenerate"}}</button>
     </form>
   </div>
+</section>
+
+<details class="disclosure card diag-details" id="server-diagnostics">
+  <summary>{{t "server.diag.title"}}</summary>
+  <dl class="kv">
+    <dt>{{t "awg.version"}}</dt>
+    <dd class="mono">{{if .AWGVersion}}{{.AWGVersion}}{{else}}—{{end}}</dd>
+  </dl>
+{{if .ConfigOK}}
+  <pre class="config-pre" tabindex="0">{{.Config}}</pre>
+  <p class="hint">{{t "server.config_hint"}}</p>
+{{else}}
+  <div class="empty-state">
+    <p class="empty-state-title">{{t "server.config.empty"}}</p>
+    <p>{{t "server.diag.empty_hint"}}</p>
+  </div>
+{{end}}
 </details>
 
 <dialog class="modal hpk-dialog" id="hpk-dialog" aria-labelledby="hpk-dialog-title">

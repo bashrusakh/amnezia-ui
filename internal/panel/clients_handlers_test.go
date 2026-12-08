@@ -18,6 +18,7 @@ import (
 
 	"amnezia-ui/internal/awg"
 	"amnezia-ui/internal/awg/awgtest"
+	"amnezia-ui/internal/clients"
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/store"
 )
@@ -200,6 +201,25 @@ func TestClientLifecycleViaHTTP(t *testing.T) {
 		if rec := e.do(method, target, nil, sess); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", method, target, rec.Code)
 		}
+	}
+}
+
+func TestMonitoringFragmentDoesNotConsumeSessionFlash(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	e.createClient(t, sess, url.Values{"name": {"flash-owner"}})
+
+	// A polling request in another tab must not consume the POST's flash.
+	if rec := e.do("GET", "/monitoring/fragment", nil, sess); rec.Code != http.StatusOK {
+		t.Fatalf("fragment = %d: %s", rec.Code, rec.Body.String())
+	}
+	page := e.do("GET", "/clients", nil, sess)
+	want := i18n.T(i18n.LangRU, "flash.client_created")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), want) {
+		t.Fatalf("GET /clients after fragment = %d, missing flash %q", page.Code, want)
+	}
+	if again := e.do("GET", "/clients", nil, sess); strings.Contains(again.Body.String(), want) {
+		t.Fatal("flash was not consumed exactly once by ordinary page")
 	}
 }
 
@@ -528,6 +548,15 @@ func TestCreateOperationalFailureRendersFormErrorWithEcho(t *testing.T) {
 	if e.confText(t) != confBefore {
 		t.Errorf("conf changed despite failed syncconf (откат A7 нарушен):\n%s", e.confText(t))
 	}
+	// Неизвестная причина: общее сообщение сохраняется, ложный класс причины
+	// не утверждается; legacy-событие (detail без маркера) рендерится как раньше.
+	if strings.Contains(body, "Не удалось применить конфигурацию: интерфейс awg0 недоступен") {
+		t.Error("unknown cause must not claim interface-unavailable")
+	}
+	legacy := store.Event{Type: store.EventConfigApplyFailed, Detail: "create"}
+	if got, want := eventMessage(i18n.LangRU, legacy), i18n.T(i18n.LangRU, "event.config_apply_failed", "create"); got != want {
+		t.Errorf("legacy journal rendering changed: %q", got)
+	}
 }
 
 // TestRowMutationOperationalFailureRendersFormError — строковая мутация
@@ -554,6 +583,128 @@ func TestRowMutationOperationalFailureRendersFormError(t *testing.T) {
 	}
 	if e.confText(t) != confBefore {
 		t.Errorf("conf changed despite failed syncconf:\n%s", e.confText(t))
+	}
+}
+
+// TestCreateIfaceUnavailableNamesCauseClass — распознанный класс причины
+// «интерфейс недоступен» (сигнатура wg(8)): форма создания НАЗЫВАЕТ причину и
+// атомарный исход (RU/EN, без общего «применение не удалось»), клиент не
+// создан, конфиг байт-в-байт, журнал несёт маркер op|interface_unavailable и
+// рендерится причиной в обоих языках; сырой stderr — только в лог (ТЗ §13).
+func TestCreateIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	confBefore := e.confText(t)
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+	for lang, want := range map[string]string{
+		i18n.LangRU: "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Клиент не создан.",
+		i18n.LangEN: "Failed to apply configuration: interface awg0 is unavailable. The client was not created.",
+	} {
+		body := e.do("POST", "/clients", url.Values{"name": {"typed"}}, sess, &http.Cookie{Name: CookieLang, Value: lang}).Body.String()
+		if generic, raw := i18n.T(lang, "err.apply_failed"), "Unable to retrieve current interface configuration"; strings.Contains(body, generic) || strings.Contains(body, raw) {
+			t.Errorf("%s: body leaks generic fallback or raw wg stderr", lang)
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: body lacks causal message %q", lang, want)
+		}
+		if evs := e.events(t, store.EventConfigApplyFailed); len(evs) == 0 {
+			t.Fatal("config_apply_failed event missing")
+		} else if op, cause := clients.SplitApplyDetail(evs[0].Detail); op != "create" || cause != clients.CauseInterfaceUnavailable {
+			t.Errorf("%s: journal detail = %q, want create|%s", lang, evs[0].Detail, clients.CauseInterfaceUnavailable)
+		} else if got, w := eventMessage(lang, evs[0]), i18n.T(lang, "event.config_apply_failed_interface_unavailable", "create"); got != w {
+			t.Errorf("%s: journal = %q, want %q", lang, got, w)
+		}
+	}
+	if rows, err := e.st.ListClients(); err != nil || len(rows) != 0 || e.confText(t) != confBefore {
+		t.Errorf("rollback broken: rows=%v err=%v conf-unchanged=%v", rows, err, e.confText(t) == confBefore)
+	}
+}
+
+// TestRowMutationIfaceUnavailableNamesCauseClass — та же причина на строковой
+// мутации (disable): вариант «Изменения не применены» (не «Клиент не создан»),
+// журнал несёт disable|interface_unavailable, состояние строки и конфига не
+// тронуто.
+func TestRowMutationIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t)
+	sess := e.completeSetup(testUser, testPass)
+	id, _ := e.createClient(t, sess, url.Values{"name": {"alice"}})
+	confBefore := e.confText(t)
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+	body := e.do("POST", "/clients/"+id+"/disable", nil, sess).Body.String()
+	if want := "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Изменения не применены."; !strings.Contains(body, want) {
+		t.Errorf("body lacks causal mutation message %q", want)
+	}
+	if strings.Contains(body, "Клиент не создан") {
+		t.Error("row mutation must not claim «Клиент не создан»")
+	}
+	if client, found, err := e.st.GetClient(id); err != nil || !found || !client.Enabled || e.confText(t) != confBefore {
+		t.Errorf("state changed despite failed apply: found=%v err=%v conf-unchanged=%v", found, err, e.confText(t) == confBefore)
+	}
+	if evs := e.events(t, store.EventConfigApplyFailed); len(evs) != 1 {
+		t.Errorf("config_apply_failed events = %d, want 1", len(evs))
+	} else if op, cause := clients.SplitApplyDetail(evs[0].Detail); op != "disable" || cause != clients.CauseInterfaceUnavailable {
+		t.Errorf("journal detail = %q, want disable|%s", evs[0].Detail, clients.CauseInterfaceUnavailable)
+	}
+}
+
+// TestBulkIfaceUnavailableNamesCauseClass — причинное сообщение массовых
+// операций (решение пользователя): когда ВСЕ сбои bulk несут распознанный класс
+// «интерфейс недоступен», flash называет причину и исход и сохраняет счётчики
+// (RU/EN); частичный успех НЕ утверждает «Изменения не применены» (ключ
+// _partial); смешанные/нераспознанные причины остаются прежними счётчиками без
+// имени причины (ложный класс не утверждается).
+func TestBulkIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t)
+	sess := e.completeSetup(testUser, testPass)
+	alice, _ := e.createClient(t, sess, url.Values{"name": {"alice"}})
+	bob, _ := e.createClient(t, sess, url.Values{"name": {"bob"}})
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+
+	for _, tc := range []struct {
+		name, lang, action, want, refuse string
+		ids                              []string
+	}{
+		{name: "uniform interface-unavailable RU", lang: i18n.LangRU, action: "disable", ids: []string{alice, bob},
+			want: "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Изменения не применены. Массовая операция: выполнено 0 из 2."},
+		{name: "uniform interface-unavailable EN", lang: i18n.LangEN, action: "disable", ids: []string{alice, bob},
+			want: "Failed to apply configuration: interface awg0 is unavailable. The changes were not applied. Bulk operation: 0 of 2 done."},
+		{name: "mixed causes stay counts-only", lang: i18n.LangRU, action: "delete", ids: []string{alice, "ffffffffffffffff"},
+			want: "Массовая операция: выполнено 0 из 2.", refuse: "интерфейс awg0 недоступен"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lang := &http.Cookie{Name: CookieLang, Value: tc.lang}
+			rec := e.do("POST", "/clients/bulk", url.Values{"action": {tc.action}, "id": tc.ids}, sess, lang)
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("bulk = %d", rec.Code)
+			}
+			page := e.do("GET", "/clients", nil, append(rec.Result().Cookies(), lang)...)
+			body := page.Body.String()
+			if !strings.Contains(body, tc.want) {
+				t.Errorf("flash lacks %q", tc.want)
+			}
+			if tc.refuse != "" && strings.Contains(body, tc.refuse) {
+				t.Errorf("flash must not claim %q", tc.refuse)
+			}
+		})
+	}
+
+	// Политика ключа flash: частичный успех и смешанные причины (синтетический
+	// BulkResult — HTTP-частичность с однородной причиной FakeRunner-швом не
+	// воспроизводима: сбои команды детерминированы ключом).
+	iface := errors.Join(clients.ErrInterfaceUnavailable, errors.New("wg syncconf failed"))
+	partial := clients.BulkResult{Requested: 3, Succeeded: []string{"a"},
+		Failed: []string{"b", "c"}, FailedErrs: []error{iface, iface}}
+	if key := bulkFlashKey(partial); key != "flash.clients_bulk_interface_unavailable_partial" {
+		t.Errorf("partial key = %q", key)
+	}
+	if msg := i18n.T(i18n.LangRU, bulkFlashKey(partial), 1, 3); !strings.Contains(msg, "интерфейс awg0 недоступен") ||
+		strings.Contains(msg, "Изменения не применены") || !strings.Contains(msg, "выполнено 1 из 3") {
+		t.Errorf("partial flash = %q", msg)
+	}
+	mixed := clients.BulkResult{Requested: 2, Failed: []string{"b", "c"},
+		FailedErrs: []error{iface, errors.New("boom")}}
+	if key := bulkFlashKey(mixed); key != "flash.clients_bulk" {
+		t.Errorf("mixed/unrecognized key = %q", key)
 	}
 }
 

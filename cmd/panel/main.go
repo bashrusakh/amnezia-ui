@@ -26,6 +26,7 @@ import (
 	"amnezia-ui/internal/panel"
 	"amnezia-ui/internal/server"
 	"amnezia-ui/internal/store"
+	"amnezia-ui/internal/sysinfo"
 	"amnezia-ui/internal/tc"
 	"amnezia-ui/internal/traffic"
 	"amnezia-ui/internal/web"
@@ -170,6 +171,20 @@ func serve() int {
 		return 1
 	}
 
+	// Системные метрики Dashboard: CPU/RAM/диск. Диск считается по файловой
+	// системе каталога состояния AWG (host volume), а не по overlay контейнера.
+	// Сэмплер запускается ниже вместе с фоновым тиком и живёт до отмены runCtx.
+	sysSampler, err := sysinfo.New(sysinfo.Options{
+		DiskPath: awgRuntime.DataRoot,
+		Interval: sysinfo.DefaultInterval,
+	})
+	if err != nil {
+		log.Error("system stats init failed",
+			"component", component, "operation", "sysinfo", "result", "error",
+			"error", err.Error())
+		return 1
+	}
+
 	app, err := panel.New(panel.Options{
 		Store:     st,
 		Site:      site,
@@ -180,6 +195,7 @@ func serve() int {
 		Clients:   clientSvc,
 		Server:    serverSvc,
 		Traffic:   trafficSvc,
+		System:    sysSampler,
 		// Backup/restore (ТЗ §11, пакет 6.1c): каталог состояния awg и
 		// применение восстановленного конфига штатным restart-протоколом.
 		AwgDir:  awgRuntime.DataRoot,
@@ -223,13 +239,30 @@ func serve() int {
 	// Фоновый тик учёта (5 с): квота/метрики/сверка tc (§6.2/§10/§6.4).
 	runCtx, stopTraffic := context.WithCancel(context.Background())
 	// Отмена на всех путях выхода (в т.ч. аварийных) — на гладком пути ниже
-	// выполняется дополнительно, вместе с ожиданием завершения тика.
+	// выполняется дополнительно, вместе с ожиданием завершения фоновых циклов.
 	defer stopTraffic()
 	trafficDone := make(chan struct{})
 	go func() {
 		defer close(trafficDone)
 		trafficSvc.Run(runCtx)
 	}()
+
+	// Сэмплер системных метрик (2 с) — тот же runCtx: CPU/RAM/диск обновляются
+	// фоном, dashboardData читает только готовый снимок.
+	sysDone := make(chan struct{})
+	go func() {
+		defer close(sysDone)
+		sysSampler.Run(runCtx)
+	}()
+
+	// stopBackground останавливает фоновые циклы и дожидается их выхода на
+	// всех путях завершения процесса.
+	stopBackground := func() {
+		stopTraffic()
+		<-trafficDone
+		<-sysDone
+	}
+	defer stopBackground()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -252,8 +285,7 @@ func serve() int {
 
 	select {
 	case err := <-serveErr:
-		stopTraffic()
-		<-trafficDone
+		stopBackground()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server failed",
 				"component", component, "operation", "listen", "result", "error",
@@ -287,10 +319,9 @@ func serve() int {
 			return 1
 		}
 
-		// Останавливаем тик учёта: cancel возвращает Run сразу, а удержанный
-		// ctx тика обрывает внешние команды (tc/awg) немедленно.
-		stopTraffic()
-		<-trafficDone
+		// Останавливаем фоновые циклы: cancel возвращает Run сразу, а
+		// удержанный ctx тика обрывает внешние команды (tc/awg) немедленно.
+		stopBackground()
 
 		log.Info("graceful shutdown complete",
 			"component", component, "operation", "shutdown", "result", "ok")

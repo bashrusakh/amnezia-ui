@@ -71,7 +71,18 @@ var (
 	// (запись/syncconf/commit store) или commit метаданных не прошёл; причина —
 	// в цепочке (%w). HTTP-слой → 200 с _form (§11.2), классы через errors.Is.
 	ErrMutationFailed = errors.New("clients: mutation apply failed")
+
+	// ErrInterfaceUnavailable — распознанный класс причины сбоя применения:
+	// интерфейс awg0 недоступен (сигнатура wg(8), см. classifyApplyCause).
+	// Класс добавляет failApply к цепочке; HTTP-слой называет его причиной в
+	// _form и в событии config_apply_failed вместо голого «применение не
+	// удалось» (решение пользователя: причина в сообщении, детали — в логе).
+	ErrInterfaceUnavailable = errors.New("clients: awg interface unavailable")
 )
+
+// CauseInterfaceUnavailable — нейтральный маркер класса причины в Detail
+// события config_apply_failed (формат: операция или операция|маркер).
+const CauseInterfaceUnavailable = "interface_unavailable"
 
 // Массовые действия (контракт, раздел Clients).
 const (
@@ -459,6 +470,10 @@ type BulkResult struct {
 	Requested int
 	Succeeded []string
 	Failed    []string
+	// FailedErrs — причины сбоев, параллельно Failed (FailedErrs[i] — ошибка
+	// Failed[i]): слой представления называет только распознанный класс причины
+	// (например ErrInterfaceUnavailable), сырые детали остаются в логе (ТЗ §13).
+	FailedErrs []error
 }
 
 // Bulk — массовые включение/отключение/удаление (§4.2): цикл по единичным
@@ -487,6 +502,7 @@ func (s *Service) Bulk(ctx context.Context, action string, ids []string) (BulkRe
 		}
 		if err != nil {
 			res.Failed = append(res.Failed, id)
+			res.FailedErrs = append(res.FailedErrs, err)
 			s.log.Warn("bulk item failed",
 				"component", "clients", "operation", "bulk", "result", "error",
 				"action", action, "id", id, "error", err.Error())
@@ -519,6 +535,7 @@ type Row struct {
 type ListResult struct {
 	Rows      []Row
 	RuntimeOK bool
+	Status    awg.RuntimeStatus
 	Threshold time.Duration
 }
 
@@ -536,6 +553,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	byKey := map[string]awg.PeerStatus{}
 	if st, err := s.rt.Status(ctx); err == nil {
 		res.RuntimeOK = true
+		res.Status = st
 		for _, p := range st.Peers {
 			byKey[p.PublicKey] = p
 		}
@@ -907,16 +925,23 @@ func (s *Service) restoreConf(original []byte) error {
 
 // failApply — единое событие сбоя применения + лог (без секретов).
 // ErrIPInUse — ожидаемая гонка аллокации адреса, а не сбой применения:
-// событие для неё не пишется.
+// событие для неё не пишется. Распознанный класс причины
+// (ErrInterfaceUnavailable) попадает в Detail события нейтральным маркером:
+// UI называет класс, сырой stderr остаётся только в логе (ТЗ §13).
 func (s *Service) failApply(op string, cause error) error {
 	if cause == nil {
 		return nil
 	}
+	cause = classifyApplyCause(cause)
 	if !errors.Is(cause, store.ErrIPInUse) {
+		detail := op
+		if errors.Is(cause, ErrInterfaceUnavailable) {
+			detail += "|" + CauseInterfaceUnavailable
+		}
 		// Событие — best effort: журнал не должен маскировать исходную ошибку.
 		if err := s.st.AppendEvent(store.Event{
 			Type: store.EventConfigApplyFailed, Severity: store.SeverityError,
-			Detail: op,
+			Detail: detail,
 		}, s.now()); err != nil {
 			s.log.Warn("config_apply_failed event not stored",
 				"component", "clients", "operation", op, "result", "warn",
@@ -927,6 +952,30 @@ func (s *Service) failApply(op string, cause error) error {
 		"component", "clients", "operation", op, "result", "error",
 		"error", cause.Error())
 	return fmt.Errorf("%w: %w", ErrMutationFailed, cause)
+}
+
+// ifaceUnavailableSignature — сигнатура wg(8) «интерфейс недоступен»: `wg
+// syncconf` не может получить текущую конфигурацию интерфейса (устройства
+// awg0 нет либо нет поддержки в ядре). Класс причины распознаётся
+// КОНСЕРВАТИВНО только по этой сигнатуре: неизвестные/непознаваемые ошибки
+// класс не получают (ложная причина в UI не утверждается).
+const ifaceUnavailableSignature = "Unable to retrieve current interface configuration"
+
+// classifyApplyCause маркирует причину классом ErrInterfaceUnavailable, когда
+// она несёт распознанную сигнатуру интерфейса; иначе возвращает причину без
+// изменений. Сама сигнатура (сырой stderr) в UI не уходит — только класс.
+func classifyApplyCause(cause error) error {
+	if strings.Contains(cause.Error(), ifaceUnavailableSignature) {
+		return fmt.Errorf("%w: %w", ErrInterfaceUnavailable, cause)
+	}
+	return cause
+}
+
+// SplitApplyDetail разбирает Detail события config_apply_failed: имя операции
+// и маркер класса причины ("" — класс не распознан, detail = просто операция).
+func SplitApplyDetail(detail string) (op, cause string) {
+	op, cause, _ = strings.Cut(detail, "|")
+	return op, cause
 }
 
 func (s *Service) loadConf() (*awg.Conf, map[string]string, error) {

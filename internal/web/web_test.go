@@ -1,8 +1,12 @@
 package web
 
 import (
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,6 +24,31 @@ func newSite(t *testing.T) *Site {
 	return s
 }
 
+func requireNode(t *testing.T) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skipf("skipping JavaScript behavior check; node is unavailable: %v", err)
+	}
+	return node
+}
+
+func TestClientsRegressionScenarios(t *testing.T) {
+	node := requireNode(t)
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working directory: %v", err)
+	}
+	script := "../../tests/clients-regression.test.cjs"
+	cmd := exec.Command(node, script)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clients regression scenarios failed: %v\n%s", err, out)
+	} else {
+		t.Logf("clients regression scenarios:\n%s", out)
+	}
+}
+
 func mustContain(t *testing.T, name string, html string, subs []string) {
 	t.Helper()
 	for _, sub := range subs {
@@ -32,6 +61,12 @@ func mustContain(t *testing.T, name string, html string, subs []string) {
 	}
 }
 
+var markupTagRe = regexp.MustCompile(`<[^>]*>`)
+
+// visibleText removes tags/attributes so tests can distinguish visible copy
+// from title/sr-only text in the same block.
+func visibleText(s string) string { return markupTagRe.ReplaceAllString(s, "") }
+
 // sampleDashboard — репрезентативные данные: интерфейс поднят, факты заполнены.
 func sampleDashboard(lang string) DashboardData {
 	b := NewBase(PageDashboard, lang, ThemeDark)
@@ -40,18 +75,30 @@ func sampleDashboard(lang string) DashboardData {
 	return DashboardData{
 		Base: b,
 		Server: ServerState{
-			InterfaceUp: true,
-			Version:     "1.0.20261101",
-			Uptime:      26*time.Hour + 3*time.Minute,
-			Endpoint:    "vpn.example.org",
-			Port:        "55424",
-			Interface:   "awg0",
+			InterfaceUp:    true,
+			InterfaceKnown: true,
+			Version:        "1.0.20261101",
+			Uptime:         26*time.Hour + 3*time.Minute,
+			Endpoint:       "vpn.example.org",
+			Port:           "55424",
+			Interface:      "awg0",
 		},
-		Traffic: TrafficStats{RXBytes: 1536, TXBytes: 0, RxBps: 1_240_000, TxBps: 760, CountersOK: true},
-		Clients: ClientCounts{Total: 5, Active: 2},
+		Traffic: TrafficStats{
+			RXBytes: 1536, TXBytes: 0, RxBps: 1_240_000, TxBps: 760,
+			CountersOK: true, RateAvailable: true,
+			At:     time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
+			RateAt: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
+		},
+		Clients: ClientCounts{Total: 5, Active: 2, Online: 3, RuntimeOK: true},
 		Events: []EventItem{
 			{Ts: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC), Severity: "info", Message: "клиент создан"},
 			{Ts: time.Date(2026, 11, 23, 21, 6, 0, 0, time.UTC), Severity: "warning", Message: "порог quota"},
+			{Ts: time.Date(2026, 11, 23, 21, 7, 0, 0, time.UTC), Severity: "error", Message: "ошибка применения"},
+		},
+		System: SystemStats{
+			CPU:  CPUStats{Available: true, Percent: 12, Cores: 8},
+			RAM:  RAMStats{Available: true, UsedBytes: 1_300_000_000, TotalBytes: 3_200_000_000, Percent: 41},
+			Disk: DiskStats{Available: true, UsedBytes: 18_400_000_000, TotalBytes: 29_800_000_000, Percent: 62},
 		},
 	}
 }
@@ -74,7 +121,9 @@ func sampleClients(lang string) ClientsData {
 				PeerPresent: true, Online: true, HandshakeOK: true,
 				LastHandshake: 60 * time.Second,
 				Endpoint:      "203.0.113.7:55424",
+				AllowedIPs:    "10.8.1.5/32",
 				RXBytes:       1536, TXBytes: 0, CountersOK: true,
+				UploadBytes: 1536, DownloadBytes: 0,
 				DownMbps: 20, UpMbps: 5,
 				Quota: QuotaInfo{
 					Configured: true, LimitBytes: 5_000_000_000,
@@ -109,7 +158,8 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
-		RestartRequired: true, RuntimeOK: true, ConfigOK: true, HPKSet: true,
+		RestartRequired: true, RestartKnown: true, RuntimeOK: true, ConfigOK: true,
+		ExportEndpointSet: true, HPKSet: true,
 		AWGVersion: "1.0.20261101",
 		Config: "[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = (hidden)\n" +
 			"HeaderProtectionKey = (hidden)\nJc = 4",
@@ -125,10 +175,11 @@ func sampleMonitoring(lang string) MonitoringData {
 	return MonitoringData{
 		Base:      b,
 		RuntimeOK: true,
-		Interface: MonitorInterface{Present: true, Name: "awg0", ListenPort: "55424", Peers: 3},
+		Interface: MonitorInterface{Known: true, Present: true, Name: "awg0", ListenPort: "55424", Peers: 3},
 		Server: TrafficStats{
 			RXBytes: 1536, TXBytes: 1_048_576,
-			RxBps: 1_240_000, TxBps: 760, CountersOK: true,
+			RxBps: 1_240_000, TxBps: 760, CountersOK: true, TotalsKnown: true, RateAvailable: true,
+			At: time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC),
 		},
 		Clients: []MonitorRow{
 			{
@@ -136,7 +187,7 @@ func sampleMonitoring(lang string) MonitoringData {
 				Enabled: true, PeerPresent: true, Online: true,
 				HandshakeOK: true, LastHandshake: 60 * time.Second,
 				UploadBytes: 1536, DownloadBytes: 1_048_576,
-				UploadBps: 1_240_000, DownloadBps: 760, CountersOK: true,
+				UploadBps: 1_240_000, DownloadBps: 760, CountersOK: true, RateAvailable: true,
 			},
 			{
 				ID: "fedcba9876543210", Name: "bob", VPNIP: "10.8.1.6",
@@ -178,6 +229,50 @@ func extractForm(t *testing.T, html, action string) string {
 	return html[start : start+end]
 }
 
+// extractTagBlock — фрагмент от тега, содержащего marker, до первого
+// закрывающего тега closeTag после него. Годится для блоков без вложенных
+// элементов того же имени (например, .row-delivery).
+func extractTagBlock(t *testing.T, html, marker, closeTag string) string {
+	t.Helper()
+	at := strings.Index(html, marker)
+	if at < 0 {
+		t.Fatalf("marker %q not found", marker)
+	}
+	start := strings.LastIndex(html[:at], "<")
+	end := strings.Index(html[at:], closeTag)
+	if start < 0 || end < 0 {
+		t.Fatalf("block %q is not closed by %q", marker, closeTag)
+	}
+	return html[start : at+end+len(closeTag)]
+}
+
+// tagAttr — значение атрибута attr в первом теге, содержащем marker.
+// Пустая строка означает, что атрибута в теге нет.
+func tagAttr(t *testing.T, html, marker, attr string) string {
+	t.Helper()
+	at := strings.Index(html, marker)
+	if at < 0 {
+		t.Fatalf("tag marker %q not found", marker)
+	}
+	start := strings.LastIndex(html[:at], "<")
+	end := strings.Index(html[at:], ">")
+	if start < 0 || end < 0 {
+		t.Fatalf("tag with %q is not closed", marker)
+	}
+	tag := html[start : at+end+1]
+	key := attr + `="`
+	from := strings.Index(tag, key)
+	if from < 0 {
+		return ""
+	}
+	from += len(key)
+	to := strings.Index(tag[from:], `"`)
+	if to < 0 {
+		t.Fatalf("attribute %q is not quoted in tag %q", attr, tag)
+	}
+	return tag[from : from+to]
+}
+
 // TestPagesRender — каждая страница рендерится на обоих языках с данными
 // страницы и проверяется на ключевые маркеры разметки и перевода.
 func TestPagesRender(t *testing.T) {
@@ -196,7 +291,9 @@ func TestPagesRender(t *testing.T) {
 			`lang="ru"`, `data-theme="system"`, `class="is-minimal"`,
 			`action="/setup"`, `name="token"`, `name="username"`,
 			`name="password"`, `name="confirm"`,
-			`id="err-confirm"`, `aria-invalid="true"`, "bootstrap-токен",
+			`id="err-confirm"`, `aria-invalid="true"`,
+			`<code class="code-line">`,
+			`docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token`,
 		}},
 		{PageLogin, func(lang string) any {
 			b := NewBase(PageLogin, lang, ThemeLight)
@@ -210,47 +307,64 @@ func TestPagesRender(t *testing.T) {
 		{PageDashboard, func(lang string) any { return sampleDashboard(lang) }, []string{
 			`id="dash-status"`, `hx-get="/dashboard/status"`, `hx-trigger="every 10s"`,
 			"/static/vendor/htmx.min.js", "vpn.example.org", "55424",
-			"1d 02h 03m", "1.5 KiB", "0 B", "1.2 Mbps", "760 bps",
-			// Единая рамка направлений (5.2.1): Upload (RX) ↑ / Download (TX) ↓.
-			"Общий Upload (RX)", "Общий Download (TX)", "1.2 Mbps ↑ · 760 bps ↓",
-			"5 всего · 2 активных", "AWG активен", "23.11 21:05",
+			"1d 02h 03m", "1.24 Mbps", "&lt;0.01 Mbps",
+			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
+			"21:05", "23.11 21:05",
+			`title="Всего 5 · включено 2"`,
+			`class="dash-status-strip"`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
-			`<table class="table`, "Имя", "VPN IP", "Статус", "Создан", "Handshake",
-			"Endpoint", "RX", "TX", "Ограничение скорости", "Лимит трафика", "Действия",
-			`action="/clients"`, `action="/clients/bulk"`, `href="/clients/zip"`,
+			// P3: ростер строк вместо 12-колоночной таблицы + форма создания
+			// как disclosure в шапке и экспорт ZIP ссылкой.
+			`id="create-client"`, `id="clients-roster"`, `class="roster"`,
+			`data-client-row`, `action="/clients"`, `action="/clients/bulk"`, `href="/clients/zip"`,
+			// Visible compact composition: headers + row values. Manage-only
+			// fields have dedicated form tests and are not used as proof here.
+			i18n.T(i18n.LangRU, "monitoring.col_client"),
+			i18n.T(i18n.LangRU, "clients.col.status"),
+			i18n.T(i18n.LangRU, "clients.col.last_handshake"),
+			i18n.T(i18n.LangRU, "clients.col.traffic_kb"),
+			i18n.T(i18n.LangRU, "clients.col.limits_quota"),
+			i18n.T(i18n.LangRU, "clients.col.actions"),
 			`src="/clients/0123456789abcdef/qr"`,
 			`href="/clients/0123456789abcdef/conf"`,
 			`data-vpn="/clients/0123456789abcdef/vpn"`,
-			"alice", "10.8.1.5", "23.11.2026 21:05", "1m", "203.0.113.7:55424",
-			"1.5 KiB", "Включён", "Отключён", "Online",
-			// Колонки Этапа 5: лимиты скорости и квота реальными данными (§6).
-			"↓ 20 Mbps · ↑ 5 Mbps", "4.2 GB / 5.0 GB · 84 %", "Ежемесячно",
-			`action="/clients/0123456789abcdef/limits"`,
-			`action="/clients/0123456789abcdef/quota"`,
-			`action="/clients/0123456789abcdef/quota/restore"`,
-			`data-confirm="Удалить клиента «alice»`,
+			"alice", "10.8.1.5", "1m", "&lt;0.01",
+			"онлайн", "Отключён",
+			// Видимые лимиты скорости и квота: единица один раз на пару.
+			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB", "84%",
 			`id="qr-dialog"`, `id="vpn-dialog"`, `method="post"`,
 		}},
 		{PageServer, func(lang string) any { return sampleServer(lang) }, []string{
 			`action="/server/basic"`, `action="/server/advanced"`, `action="/server/hpk"`,
 			`name="listen_port"`, `name="address"`, `name="mtu"`, `name="dns"`,
 			`name="endpoint"`, `name="restart_ack" value="1"`,
-			`name="confirm" value="regenerate"`,
+			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
+			`type="checkbox" name="confirm" value="regenerate" required`,
 			"Основные параметры", "Advanced AWG 3.x",
-			i18n.T(i18n.LangRU, "server.config_view"),
+			i18n.T(i18n.LangRU, "server.diag.title"),
+			// P4: полоса готовности и группы основной формы.
+			i18n.T(i18n.LangRU, "server.ready.title"),
+			i18n.T(i18n.LangRU, "server.ready.config_found"),
+			i18n.T(i18n.LangRU, "server.ready.iface_ok"),
+			i18n.T(i18n.LangRU, "server.ready.export_endpoint_set"),
+			i18n.T(i18n.LangRU, "server.ready.restart_required"),
+			i18n.T(i18n.LangRU, "server.group.publish"),
+			i18n.T(i18n.LangRU, "awg.interface"),
 			"vpn.example.org:55424", "1.0.20261101", "PrivateKey = (hidden)",
 		}},
 		{PageMonitoring, func(lang string) any { return sampleMonitoring(lang) }, []string{
-			`id="mon-updated"`, "24.11 21:05:06", "awg0", "55424 · Peers: 3",
-			"1 / 2", "1m", "1.5 KiB", "1.0 MiB", "1.2 Mbps ↑ · 760 bps ↓",
+			`id="mon-updated"`, "21:05:06", "awg0", "55424",
+			"1 / 2", "1m", "&lt;0.01 MB", "1.05 MB", "1.24 Mbps", "&lt;0.01 Mbps",
 			"Точек: 3 · интервал 5 с", `id="mon-chart"`, `data-interval="5"`,
-			"График отрисуется при включённом JavaScript.",
-			`aria-label="График скорости сервера (Upload/Download)"`,
-			"Upload", "Download", "Скорость",
+			"График доступен с JavaScript.",
+			"График скорости сервера, 24.11 21:04–24.11 21:05, Upload/Download, Mbps",
+			"Upload", "Download", "Скорость", "Пик", "Последнее",
+			"ОНЛАЙН",
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
-			"10.8.1.5", "Клиенты",
+			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
+			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
 		}},
 		{PageSettings, func(lang string) any {
 			b := NewBase(PageSettings, lang, ThemeDark)
@@ -277,6 +391,15 @@ func TestPagesRender(t *testing.T) {
 			`name="events_retention_hours"`, `name="events_max_items"`,
 			`value="180"`, `value="50000"`, `value="5000"`,
 			"Диапазон 5–86400, по умолчанию 180.",
+			// P4: секции по намерению, тема/язык и danger zone восстановления.
+			i18n.T(i18n.LangRU, "settings.section.account"),
+			i18n.T(i18n.LangRU, "settings.section.appearance"),
+			i18n.T(i18n.LangRU, "settings.mon.legend_data"),
+			i18n.T(i18n.LangRU, "settings.restore_consequence"),
+			`class="settings-page"`,
+			`class="settings-row"`,
+			`class="danger-zone settings-section settings-span settings-restore"`,
+			`data-theme-set="system"`,
 		}},
 		{PageError, func(lang string) any {
 			return ErrorData{Base: NewBase(PageError, lang, ThemeLight), Status: 404}
@@ -314,40 +437,388 @@ func TestPagesRender(t *testing.T) {
 	}
 }
 
-// TestDashboardFactsAbsent — негативное состояние: интерфейс не поднят,
-// факты пусты → «—»; нули счётчиков при CountersOK=false не выдаются за факту
-// (отсутствие опроса ≠ отсутствие трафика, §3.4).
-func TestDashboardFactsAbsent(t *testing.T) {
+// TestShellStructure — каркас: sidebar/nav-ориентиры, порядок пунктов,
+// закреплённые Settings, нижний аккаунт, skip link и минимальная auth-оболочка.
+func TestShellStructure(t *testing.T) {
 	s := newSite(t)
-	data := DashboardData{Base: NewBase(PageDashboard, i18n.LangEN, ThemeLight)}
-	var sb strings.Builder
-	if err := s.Render(&sb, PageDashboard, i18n.LangEN, data); err != nil {
-		t.Fatal(err)
+	render := func(page, lang string, data any) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.Render(&sb, page, lang, data); err != nil {
+			t.Fatalf("%s/%s: %v", page, lang, err)
+		}
+		return sb.String()
 	}
-	html := sb.String()
-	mustContain(t, "dashboard/empty", html, []string{
-		"AWG down", "No events yet.", "0 total · 0 active",
+
+	html := render(PageDashboard, i18n.LangRU, sampleDashboard(i18n.LangRU))
+	mustContain(t, "shell", html, []string{
+		`class="app-sidebar"`, `class="app-nav" aria-label="Основная навигация"`,
+		`class="nav-primary"`, `class="nav-settings"`, `class="app-main"`,
+		`class="page-container"`, `class="app-foot"`,
+		`class="skip-link" href="#main"`, `id="main" tabindex="-1"`,
+		`action="/logout"`, "admin",
+		`href="/dashboard" aria-current="page"`,
 	})
-	// Счётчики/скорость без успешного опроса — «—», не «0 B»/«0 bps».
-	if strings.Contains(html, "0 bps") || strings.Contains(html, ">0 B<") {
-		t.Error("unpolled traffic counters must render as «—», not zero values")
+	if got := strings.Count(html, `aria-current="page"`); got != 1 {
+		t.Errorf("aria-current count = %d, want exactly the active section", got)
 	}
-	if strings.Count(html, "—") < 8 {
-		t.Errorf("expected ≥8 placeholder dashes for empty facts, got %d", strings.Count(html, "—"))
+
+	start := strings.Index(html, `class="nav-primary"`)
+	if start < 0 {
+		t.Fatal("nav-primary missing")
 	}
-	if strings.Contains(html, ">0.00 Gbps<") {
-		t.Error("unexpected formatted zero speed")
+	nav := html[start:]
+	order := []string{
+		`href="/dashboard"`, `href="/clients"`, `href="/server"`,
+		`href="/monitoring"`, `href="/settings"`,
+	}
+	last := -1
+	for _, token := range order {
+		idx := strings.Index(nav, token)
+		if idx < 0 {
+			t.Fatalf("nav item missing: %s", token)
+		}
+		if idx <= last {
+			t.Errorf("nav item out of order: %s", token)
+		}
+		last = idx
+	}
+	if strings.Index(nav, `class="nav-settings"`) < strings.Index(nav, `href="/monitoring"`) {
+		t.Error("Settings must follow the primary nav group")
+	}
+	if strings.Index(html, `class="app-foot"`) < strings.Index(html, `class="nav-settings"`) {
+		t.Error("account foot must follow the pinned Settings item")
+	}
+
+	settings := SettingsData{Base: NewBase(PageSettings, i18n.LangRU, ThemeLight)}
+	settings.Username = "admin"
+	settingsHTML := render(PageSettings, i18n.LangRU, settings)
+	if !strings.Contains(settingsHTML, `href="/settings" aria-current="page"`) {
+		t.Error("Settings link must carry aria-current on the Settings page")
+	}
+	if strings.Contains(settingsHTML, `href="/dashboard" aria-current="page"`) {
+		t.Error("Dashboard link must not be current on the Settings page")
+	}
+
+	login := LoginData{Base: NewBase(PageLogin, i18n.LangRU, ThemeSystem)}
+	loginHTML := render(PageLogin, i18n.LangRU, login)
+	mustContain(t, "minimal-shell", loginHTML, []string{
+		`class="is-minimal"`, `class="page-container"`, `class="auth-card panel"`,
+		`action="/login"`,
+	})
+	if strings.Contains(loginHTML, `class="app-sidebar"`) {
+		t.Error("auth pages must not render the application sidebar")
 	}
 }
 
-// TestDashboardDirectionFrame — решение владельца (микро-пакет 5.2.1): единая
-// клиентская рамка «Upload (RX) / Download (TX)» на всех страницах, ↑ = Upload
-// (rx), ↓ = Download (tx); интерфейсная рамка «↓ rx · ↑ tx» не возвращается.
+// TestSharedStateVocabulary — словарь состояний существует в обоих языках и
+// каждый вариант имеет визуальную точку .status; подпись несёт смысл.
+func TestSharedStateVocabulary(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	states := []string{
+		"ok", "degraded", "unknown", "absent", "stale",
+		"partial", "unconfigured", "offline", "disabled", "no_data",
+	}
+	for _, state := range states {
+		key := "state." + state
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			if !i18n.Has(lang, key) {
+				t.Errorf("missing %s in %s catalog", key, lang)
+			}
+			if strings.TrimSpace(i18n.T(lang, key)) == "" {
+				t.Errorf("%s/%s is empty", lang, key)
+			}
+		}
+		if !strings.Contains(css, ".status-"+strings.ReplaceAll(state, "_", "-")+"::before") {
+			t.Errorf("missing .status-%s dot variant in panel.css", state)
+		}
+	}
+}
+
+// TestSetupTokenHintUsesCLICommand — подсказка содержит правильную команду и
+// объясняет, как использовать нестандартное имя контейнера.
+func TestSetupTokenHintUsesCLICommand(t *testing.T) {
+	const command = "docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token"
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		hint := i18n.T(lang, "setup.token_hint")
+		if !strings.Contains(hint, command) {
+			t.Errorf("%s: token hint does not contain the CLI command: %q", lang, hint)
+		}
+		if !strings.Contains(hint, "CONTAINER_NAME") || !strings.Contains(hint, "amnezia-ui") {
+			t.Errorf("%s: token hint does not explain custom container names: %q", lang, hint)
+		}
+		if strings.Contains(hint, "docker logs") {
+			t.Errorf("%s: token hint still points at docker logs", lang)
+		}
+	}
+}
+
+// renderDashboardPage — рендер /dashboard для проверки состояний.
+func renderDashboardPage(t *testing.T, data DashboardData) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageDashboard, data.Lang, data); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	return sb.String()
+}
+
+// TestDashboardFactsAbsent — негативное состояние: интерфейс не поднят,
+// факты пусты; нули счётчиков при CountersOK=false не выдаются за факту
+// (отсутствие опроса ≠ отсутствие трафика, §3.4), а отсутствие интерфейса не
+// объявляется доказанной аварией AWG.
+func TestDashboardFactsAbsent(t *testing.T) {
+	data := DashboardData{Base: NewBase(PageDashboard, i18n.LangEN, ThemeLight)}
+	data.Server.InterfaceKnown = true
+	html := renderDashboardPage(t, data)
+	mustContain(t, "dashboard/empty", html, []string{
+		"awg0 not detected",
+		"Total 0 · enabled 0", "No polling",
+		"Traffic unavailable", "Counters have not been polled yet",
+		"No events yet.", "Not configured", `href="/server"`,
+	})
+	for _, forbidden := range []string{"AWG down", "AWG is down", "not working"} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("absent interface must not claim a proven failure: %q", forbidden)
+		}
+	}
+	if strings.Contains(html, "0 bps") || strings.Contains(html, "0 Mbps") {
+		t.Error("unpolled traffic counters must not render as zero values")
+	}
+	if strings.Count(html, "—") < 4 {
+		t.Errorf("expected placeholder dashes for empty facts, got %d", strings.Count(html, "—"))
+	}
+}
+
+func TestDashboardInterfaceUnknownIsNotReportedAbsent(t *testing.T) {
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "Состояние awg0 неизвестно"},
+		{i18n.LangEN, "awg0 status unknown"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			data := sampleDashboard(tc.lang)
+			data.Server.InterfaceUp = false
+			data.Server.InterfaceKnown = false
+			var b strings.Builder
+			if err := newSite(t).RenderFragment(&b, "dashboard-status", tc.lang, data); err != nil {
+				t.Fatal(err)
+			}
+			html := b.String()
+			if !strings.Contains(html, tc.want) {
+				t.Fatalf("fragment does not report unknown: %q", html)
+			}
+			if strings.Contains(html, "not detected") || strings.Contains(html, "не обнаружен") {
+				t.Fatalf("unknown probe was presented as confirmed absence: %q", html)
+			}
+			page := renderDashboardPage(t, data)
+			if !strings.Contains(page, tc.want) || strings.Contains(page, "not detected") || strings.Contains(page, "не обнаружен") {
+				t.Fatalf("initial page did not preserve unknown status: %q", page)
+			}
+		})
+	}
+}
+
+// TestDashboardStatusStripCompact — strip carries only interface/online/rates/
+// time; port and endpoint live in system details; totals stay in a title.
+func TestDashboardStatusStripCompact(t *testing.T) {
+	html := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
+	at := strings.Index(html, `<div class="dash-status-strip"`)
+	if at < 0 {
+		t.Fatal("dashboard status strip not found")
+	}
+	end := strings.Index(html[at:], "</div>")
+	if end < 0 {
+		t.Fatal("dashboard status strip is not closed")
+	}
+	strip := html[at : at+end+len("</div>")]
+	visible := visibleText(strip)
+
+	mustContain(t, "dashboard/strip/visible", visible, []string{
+		"awg0 обнаружен", "ОНЛАЙН", "3 / 5", "21:05", "1.24 Mbps", "&lt;0.01 Mbps",
+	})
+	for _, gone := range []string{
+		"Всего", "включено", "ПОРТ", "ENDPOINT", "55424", "vpn.example.org", "Данные на",
+	} {
+		if strings.Contains(visible, gone) {
+			t.Errorf("dashboard strip must not visibly contain %q", gone)
+		}
+	}
+	mustContain(t, "dashboard/strip/hidden", strip, []string{
+		`title="Всего 5 · включено 2"`,
+		`<time class="mono" datetime="2026-11-23T21:05:00Z" title="21:05:00">21:05</time>`,
+	})
+	mustContain(t, "dashboard/system/details", html, []string{
+		`<dt>Endpoint</dt>`,
+		`vpn.example.org`,
+		`<a class="system-edit" href="/server#endpoint-field">` + i18n.T(i18n.LangRU, "dash.edit") + `</a>`,
+		`<dt>Порт</dt>`,
+		`55424`,
+	})
+}
+
+// TestDashboardEndpointLinks — system details edit the public endpoint in
+// place when set; an empty endpoint keeps the existing configure link.
+func TestDashboardEndpointLinks(t *testing.T) {
+	with := sampleDashboard(i18n.LangRU)
+	html := renderDashboardPage(t, with)
+	mustContain(t, "dashboard/endpoint-set", html, []string{
+		`vpn.example.org`,
+		`href="/server#endpoint-field"`,
+		i18n.T(i18n.LangRU, "dash.edit"),
+	})
+	if strings.Contains(html, `href="/server">`+i18n.T(i18n.LangRU, "dash.configure")+`</a>`) {
+		t.Error("set endpoint must not keep the empty-state configure link")
+	}
+
+	empty := sampleDashboard(i18n.LangRU)
+	empty.Server.Endpoint = ""
+	html = renderDashboardPage(t, empty)
+	mustContain(t, "dashboard/endpoint-empty", html, []string{
+		i18n.T(i18n.LangRU, "dash.endpoint_unset"),
+		`<a href="/server">` + i18n.T(i18n.LangRU, "dash.configure") + `</a>`,
+	})
+	if strings.Contains(html, `href="/server#endpoint-field"`) {
+		t.Error("empty endpoint must not render the edit link")
+	}
+	if strings.Contains(html, i18n.T(i18n.LangRU, "dash.edit")) {
+		t.Error("empty endpoint must not render the edit label")
+	}
+
+	en := sampleDashboard(i18n.LangEN)
+	enHTML := renderDashboardPage(t, en)
+	mustContain(t, "dashboard/endpoint-en", enHTML, []string{
+		`<a class="system-edit" href="/server#endpoint-field">Edit</a>`,
+	})
+}
+
+// TestDashboardTrafficTruthfulness — свежий/устаревший/неопрошенный трафик и
+// недоступный опрос клиентов различаются словами, а не нулями.
+func TestDashboardTrafficTruthfulness(t *testing.T) {
+	s := newSite(t)
+	render := func(data DashboardData) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.Render(&sb, PageDashboard, data.Lang, data); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		return sb.String()
+	}
+
+	t.Run("fresh", func(t *testing.T) {
+		html := render(sampleDashboard(i18n.LangEN))
+		mustContain(t, "dashboard/fresh", html, []string{
+			`title="21:05:00"`, ">21:05</time>", "1.24 Mbps", "&lt;0.01 Mbps",
+		})
+		if strings.Contains(html, "Data at 21:05:00") {
+			t.Error("dashboard strip must show time only, not a data-at lede")
+		}
+		if strings.Contains(html, "Data is stale") || strings.Contains(html, "Traffic unavailable") {
+			t.Error("fresh counters must not be marked stale or unavailable")
+		}
+	})
+
+	t.Run("stale-last-known", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
+		data.Traffic.RateAt = time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC)
+		html := render(data)
+		mustContain(t, "dashboard/stale", html, []string{
+			"Data is stale", "Last successful sample: 21:05:00",
+		})
+		if strings.Contains(html, "Data at 21:05:00") {
+			t.Error("stale counters must not be presented as fresh")
+		}
+		stripAt := strings.Index(html, `class="dash-status-strip"`)
+		if stripAt < 0 {
+			t.Fatal("dashboard strip not found")
+		}
+		stripEnd := strings.Index(html[stripAt:], "</div>")
+		if stripEnd < 0 || strings.Contains(html[stripAt:stripAt+stripEnd], "<time") {
+			t.Error("stale dashboard strip must not render the fresh-time item")
+		}
+	})
+
+	// смешанное состояние: ровно один успешный опрос (At ненулевой), затем
+	// сбои (CountersOK=false), окно скорости так и не сложилось (RateAt=0) —
+	// это stale, а не «счётчики ещё не опрошены» (§5).
+	t.Run("stale-after-single-sample", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
+		data.Traffic.RateAt = time.Time{}
+		html := render(data)
+		mustContain(t, "dashboard/stale-single-sample", html, []string{
+			"Data is stale", "Last successful sample: 21:05:00",
+		})
+		if strings.Contains(html, "Counters have not been polled yet") ||
+			strings.Contains(html, "Traffic unavailable") {
+			t.Error("a succeeded poll then failures must be stale, not unpolled")
+		}
+	})
+
+	t.Run("never-polled", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = false
+		data.Traffic.RateAvailable = false
+		data.Traffic.At = time.Time{}
+		data.Traffic.RateAt = time.Time{}
+		html := render(data)
+		mustContain(t, "dashboard/never-polled", html, []string{
+			"Traffic unavailable", "Counters have not been polled yet",
+		})
+		for _, zero := range []string{"0 bps", "0 Mbps", "Data is stale"} {
+			if strings.Contains(html, zero) {
+				t.Errorf("never-polled counters must not render %q", zero)
+			}
+		}
+		stripAt := strings.Index(html, `class="dash-status-strip"`)
+		if stripAt < 0 {
+			t.Fatal("dashboard strip not found")
+		}
+		stripEnd := strings.Index(html[stripAt:], "</div>")
+		if stripEnd < 0 || strings.Contains(html[stripAt:stripAt+stripEnd], "<time") {
+			t.Error("never-polled dashboard strip must not render the fresh-time item")
+		}
+	})
+
+	t.Run("fresh-counters-without-rate-window", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Traffic.CountersOK = true
+		data.Traffic.RateAvailable = false
+		html := render(data)
+		mustContain(t, "dashboard/rate-baseline", html, []string{"Traffic unavailable"})
+		if strings.Contains(html, "0 Mbps") || strings.Contains(html, "0 bps") ||
+			strings.Contains(html, "Data is stale") ||
+			strings.Contains(html, "Counters have not been polled yet") {
+			t.Error("fresh counters without a rate window must be unavailable, not zero or stale")
+		}
+	})
+
+	t.Run("clients-no-poll", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Clients.RuntimeOK = false
+		data.Clients.Online = 0
+		html := render(data)
+		mustContain(t, "dashboard/clients-no-poll", html, []string{
+			"Total 5 · enabled 2", "No polling",
+		})
+		if strings.Contains(html, "Online 0") || strings.Contains(html, "0 / 5") {
+			t.Error("unavailable client polling must not be presented as zero online")
+		}
+	})
+}
+
+// TestDashboardDirectionFrame — the status strip keeps the client frame
+// Upload (RX) ↑ / Download (TX) ↓; the removed Traffic-now card must not
+// reappear, and no duplicate rates/totals remain.
 func TestDashboardDirectionFrame(t *testing.T) {
 	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 		for key, frame := range map[string]string{
-			"dash.rx":                   "Upload (RX)",
-			"dash.tx":                   "Download (TX)",
 			"monitoring.total_upload":   "Upload (RX)",
 			"monitoring.total_download": "Download (TX)",
 		} {
@@ -357,18 +828,197 @@ func TestDashboardDirectionFrame(t *testing.T) {
 		}
 	}
 
-	s := newSite(t)
 	var sb strings.Builder
-	if err := s.RenderFragment(&sb, "dashboard-status", i18n.LangRU, sampleDashboard("ru")); err != nil {
+	if err := newSite(t).RenderFragment(&sb, "dashboard-status", i18n.LangRU, sampleDashboard("ru")); err != nil {
 		t.Fatal(err)
 	}
 	html := sb.String()
-	if !strings.Contains(html, "1.2 Mbps ↑ · 760 bps ↓") {
-		t.Error("dashboard speed must be signed Upload ↑ / Download ↓ (client frame)")
+	mustContain(t, "dashboard/strip-rates", html, []string{
+		`class="dash-status-strip"`,
+		`title="Upload (RX) / Download (TX)"`,
+		"↑ 1.24 Mbps · ↓ &lt;0.01 Mbps",
+	})
+	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общий Upload (RX)", "Общий Download (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
+		if strings.Contains(html, gone) {
+			t.Errorf("dashboard must not retain removed traffic card content %q", gone)
+		}
 	}
-	if strings.Contains(html, "1.2 Mbps ↓") || strings.Contains(html, "Приём") {
+	if strings.Contains(html, "1.24 Mbps ↓") || strings.Contains(html, "&lt;0.01 Mbps ↑") {
 		t.Error("interface frame (Receive ↓ / Send ↑) must not reappear on the dashboard")
 	}
+}
+
+// dashboardResourceBand extracts the resource band between the status strip
+// and the events card from a rendered dashboard fragment/page.
+func dashboardResourceBand(t *testing.T, html string) string {
+	t.Helper()
+	start := strings.Index(html, `<div class="dash-resources"`)
+	if start < 0 {
+		t.Fatal("dashboard resource band not found")
+	}
+	end := strings.Index(html[start:], `<section class="card dash-events"`)
+	if end < 0 {
+		t.Fatal("dashboard resource band is not followed by events")
+	}
+	return html[start : start+end]
+}
+
+// TestDashboardResourceBand — одна полоса ресурсов из трёх ячеек CPU → RAM →
+// Disk под статусной полосой: подпись + процент, вторая строка (ядра или
+// used / total), 4px meter с aria-labelledby и без новых tab stops; 0% —
+// измеренное значение, Available=false — «—» с причиной, без meter и totals.
+func TestDashboardResourceBand(t *testing.T) {
+	band := dashboardResourceBand(t, renderDashboardPage(t, sampleDashboard(i18n.LangRU)))
+	mustContain(t, "dashboard/resources", band, []string{
+		`role="group" aria-label="Ресурсы сервера"`,
+		`<span class="dash-resource-label" id="dash-res-cpu">ЦП</span>`,
+		`<span class="dash-resource-value">12%</span>`,
+		`<span class="dash-resource-total">Ядер: 8</span>`,
+		`<progress class="dash-resource-meter" max="100" value="12" aria-labelledby="dash-res-cpu">`,
+		`<span class="dash-resource-label" id="dash-res-ram">ОЗУ</span>`,
+		`<span class="dash-resource-value">41%</span>`,
+		`<span class="dash-resource-total">1.3 / 3.2 GB</span>`,
+		`<progress class="dash-resource-meter" max="100" value="41" aria-labelledby="dash-res-ram">`,
+		`<span class="dash-resource-label" id="dash-res-disk">Диск</span>`,
+		`<span class="dash-resource-value">62%</span>`,
+		`<span class="dash-resource-total">18.4 / 29.8 GB</span>`,
+		`<progress class="dash-resource-meter" max="100" value="62" aria-labelledby="dash-res-disk">`,
+	})
+
+	cpu := strings.Index(band, `id="dash-res-cpu"`)
+	ram := strings.Index(band, `id="dash-res-ram"`)
+	disk := strings.Index(band, `id="dash-res-disk"`)
+	if cpu < 0 || ram < 0 || disk < 0 || !(cpu < ram && ram < disk) {
+		t.Errorf("resource order must be CPU → RAM → Disk, got indexes %d/%d/%d", cpu, ram, disk)
+	}
+	if got := strings.Count(band, `<div class="dash-resource">`); got != 3 {
+		t.Errorf("resource band must contain exactly three cells, got %d", got)
+	}
+	if got := strings.Count(band, "<progress"); got != 3 {
+		t.Errorf("resource band must contain three meters, got %d", got)
+	}
+	for _, forbidden := range []string{"dash-resource-title", "hint", "card", "<h", "aria-live", "tabindex", "норма", "высокая", "порог"} {
+		if strings.Contains(band, forbidden) {
+			t.Errorf("resource band must not contain %q", forbidden)
+		}
+	}
+
+	// Band живёт в polled-фрагменте: 10s innerHTML-своп обновляет её вместе
+	// со статусной полосой, а не только первичный рендер страницы.
+	var fragment strings.Builder
+	if err := newSite(t).RenderFragment(&fragment, "dashboard-status", i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "dashboard/resources/fragment", dashboardResourceBand(t, fragment.String()), []string{
+		`class="dash-resources"`, `aria-labelledby="dash-res-cpu"`, `value="12"`,
+	})
+
+	en := dashboardResourceBand(t, renderDashboardPage(t, sampleDashboard(i18n.LangEN)))
+	mustContain(t, "dashboard/resources-en", en, []string{
+		`aria-label="Server resources"`,
+		`id="dash-res-cpu">CPU</span>`,
+		`id="dash-res-ram">RAM</span>`,
+		`id="dash-res-disk">Disk</span>`,
+		`<span class="dash-resource-total">Cores: 8</span>`,
+		`<span class="dash-resource-total">1.3 / 3.2 GB</span>`,
+	})
+
+	zero := sampleDashboard(i18n.LangRU)
+	zero.System.CPU.Percent = 0
+	zero.System.RAM.Available = false
+	band = dashboardResourceBand(t, renderDashboardPage(t, zero))
+	mustContain(t, "dashboard/resources-states", band, []string{
+		`<span class="dash-resource-value">0%</span>`,
+		`max="100" value="0" aria-labelledby="dash-res-cpu"`,
+		`class="dash-resource-value dash-resource-na" title="Метрика недоступна"`,
+		`—<span class="sr-only"> Метрика недоступна</span>`,
+	})
+	if strings.Contains(band, `aria-labelledby="dash-res-ram"`) {
+		t.Error("unavailable RAM must not render a meter")
+	}
+	if strings.Contains(band, "1.3 / 3.2 GB") {
+		t.Error("unavailable RAM must not render stale totals")
+	}
+	if got := strings.Count(band, "—"); got != 1 {
+		t.Errorf("unavailable RAM must render exactly one dash, got %d", got)
+	}
+	if got := strings.Count(band, "<progress"); got != 2 {
+		t.Errorf("unavailable RAM must leave two meters, got %d", got)
+	}
+
+	// 0% при Available=true — измеренное значение, не «—»: видны 0%, meter
+	// value=0 и вторая строка (ядра), а причина недоступности не выводится.
+	measuredZero := sampleDashboard(i18n.LangRU)
+	measuredZero.System.CPU.Percent = 0
+	zeroBand := dashboardResourceBand(t, renderDashboardPage(t, measuredZero))
+	mustContain(t, "dashboard/resources/zero", zeroBand, []string{
+		`<span class="dash-resource-value">0%</span>`,
+		`<span class="dash-resource-total">Ядер: 8</span>`,
+		`max="100" value="0" aria-labelledby="dash-res-cpu"`,
+	})
+	if strings.Contains(zeroBand, "Метрика недоступна") {
+		t.Error("measured 0% must not be marked unavailable")
+	}
+	if got := strings.Count(zeroBand, "<progress"); got != 3 {
+		t.Error("measured 0% must keep all three meters")
+	}
+
+	// Все три метрики недоступны: три «—» с причиной в title/sr-only, ни
+	// totals, ни meters; устаревшие нули не выдаются за 0%.
+	na := sampleDashboard(i18n.LangRU)
+	na.System.CPU.Available = false
+	na.System.CPU.Percent = 0
+	na.System.RAM.Available = false
+	na.System.RAM.Percent = 0
+	na.System.Disk.Available = false
+	na.System.Disk.Percent = 0
+	naBand := dashboardResourceBand(t, renderDashboardPage(t, na))
+	mustContain(t, "dashboard/resources-unavailable-all", naBand, []string{
+		`id="dash-res-cpu">ЦП</span>`,
+		`id="dash-res-ram">ОЗУ</span>`,
+		`id="dash-res-disk">Диск</span>`,
+	})
+	for _, gone := range []string{
+		"<progress", `class="dash-resource-total"`, `class="dash-resource-value">0%`,
+		`value="0"`, "Ядер: 8", "1.3 / 3.2 GB", "18.4 / 29.8 GB",
+	} {
+		if strings.Contains(naBand, gone) {
+			t.Errorf("all-unavailable band must not contain %q", gone)
+		}
+	}
+	if got := strings.Count(naBand, "—"); got != 3 {
+		t.Errorf("all-unavailable band must render three dashes, got %d", got)
+	}
+	if got := strings.Count(naBand, `title="Метрика недоступна"`); got != 3 {
+		t.Errorf("all-unavailable band must carry three titles, got %d", got)
+	}
+	if got := strings.Count(naBand, `<span class="sr-only"> Метрика недоступна</span>`); got != 3 {
+		t.Errorf("all-unavailable band must carry three sr-only reasons, got %d", got)
+	}
+	if got := strings.Count(naBand, "dash-resource-na"); got != 3 {
+		t.Errorf("all-unavailable band must style three values as unavailable, got %d", got)
+	}
+
+	enData := sampleDashboard(i18n.LangEN)
+	enData.System.Disk.Available = false
+	enBand := dashboardResourceBand(t, renderDashboardPage(t, enData))
+	mustContain(t, "dashboard/resources-unavailable-en", enBand, []string{
+		`title="Metric unavailable"`,
+		`—<span class="sr-only"> Metric unavailable</span>`,
+	})
+	if strings.Contains(enBand, `aria-labelledby="dash-res-disk"`) {
+		t.Error("English unavailable disk must not render a meter")
+	}
+}
+
+func TestDashboardResourceLongValuesRemainInRenderedText(t *testing.T) {
+	data := sampleDashboard(i18n.LangRU)
+	data.System.RAM.UsedBytes = 1_234_560_000_000
+	data.System.RAM.TotalBytes = 2_199_020_000_000
+	band := dashboardResourceBand(t, renderDashboardPage(t, data))
+	mustContain(t, "dashboard/resources-long-values", band, []string{
+		`<span class="dash-resource-total">1234.56 / 2199.02 GB</span>`,
+	})
 }
 
 // TestClientsPageStates — состояния страницы Clients (ТЗ §4.2/§4.3):
@@ -388,11 +1038,14 @@ func TestClientsPageStates(t *testing.T) {
 			`action="/clients"`, `action="/clients/bulk"`,
 			`name="action" value="enable"`, `name="action" value="disable"`,
 			`name="action" value="delete"`,
-			`form="clients-bulk" name="id"`,
-			// Четыре экспортных действия (§4.3): QR <img>, .conf, vpn://, ZIP.
+			`form="clients-bulk" name="id"`, `id="clients-all"`,
+			// Четыре экспортных действия (§4.3): QR, .conf, vpn://, ZIP —
+			// все как настоящие ссылки (работают без JS; JS перехватывает).
 			`src="/clients/0123456789abcdef/qr"`,
+			`href="/clients/0123456789abcdef/qr"`,
 			`href="/clients/0123456789abcdef/conf"`,
 			`data-vpn="/clients/0123456789abcdef/vpn"`,
+			`href="/clients/0123456789abcdef/vpn"`,
 			`href="/clients/zip"`,
 			// Управление строкой: метаданные, включение/отключение, удаление.
 			`action="/clients/0123456789abcdef/metadata"`,
@@ -400,11 +1053,121 @@ func TestClientsPageStates(t *testing.T) {
 			`action="/clients/0123456789abcdef/disable"`,
 			`action="/clients/fedcba9876543210/delete"`,
 			`id="qr-dialog"`, `id="vpn-dialog"`, `data-confirm="`,
-			// Поиск/фильтр/сортировка (§4.2).
-			`id="clients-search"`, `id="clients-filter"`, `data-sort="name"`,
+			// Поиск/фильтр/сортировка (§4.2): сортировка — select, не заголовки.
+			`id="clients-search"`, `id="clients-filter"`, `id="clients-sort"`,
+			`<option value="created-desc" selected>`, `<option value="created-asc">`,
+			`<option value="name-asc">`, `<option value="ip-asc">`,
+			`<option value="handshake-asc">`, `<option value="rx-desc">`,
+			`<option value="tx-desc">`, `<option value="traffic-desc">`,
+			`data-peer="1"`, `data-peer="0"`,
 			// Недоступные значения — честные «—».
-			"—", `10.8.1.5`, "203.0.113.7:55424",
+			"—", `10.8.1.5`,
 		})
+		// Компактная видимая композиция: заголовки и значения строки, а не
+		// строки только из закрытого manage/details.
+		mustContain(t, "clients/visible-composition", html, []string{
+			i18n.T(i18n.LangRU, "monitoring.col_client"),
+			i18n.T(i18n.LangRU, "clients.col.status"),
+			i18n.T(i18n.LangRU, "clients.col.last_handshake"),
+			i18n.T(i18n.LangRU, "clients.col.traffic_kb"),
+			i18n.T(i18n.LangRU, "clients.col.limits_quota"),
+			i18n.T(i18n.LangRU, "clients.col.actions"),
+			"alice", "10.8.1.5", "онлайн", "1m",
+			"&lt;0.01", "0",
+			"↓ 20 / ↑ 5 Mbps", "4.2 / 5 GB", "84%",
+			"Отключён", "—",
+		})
+		// Ровно одна ZIP-ссылка — в шапке страницы; в тулбаре дубля нет.
+		if n := strings.Count(html, `href="/clients/zip"`); n != 1 {
+			t.Errorf("ZIP export links = %d, want 1 (page head only)", n)
+		}
+		// P3: ростер, а не 12-колоночная таблица с горизонтальным скроллом.
+		mustContain(t, "clients/roster", html, []string{
+			`<ul class="roster" id="clients-roster" role="rowgroup" data-runtime="1">`,
+			`id="create-client"`,
+			`id="clients-count" data-count-tpl=`,
+			`id="clients-selected" aria-live="polite"`,
+			`data-count-tpl="`,
+			`<noscript>`, i18n.T(i18n.LangRU, "clients.no_js"),
+		})
+		for _, table := range []string{"<table", "colspan=", `<td class="`, "data-sort=", "row-menu"} {
+			if strings.Contains(html, table) {
+				t.Errorf("clients/filled: table-era markup still present: %q", table)
+			}
+		}
+		// Создание не открыто над списком, когда есть клиенты и нет ошибок.
+		if strings.Contains(html, `id="create-client" open`) {
+			t.Error("create disclosure must stay closed when the list is non-empty and error-free")
+		}
+		// Статус — короткий текст рядом с точкой (не только цвет/title).
+		mustContain(t, "clients/composed-status", html, []string{
+			`class="status status-ok">онлайн`,
+			`class="status status-disabled">Отключён`,
+		})
+		// Квота: бейджи + видимый прогресс с процентом.
+		mustContain(t, "clients/quota-progress", html, []string{
+			`class="quota-bar quota-bar-err"`, `value="84"`,
+			i18n.T(i18n.LangRU, "clients.quota_warned"),
+			i18n.T(i18n.LangRU, "clients.quota_auto_disabled"),
+		})
+		if strings.Contains(html, "quota-flag") {
+			t.Error("quota flags must be removed; tone lives on the progress bar")
+		}
+		// data-атрибуты строки для поиска/фильтра/сортировки (JS читает их).
+		mustContain(t, "clients/row-data", html, []string{
+			`data-search="alice 10.8.1.5 дом"`,
+			`data-name="alice"`, `data-ip="10.8.1.5"`,
+			`data-enabled="1"`, `data-online="1"`,
+			`data-handshake="60"`, `data-rx="1536"`, `data-tx="0"`,
+			`data-created="`,
+		})
+		// Секции управления: доступ → ограничения → сведения.
+		meta := strings.Index(html, `action="/clients/0123456789abcdef/metadata"`)
+		lim := strings.Index(html, `action="/clients/0123456789abcdef/limits"`)
+		quota := strings.Index(html, `action="/clients/0123456789abcdef/quota"`)
+		if meta < 0 || lim < meta || quota < lim {
+			t.Errorf("manage forms out of order: meta=%d lim=%d quota=%d", meta, lim, quota)
+		}
+		mustContain(t, "clients/manage-sections", html, []string{
+			i18n.T(i18n.LangRU, "clients.manage"),
+			i18n.T(i18n.LangRU, "clients.manage_access"),
+			i18n.T(i18n.LangRU, "clients.manage_limits"),
+			i18n.T(i18n.LangRU, "clients.manage_facts"),
+			i18n.T(i18n.LangRU, "clients.col.created"),
+			"23.11.2026 21:05",
+			"IP клиента",
+			`<span title="203.0.113.7:55424">203.0.113.7</span>`,
+			i18n.T(i18n.LangRU, "clients.allowed_ips"),
+		})
+		// Per-row delete lives in the delivery cell, not in the manage body.
+		mustContain(t, "clients/row-delete", html, []string{
+			`<details class="row-delete-disclosure">`,
+			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`,
+			`class="btn btn-sm btn-destructive row-delete-confirm" type="submit"`,
+			`aria-label="Удалить alice"`,
+			`title="Удалить alice"`,
+		})
+		// Структурное размещение: форма удаления — внутри .row-delivery и вне
+		// массовой формы (нельзя вкладывать формы, а bulk не должен её содержать).
+		rowDeleteForm := `<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`
+		delivery := extractTagBlock(t, html, `class="row-delivery"`, "</div>")
+		if !strings.Contains(delivery, rowDeleteForm) {
+			t.Error("row delete form must live inside .row-delivery")
+		}
+		bulkAt := strings.Index(html, `id="clients-bulk"`)
+		bulkEnd := -1
+		if bulkAt >= 0 {
+			if rel := strings.Index(html[bulkAt:], "</form>"); rel >= 0 {
+				bulkEnd = bulkAt + rel
+			}
+		}
+		deleteAt := strings.Index(html, rowDeleteForm)
+		if bulkEnd < 0 || deleteAt < 0 || deleteAt < bulkEnd {
+			t.Errorf("row delete form must be outside the bulk form (bulkEnd=%d deleteAt=%d)", bulkEnd, deleteAt)
+		}
+		if strings.Contains(html, `class="manage-block danger-zone manage-danger"`) {
+			t.Error("manage danger zone must be removed")
+		}
 		if strings.Contains(html, "Этапе 3") {
 			t.Error("clients page still renders the Stage-3 stub")
 		}
@@ -416,12 +1179,12 @@ func TestClientsPageStates(t *testing.T) {
 			t.Errorf("limit placeholder cells = %d, want 0 (columns are filled)", n)
 		}
 		mustContain(t, "clients/limits-quota", html, []string{
-			"↓ 20 Mbps · ↑ 5 Mbps",                             // alice: заданные лимиты (§6.1)
-			"Без лимита",                                       // bob: 0/0 = без лимита направления
-			"4.2 GB / 5.0 GB · 84 %",                           // alice: used/limit/процент (§6.2)
+			"↓ 20 / ↑ 5 Mbps",   // alice: unit once per pair (§6.1)
+			"Без лимита",        // bob: 0/0 = без лимита направления
+			"4.2 / 5 GB", "84%", // quota value and independent percent (§6.2)
 			"Ежемесячно",                                       // период квоты
-			i18n.T(i18n.LangRU, "clients.quota_warned"),        // ≥80 % → warning
-			i18n.T(i18n.LangRU, "clients.quota_auto_disabled"), // автоотключение
+			"Рукопожатий не было",                              // handshake: честное отсутствие
+			"10.8.1.5/32",                                      // AllowedIPs отдельно от endpoint
 			`action="/clients/0123456789abcdef/quota/restore"`, // восстановление
 			`action="/clients/0123456789abcdef/limits"`,
 			`action="/clients/0123456789abcdef/quota"`,
@@ -430,13 +1193,9 @@ func TestClientsPageStates(t *testing.T) {
 		if strings.Contains(html, `action="/clients/fedcba9876543210/quota/restore"`) {
 			t.Error("restore button must not render for a client without auto-disable")
 		}
-		// Отключённый клиент без runtime-данных: счётчики — «—»,
-		// VPN IP/handshake/endpoint без данных — тоже «—».
-		if n := strings.Count(html, `<td class="num mono">—</td>`); n < 2 {
-			t.Errorf("placeholder dashes for unavailable counters = %d, want ≥2", n)
-		}
-		if n := strings.Count(html, `<td class="mono">—</td>`); n < 3 {
-			t.Errorf("placeholder dashes for unavailable IP/handshake/endpoint = %d, want ≥3", n)
+		// Отключённый клиент без runtime-данных: IP/handshake/endpoint/квота — «—».
+		if n := strings.Count(html, "—"); n < 4 {
+			t.Errorf("placeholder dashes for unavailable values = %d, want ≥4", n)
 		}
 		if got := strings.Count(html, `data-confirm=`); got < 3 {
 			t.Errorf("confirm guards = %d, want ≥3 (bulk + 2 deletes)", got)
@@ -463,8 +1222,22 @@ func TestClientsPageStates(t *testing.T) {
 			"AWG polling is unavailable",
 			`id="clients-no-match" hidden`,
 			`action="/clients"`, `href="/clients/zip"`,
-			`<td class="empty" colspan="12">`,
+			// Пустое состояние — .empty-state с действием создания;
+			// disclosure создания открыт (нет списка) и без JS.
+			`<div class="empty-state" id="clients-empty"`,
+			`id="create-client" open`,
+			`href="#create-client" data-open-create`,
+			// Заметка о границе без JS.
+			`<noscript>`, i18n.T(i18n.LangEN, "clients.no_js"),
 		})
+		if n := strings.Count(html, `href="/clients/zip"`); n != 1 {
+			t.Errorf("ZIP export links = %d, want 1 (toolbar only)", n)
+		}
+		for _, table := range []string{"<table", "colspan="} {
+			if strings.Contains(html, table) {
+				t.Errorf("clients/empty: table-era markup still present: %q", table)
+			}
+		}
 		if strings.Contains(html, "Stage 3") {
 			t.Error("clients page still renders the Stage-3 stub")
 		}
@@ -476,6 +1249,9 @@ func TestClientsPageStates(t *testing.T) {
 		b.Flashes = []Flash{{Level: "error", Message: "Не удалось выполнить действие."}}
 		data := ClientsData{
 			Base: b, RuntimeOK: true,
+			// Список не пуст: открытый disclosure доказывает, что ошибки
+			// создания открывают его, а не отсутствие клиентов.
+			Clients: []ClientRow{{ID: "0123456789abcdef", Name: "alice", Enabled: true}},
 			Errors: map[string]string{
 				"name":  "Заполните поле.",
 				"_form": "Проверьте заполнение формы.",
@@ -491,20 +1267,51 @@ func TestClientsPageStates(t *testing.T) {
 			`id="err-client-name"`, `class="field-error"`,
 			"Заполните поле.", "Проверьте заполнение формы.",
 			`role="alert"`, `flash-error`, "Не удалось выполнить действие.",
+			// Ошибка создания открывает disclosure (сообщение видно).
+			`id="create-client" open`,
 		})
+	})
+
+	t.Run("runtime-off", func(t *testing.T) {
+		data := sampleClients("ru")
+		data.RuntimeOK = false
+		data.Clients[0].Online = true // runtime недоступен: online не выводится
+		data.Clients[0].CountersOK = false
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+			t.Fatal(err)
+		}
+		html := sb.String()
+		mustContain(t, "clients/runtime-off", html, []string{
+			`<div class="callout">`, i18n.T(i18n.LangRU, "clients.runtime_off"),
+			`class="status status-unknown">Нет опроса`,
+			// Отключённый клиент известен и без опроса.
+			`class="status status-disabled">Отключён`,
+			i18n.T(i18n.LangRU, "monitoring.no_poll"),
+		})
+		for _, fabricated := range []string{
+			"Включён · онлайн", "Включён · не в сети", "1m", "&lt;0.01 MB",
+		} {
+			if strings.Contains(html, fabricated) {
+				t.Errorf("runtime-off must not fabricate %q", fabricated)
+			}
+		}
+		if strings.Contains(html, `class="traffic-disclosure"`) {
+			t.Error("unavailable counters must not expose a traffic disclosure")
+		}
 	})
 }
 
 // TestClientsRowShowsDriftBadge — строка с рассинхронизацией (запись включена,
 // но опрос показал, что peer в интерфейсе отсутствует) показывает видимый
-// признак дрейфа в статусе (ТЗ §3.4 — честность строки, а не только событие
-// дашборда); без доступного опроса, для отключённого клиента и при
-// присутствующем peer бейдж не показывается (отсутствие опроса ≠ дрейф).
+// составной статус дрейфа текстом (ТЗ §3.4 — честность строки, а не только
+// событие дашборда); без доступного опроса, для отключённого клиента и при
+// присутствующем peer дрейф не показывается (отсутствие опроса ≠ дрейф).
 func TestClientsRowShowsDriftBadge(t *testing.T) {
 	s := newSite(t)
-	badge := i18n.T(i18n.LangRU, "clients.status.peer_missing")
-	if badge == "clients.status.peer_missing" {
-		t.Fatal("badge key is not translated")
+	badge := i18n.T(i18n.LangRU, "clients.status.peer_missing_short")
+	if strings.Contains(badge, "clients.status.") {
+		t.Fatal("composed drift status keys are not translated")
 	}
 
 	render := func(lang string, rt, enabled, present bool) string {
@@ -525,11 +1332,14 @@ func TestClientsRowShowsDriftBadge(t *testing.T) {
 	}
 
 	if html := render(i18n.LangRU, true, true, false); !strings.Contains(html, badge) {
-		t.Errorf("enabled row with a missing peer lacks the drift badge")
+		t.Errorf("enabled row with a missing peer lacks the composed drift status")
 	}
-	if html := render(i18n.LangEN, true, true, false); !strings.Contains(html,
-		i18n.T(i18n.LangEN, "clients.status.peer_missing")) {
-		t.Errorf("drift badge not rendered in English")
+	enBadge := i18n.T(i18n.LangEN, "clients.status.peer_missing_short")
+	if html := render(i18n.LangEN, true, true, false); !strings.Contains(html, enBadge) {
+		t.Errorf("drift status not rendered in English")
+	}
+	if badge != "нет peer" || enBadge != "no peer" {
+		t.Errorf("short peer-missing labels = %q/%q, want %q/%q", badge, enBadge, "нет peer", "no peer")
 	}
 	for name, html := range map[string]string{
 		"probe unavailable": render(i18n.LangRU, false, true, false),
@@ -537,12 +1347,471 @@ func TestClientsRowShowsDriftBadge(t *testing.T) {
 		"peer present":      render(i18n.LangRU, true, true, true),
 	} {
 		if strings.Contains(html, badge) {
-			t.Errorf("%s must not show the drift badge", name)
+			t.Errorf("%s must not show the drift status", name)
 		}
 	}
 }
 
+// TestClientsPeerMissingShortLabels — exact RU/EN labels for the compact
+// degraded badge used in the 76px status track. The fixture is an enabled row
+// under a live runtime whose peer is absent.
+func TestClientsPeerMissingShortLabels(t *testing.T) {
+	s := newSite(t)
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "нет peer"},
+		{i18n.LangEN, "no peer"},
+	} {
+		data := ClientsData{
+			Base:      NewBase(PageClients, tc.lang, ThemeSystem),
+			RuntimeOK: true,
+			Clients: []ClientRow{{
+				ID: "0123456789abcdef", Name: "drift", VPNIP: "10.8.1.7",
+				Enabled: true, PeerPresent: false,
+			}},
+		}
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, tc.lang, data); err != nil {
+			t.Fatalf("%s render: %v", tc.lang, err)
+		}
+		want := `class="status status-degraded">` + tc.want + `</span>`
+		if html := sb.String(); !strings.Contains(html, want) {
+			t.Errorf("%s peer-missing short label: missing %q", tc.lang, want)
+		}
+	}
+}
+
+// TestClientsIndependentStatusFacts — saved enabled and observed runtime state
+// remain distinct; unknown runtime and disabled/offline are never inferred.
+func TestClientsIndependentStatusFacts(t *testing.T) {
+	s := newSite(t)
+	render := func(rt, enabled, online, present bool) string {
+		t.Helper()
+		data := ClientsData{
+			Base:      NewBase(PageClients, i18n.LangRU, ThemeSystem),
+			RuntimeOK: rt,
+			Clients: []ClientRow{{
+				ID: "0123456789abcdef", Name: "state", VPNIP: "10.8.1.9",
+				Enabled: enabled, Online: online, PeerPresent: present,
+			}},
+		}
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		return sb.String()
+	}
+
+	cases := []struct {
+		name             string
+		rt, en, on, pres bool
+		want, absent     []string
+	}{
+		{"disabled", true, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer"}},
+		{"disabled-online", true, false, true, true, []string{`class="status status-disabled">Отключён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
+		{"disabled-unknown", false, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer", "онлайн"}},
+		{"enabled-unknown", false, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-unknown">Нет опроса`}, []string{"не в сети"}},
+		{"degraded", true, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-degraded">нет peer`}, []string{"не в сети"}},
+		{"online", true, true, true, true, []string{`class="status status-enabled">Включён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
+		{"offline", true, true, false, true, []string{`class="status status-enabled">Включён`, `class="status status-offline">не в сети`}, []string{"нет peer"}},
+	}
+	for _, tc := range cases {
+		html := render(tc.rt, tc.en, tc.on, tc.pres)
+		row := extractIDBlock(t, html, "clients-roster", "</ul>")
+		for _, want := range tc.want {
+			if !strings.Contains(row, want) {
+				t.Errorf("%s: missing status %q", tc.name, want)
+			}
+		}
+		for _, absent := range tc.absent {
+			if strings.Contains(row, absent) {
+				t.Errorf("%s: fabricated status %q", tc.name, absent)
+			}
+		}
+	}
+
+	// Английская вёрстка несёт составной статус теми же ключами.
+	enData := ClientsData{
+		Base:      NewBase(PageClients, i18n.LangEN, ThemeSystem),
+		RuntimeOK: true,
+		Clients: []ClientRow{{
+			ID: "0123456789abcdef", Name: "state",
+			Enabled: true, Online: true, PeerPresent: true,
+		}},
+	}
+	var sb strings.Builder
+	if err := s.Render(&sb, PageClients, i18n.LangEN, enData); err != nil {
+		t.Fatal(err)
+	}
+	wantEN := i18n.T(i18n.LangEN, "clients.status.online_short")
+	if html := sb.String(); !strings.Contains(html, wantEN) {
+		t.Errorf("EN page lacks composed status %q", wantEN)
+	}
+}
+
+// TestClientsRosterAccessibility — компактный ростер остаётся grid-визуалом,
+// но для AT это таблица: table/rowgroup/row/columnheader/cell, видимые
+// заголовки не скрыты, а каждая ячейка несёт короткий sr-only контекст.
+func TestClientsRosterAccessibility(t *testing.T) {
+	data := sampleClients(i18n.LangRU)
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+
+	mustContain(t, "clients/aria-table", html, []string{
+		`<div class="clients-grid" id="clients-table" role="table" aria-label="` + i18n.T(i18n.LangRU, "clients.list_title") + `">`,
+		`<div class="roster-head" role="row">`,
+		`<span class="col-check" role="columnheader"><span class="sr-only">` + i18n.T(i18n.LangRU, "clients.col.select") + `</span></span>`,
+		`<span role="columnheader">` + i18n.T(i18n.LangRU, "monitoring.col_client") + `</span>`,
+		`<ul class="roster" id="clients-roster" role="rowgroup" data-runtime="1">`,
+		`<li class="client-row" role="row"`,
+		`<label class="row-check" role="cell">`,
+		`<label class="bulk-check" id="clients-select-visible" hidden>`,
+		`id="clients-all" form="clients-bulk" aria-label="` + i18n.T(i18n.LangRU, "clients.select_visible") + `"`,
+		`<span class="bulk-label">` + i18n.T(i18n.LangRU, "clients.select_visible") + `</span>`,
+		`id="clients-selected" aria-live="polite" data-count-tpl="` + i18n.T(i18n.LangRU, "clients.selected") + `" hidden>`,
+		`<span class="sr-only">` + i18n.T(i18n.LangRU, "field.notes") + `: дом</span>`,
+		`title="дом"`,
+		`<span title="` + i18n.T(i18n.LangRU, "clients.no_handshake") + `">—</span><span class="sr-only"> ` + i18n.T(i18n.LangRU, "clients.no_handshake") + `</span>`,
+	})
+	if strings.Contains(html, `class="row-notes"`) {
+		t.Error("compact roster must not add a visible per-row notes line")
+	}
+
+	headerAt := strings.Index(html, `<div class="roster-head" role="row">`)
+	if headerAt < 0 {
+		t.Fatal("roster header not found")
+	}
+	headerEnd := strings.Index(html[headerAt:], "</div>")
+	if headerEnd < 0 {
+		t.Fatal("roster header is not closed")
+	}
+	header := html[headerAt : headerAt+headerEnd]
+	if strings.Contains(header, `aria-hidden="true"`) {
+		t.Error("roster header must not be aria-hidden: it is the visible label source")
+	}
+
+	if got := strings.Count(html, `role="columnheader"`); got != 7 {
+		t.Errorf("columnheaders = %d, want 7", got)
+	}
+	if got := strings.Count(html, `role="cell"`); got != len(data.Clients)*7 {
+		t.Errorf("cells = %d, want %d (7 per client row)", got, len(data.Clients)*7)
+	}
+	if got := strings.Count(html, `role="row"`); got != len(data.Clients)+1 {
+		t.Errorf("rows = %d, want %d (header + clients)", got, len(data.Clients)+1)
+	}
+
+	for _, label := range []string{
+		i18n.T(i18n.LangRU, "monitoring.col_client") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.status") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.last_handshake") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.traffic_kb") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.limits_quota") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.rate_limit") + ": ",
+		i18n.T(i18n.LangRU, "clients.col.quota") + ": ",
+	} {
+		want := len(data.Clients)
+		if got := strings.Count(html, `<span class="sr-only">`+label+`</span>`); got != want {
+			t.Errorf("sr-only label %q appears %d times, want %d", label, got, want)
+		}
+	}
+	countersReady := 0
+	for _, c := range data.Clients {
+		if c.CountersOK {
+			countersReady++
+		}
+	}
+	for _, label := range []string{
+		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi>`,
+		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi>`,
+	} {
+		if got := strings.Count(html, `<span class="traffic-full-value"><span>`+label); got != countersReady {
+			t.Errorf("traffic visible label %q appears %d times, want %d", label, got, countersReady)
+		}
+	}
+
+	// The full-width manage <details> stays a non-cell child of role="row";
+	// aria-owns attaches it to the actions cell in the accessibility tree.
+	mustContain(t, "clients/actions-and-manage-name", html, []string{
+		`role="cell" aria-label="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` alice" aria-owns="manage-0123456789abcdef"`,
+		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice">`,
+		`<span class="sr-only">` + i18n.T(i18n.LangRU, "clients.manage") + ` alice</span>`,
+		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob">`,
+	})
+}
+
+// TestClientsCompactUnits — traffic header carries MB once, cells are
+// unitless decimal MB; limits/quota carry their unit once per pair; an unset
+// quota omits the visible dash line but stays in sr-only text.
+func TestClientsCompactUnits(t *testing.T) {
+	html := mustRenderClients(t, sampleClients(i18n.LangRU))
+
+	headerAt := strings.Index(html, `<div class="roster-head"`)
+	if headerAt < 0 {
+		t.Fatal("roster header not found")
+	}
+	headerEnd := strings.Index(html[headerAt:], "</div>")
+	if headerEnd < 0 {
+		t.Fatal("roster header is not closed")
+	}
+	header := html[headerAt : headerAt+headerEnd]
+	mustContain(t, "clients/header/units", header, []string{
+		i18n.T(i18n.LangRU, "clients.col.last_handshake"),
+		"Трафик, МБ",
+	})
+	en := mustRenderClients(t, sampleClients(i18n.LangEN))
+	if !strings.Contains(en, "Traffic, MB") || strings.Contains(en, "Traffic, KB") {
+		t.Error("English traffic header must be exactly Traffic, MB")
+	}
+
+	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	if trafficAt < 0 {
+		t.Fatal("traffic cell not found")
+	}
+	trafficEnd := strings.Index(html[trafficAt:], `<div class="row-limits"`)
+	if trafficEnd < 0 {
+		t.Fatal("traffic cell is not closed")
+	}
+	traffic := html[trafficAt : trafficAt+trafficEnd]
+	for _, gone := range []string{"KiB", "MiB", "КБ", " KB", " B<", ">B<"} {
+		if strings.Contains(traffic, gone) {
+			t.Errorf("traffic cell must be unitless, found %q", gone)
+		}
+	}
+	mustContain(t, "clients/traffic/values", traffic, []string{"&lt;0.01", "0"})
+
+	limitsAt := strings.Index(html, `class="row-limits"`)
+	if limitsAt < 0 {
+		t.Fatal("limits cell not found")
+	}
+	limitsEnd := strings.Index(html[limitsAt:], `<div class="row-delivery"`)
+	if limitsEnd < 0 {
+		t.Fatal("limits cell is not closed")
+	}
+	limits := html[limitsAt : limitsAt+limitsEnd]
+	mustContain(t, "clients/limits/units", limits, []string{
+		"↓ 20 / ↑ 5 Mbps",
+		"4.2 / 5 GB", "84%",
+	})
+	if n := strings.Count(limits, "Mbps"); n != 1 {
+		t.Errorf("rate unit Mbps count = %d, want 1", n)
+	}
+	if n := strings.Count(limits, "GB"); n != 1 {
+		t.Errorf("quota unit GB count = %d, want 1", n)
+	}
+
+	secondLimitsAt := strings.Index(html[limitsAt+limitsEnd:], `class="row-limits"`)
+	if secondLimitsAt < 0 {
+		t.Fatal("second limits cell not found")
+	}
+	secondLimitsAt += limitsAt + limitsEnd
+	secondLimitsEnd := strings.Index(html[secondLimitsAt:], `<div class="row-delivery"`)
+	if secondLimitsEnd < 0 {
+		t.Fatal("second limits cell is not closed")
+	}
+	bobLimits := html[secondLimitsAt : secondLimitsAt+secondLimitsEnd]
+	mustContain(t, "clients/limits/unset", bobLimits, []string{
+		i18n.T(i18n.LangRU, "clients.limits_none"),
+		i18n.T(i18n.LangRU, "clients.quota_unset"),
+	})
+	if strings.Contains(bobLimits, `class="row-quota"`) || strings.Contains(visibleText(bobLimits), "—") {
+		t.Error("unset quota must omit the visible dash line")
+	}
+}
+
+// TestClientsTrafficDisclosure — full values are visually available in a
+// native keyboard/touch disclosure; the compact line remains the summary.
+func TestClientsTrafficDisclosure(t *testing.T) {
+	data := sampleClients(i18n.LangRU)
+	data.Clients = data.Clients[:1]
+	c := &data.Clients[0]
+	c.CountersOK = true
+	c.UploadBytes = 1_000_000_000_000
+	c.DownloadBytes = 1_000_000_000_000
+
+	html := mustRenderClients(t, data)
+	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	if trafficAt < 0 {
+		t.Fatal("traffic cell not found")
+	}
+	trafficEnd := strings.Index(html[trafficAt:], `<div class="row-limits"`)
+	if trafficEnd < 0 {
+		t.Fatal("traffic cell is not closed")
+	}
+	traffic := html[trafficAt : trafficAt+trafficEnd]
+	mustContain(t, "clients/traffic/one-tb", traffic, []string{
+		`<details class="traffic-disclosure">`,
+		`<summary aria-label="Трафик, МБ — Upload (RX): 1000000 MB; Download (TX): 1000000 MB">`,
+		`<span aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
+		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi>1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi>1000000 MB</bdi></span>`,
+		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
+	})
+}
+
+func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
+	s := newSite(t)
+	for _, tc := range []struct {
+		lang, upload, download string
+	}{
+		{i18n.LangRU, "Upload (RX)", "Download (TX)"},
+		{i18n.LangEN, "Upload (RX)", "Download (TX)"},
+	} {
+		data := sampleClients(tc.lang)
+		data.Clients = data.Clients[:1]
+		data.Clients[0].CountersOK = true
+		data.Clients[0].UploadBytes = 1_240_000
+		data.Clients[0].DownloadBytes = 950_000_000
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, tc.lang, data); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`<bdi>1.24 MB</bdi>`,
+			`<bdi>950 MB</bdi>`,
+			`<span aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
+			`<span>` + tc.upload + `:</span>`,
+			`<span>` + tc.download + `:</span>`,
+		} {
+			if !strings.Contains(sb.String(), want) {
+				t.Errorf("%s missing %q", tc.lang, want)
+			}
+		}
+	}
+}
+
+// TestMonitoringTotalsExposed — суммы трафика в полосе «сейчас» видны AT:
+// визуальный aria-hidden снят, рядом с числом стоит короткое «Всего».
+func TestMonitoringTotalsExposed(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		html := renderMonitoringPage(t, sampleMonitoring(lang))
+		if strings.Contains(html, `class="mon-strip-total" aria-hidden`) {
+			t.Errorf("%s: monitoring totals must not be aria-hidden", lang)
+		}
+		mustContain(t, "monitoring/totals/"+lang, html, []string{
+			`<span class="mon-strip-total"><span class="sr-only">` +
+				i18n.T(lang, "monitoring.totals") + ` ` + i18n.T(lang, "traffic.upload") + `: </span>`,
+			`<span class="mon-strip-total"><span class="sr-only">` +
+				i18n.T(lang, "monitoring.totals") + ` ` + i18n.T(lang, "traffic.download") + `: </span>`,
+		})
+	}
+}
+
 var formTagRe = regexp.MustCompile(`<form[^>]*>`)
+
+// TestClientsManageCompactStructure — bulk delete remains the same POST form
+// with its confirm, and each row manage body uses compact header/field/action
+// groups (2 side-by-side field pairs, one access header, full-width danger).
+func TestClientsManageCompactStructure(t *testing.T) {
+	html := mustRenderClients(t, sampleClients(i18n.LangRU))
+	mustContain(t, "clients/bulk-form", html, []string{
+		`id="clients-bulk" class="bulk-bar" method="post" action="/clients/bulk"`,
+		`name="action" value="delete"`,
+		`data-confirm="` + i18n.T(i18n.LangRU, "clients.bulk_confirm") + `"`,
+	})
+	manage := extractIDBlock(t, html, "manage-0123456789abcdef", "</details>")
+	mustContain(t, "clients/manage-compact", manage, []string{
+		`class="manage-block-head"`,
+		`class="manage-block manage-facts-block"`,
+		`action="/clients/0123456789abcdef/metadata"`,
+		`action="/clients/0123456789abcdef/limits"`,
+		`action="/clients/0123456789abcdef/quota"`,
+	})
+	if n := strings.Count(manage, `class="form-grid manage-fields"`); n != 2 {
+		t.Errorf("manage field pairs = %d, want 2 (rate + quota)", n)
+	}
+	mustContain(t, "clients/manage-ip-ru", manage, []string{"IP клиента"})
+	en := mustRenderClients(t, sampleClients(i18n.LangEN))
+	mustContain(t, "clients/manage-ip-en", en, []string{"Client IP"})
+	if strings.Contains(manage, `class="field-hint"`) {
+		t.Error("manage must not retain the removed visible hints")
+	}
+	headAt := strings.Index(manage, `class="manage-block-head"`)
+	if headAt < 0 {
+		t.Fatal("access manage-block-head missing")
+	}
+	head := manage[headAt:]
+	headEnd := strings.Index(head, "</div>")
+	if headEnd < 0 || !strings.Contains(head[:headEnd],
+		`action="/clients/0123456789abcdef/disable"`) {
+		t.Error("access enable/disable form must stay in the compact block header")
+	}
+}
+
+// TestClientsManageSaveAccessibility — each manage form has a distinct name and
+// each save button has a distinct accessible name that still contains the
+// visible Save/Сохранить text (WCAG 2.5.3); no bare save name remains.
+func TestClientsManageSaveAccessibility(t *testing.T) {
+	cases := []struct {
+		action  string
+		formKey string
+		saveKey string
+	}{
+		{"metadata", "clients.manage_access", "clients.save_access"},
+		{"limits", "clients.col.rate_limit", "clients.save_limits"},
+		{"quota", "clients.col.quota", "clients.save_quota"},
+	}
+	buttonRe := regexp.MustCompile(`(?s)<button[^>]*type="submit"[^>]*>.*?</button>`)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		html := mustRenderClients(t, sampleClients(lang))
+		visibleSave := i18n.T(lang, "action.save")
+		saveNames := map[string]bool{}
+		formNames := map[string]bool{}
+		for _, tc := range cases {
+			action := "/clients/0123456789abcdef/" + tc.action
+			form := extractForm(t, html, action)
+			formName := i18n.T(lang, tc.formKey)
+			saveName := i18n.T(lang, tc.saveKey)
+			// extractForm starts at the action attribute, so recover the
+			// opening <form …> tag explicitly for the aria-label check.
+			at := strings.Index(html, `action="`+action+`"`)
+			if at < 0 {
+				t.Fatalf("%s/%s: form action not found", lang, tc.action)
+			}
+			open := strings.LastIndex(html[:at], "<form")
+			if open < 0 {
+				t.Fatalf("%s/%s: form opening tag not found", lang, tc.action)
+			}
+			closeAt := strings.Index(html[open:], ">")
+			if closeAt < 0 {
+				t.Fatalf("%s/%s: form opening tag is not closed", lang, tc.action)
+			}
+			formTag := html[open : open+closeAt+1]
+			if !strings.Contains(formTag, `aria-label="`+formName+`"`) {
+				t.Errorf("%s/%s: form lacks aria-label %q: %s", lang, tc.action, formName, formTag)
+			}
+			buttons := buttonRe.FindAllString(form, -1)
+			if len(buttons) != 1 {
+				t.Fatalf("%s/%s: submit buttons = %d, want 1", lang, tc.action, len(buttons))
+			}
+			btn := buttons[0]
+			if !strings.Contains(btn, `aria-label="`+saveName+`"`) {
+				t.Errorf("%s/%s: save button lacks aria-label %q: %s", lang, tc.action, saveName, btn)
+			}
+			if !strings.Contains(btn, ">"+visibleSave+"</button>") {
+				t.Errorf("%s/%s: visible Save text changed: %s", lang, tc.action, btn)
+			}
+			if !strings.Contains(saveName, visibleSave) {
+				t.Errorf("%s/%s: accessible name %q lacks visible %q", lang, tc.action, saveName, visibleSave)
+			}
+			if saveName == visibleSave {
+				t.Errorf("%s/%s: save button still has the bare name %q", lang, tc.action, visibleSave)
+			}
+			if saveNames[saveName] {
+				t.Errorf("%s: duplicate save accessible name %q", lang, saveName)
+			}
+			if formNames[formName] {
+				t.Errorf("%s: duplicate form name %q", lang, formName)
+			}
+			saveNames[saveName] = true
+			formNames[formName] = true
+		}
+		if len(saveNames) != 3 || len(formNames) != 3 {
+			t.Errorf("%s: distinct save/form names = %d/%d, want 3/3", lang, len(saveNames), len(formNames))
+		}
+	}
+}
 
 // TestClientsLimitsQuotaForms — формы лимитов и квоты строки (§6, контракт §13):
 // echo действующих значений при GET, ввод не теряется при ошибке (echo + своя
@@ -564,8 +1833,8 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 			// Без квоты/лимитов: явные «0»/период строки, не фейковые значения.
 			`name="down_mbps" value="0"`, `name="quota_gb" value="0"`,
 		})
-		if strings.Contains(html, `<details class="row-menu" open`) {
-			t.Error("row menu must be closed when no form has errors")
+		if strings.Contains(html, `<details class="row-manage disclosure" open`) {
+			t.Error("manage disclosure must be closed when no form has errors")
 		}
 	})
 
@@ -589,8 +1858,8 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 		html := sb.String()
 
 		// Ошибочные формы-источники открыты (иначе сообщение не видно).
-		if n := strings.Count(html, `<details class="row-menu" open`); n != 2 {
-			t.Errorf("open row menus = %d, want 2 (both rows have form errors)", n)
+		if n := strings.Count(html, `<details class="row-manage disclosure" open`); n != 2 {
+			t.Errorf("open manage disclosures = %d, want 2 (both rows have form errors)", n)
 		}
 
 		limForm := extractForm(t, html, "/clients/0123456789abcdef/limits")
@@ -601,7 +1870,6 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 			`id="err-lim-0123456789abcdef-down"`,
 			i18n.T(i18n.LangRU, "err.form"),
 			i18n.T(i18n.LangRU, "err.apply_failed"), // _form операционного класса
-			i18n.T(i18n.LangRU, "clients.limits_hint"),
 		})
 		// Ошибка пустого up_mbps не теряется: значение строки показано (echo).
 		if !strings.Contains(limForm, `name="up_mbps" value="5"`) {
@@ -614,8 +1882,6 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 			`aria-describedby="err-quota-fedcba9876543210-period"`,
 			`id="err-quota-fedcba9876543210-period"`,
 			i18n.T(i18n.LangRU, "err.form"),
-			// Подсказка экранируется контекстом html/template: «+» → &#43;.
-			strings.ReplaceAll(i18n.T(i18n.LangRU, "clients.quota_hint"), "+", "&#43;"),
 		})
 		// Изоляция форм (§5): ошибки одной строки не попадают в другую.
 		if strings.Contains(html, "err-lim-fedcba9876543210") {
@@ -627,33 +1893,485 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 	})
 }
 
-// TestMonitoringPageStates — состояния страницы Monitoring (ТЗ §9.1/§10):
-// наполненный снимок с историей и пустой снимок без опроса: недоступные
-// данные — честные «—», а не нули (нет данных ≠ 0, §3.4).
-func TestMonitoringPageStates(t *testing.T) {
-	s := newSite(t)
+// extractIDBlock — фрагмент от тега с id до указанного закрывающего тега.
+func extractIDBlock(t *testing.T, html, id, closeTag string) string {
+	t.Helper()
+	at := strings.Index(html, `id="`+id+`"`)
+	if at < 0 {
+		t.Fatalf("id %q not found", id)
+	}
+	start := strings.LastIndex(html[:at], "<")
+	end := strings.Index(html[at:], closeTag)
+	if start < 0 || end < 0 {
+		t.Fatalf("block %q is not closed by %q", id, closeTag)
+	}
+	return html[start : at+end+len(closeTag)]
+}
 
+// renderMonitoringPage — рендер /monitoring для проверки состояний.
+func renderMonitoringPage(t *testing.T, data MonitoringData) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageMonitoring, data.Lang, data); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	return sb.String()
+}
+
+func renderMonitoringFragment(t *testing.T, data MonitoringData) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := newSite(t).RenderFragment(&sb, "monitoring-status", data.Lang, data); err != nil {
+		t.Fatalf("RenderFragment: %v", err)
+	}
+	return sb.String()
+}
+
+func TestMonitoringFragmentUsesRuntimeClientRateNotLegacyProjection(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	data.Clients[0].UploadBps = 2_000_000
+	data.Clients[0].RuntimeUploadBps = 1_000_000
+	data.Clients[0].RateAvailable = true
+	html := renderMonitoringFragment(t, data)
+	mustContain(t, "runtime client rate", html, []string{"1 Mbps"})
+	if strings.Contains(html, "2 Mbps") {
+		t.Fatal("monitoring UI displayed legacy accounting projection instead of runtime rate")
+	}
+}
+
+func TestMonitoringAggregateTotalsRequireCompleteObservation(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		data := sampleMonitoring(lang)
+		data.Server.TotalsKnown = false
+		for _, render := range []struct {
+			name string
+			html string
+		}{
+			{"page", renderMonitoringPage(t, data)},
+			{"fragment", renderMonitoringFragment(t, data)},
+		} {
+			t.Run(lang+"/"+render.name, func(t *testing.T) {
+				rx := extractIDBlock(t, render.html, "mon-rx", "</span>")
+				tx := extractIDBlock(t, render.html, "mon-tx", "</span>")
+				for _, got := range []string{rx, tx} {
+					if !strings.Contains(got, i18n.T(lang, "state.no_data")) {
+						t.Errorf("incomplete aggregate total = %q, want localized unknown state", got)
+					}
+					if strings.Contains(got, "0 MB") || strings.Contains(got, "1.5 KB") {
+						t.Errorf("incomplete aggregate total asserted a number: %q", got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestMonitoringProbeKnowledgeAndFragmentStates(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleMonitoring(lang)
+			data.Interface = MonitorInterface{}
+			data.RuntimeOK = true // another runtime path succeeding cannot prove this probe.
+			for _, render := range []struct {
+				name string
+				html string
+			}{
+				{"page", renderMonitoringPage(t, data)},
+				{"fragment", renderMonitoringFragment(t, data)},
+			} {
+				now := extractIDBlock(t, render.html, "mon-now", "</section>")
+				if !strings.Contains(now, `class="status status-unknown"`) ||
+					!strings.Contains(now, i18n.T(lang, "monitoring.no_poll")) ||
+					strings.Contains(now, `class="status status-absent"`) {
+					t.Errorf("%s must show an unknown probe result, not confirmed absence", render.name)
+				}
+			}
+
+			data.Interface.Known = true
+			data.Interface.Present = false
+			absent := extractIDBlock(t, renderMonitoringFragment(t, data), "mon-now", "</section>")
+			if !strings.Contains(absent, `class="status status-absent"`) ||
+				!strings.Contains(absent, i18n.T(lang, "monitoring.iface_absent")) {
+				t.Error("known absence must be shown as absent")
+			}
+		})
+	}
+}
+
+func TestMonitoringFragmentCarriesHistory(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	fragment := renderMonitoringFragment(t, data)
+	mustContain(t, "monitoring/fragment-history", fragment, []string{
+		`id="mon-poll-state"`, `data-history-interval="5"`,
+		`data-generated-at="2026-11-24T21:05:06Z"`,
+		`data-mon-history-point data-ts="2026-11-24T21:04:56Z" data-rx-bps="0" data-tx-bps="0"`,
+		`data-mon-history-point data-ts="2026-11-24T21:05:01Z" data-rx-bps="1240000" data-tx-bps="760"`,
+	})
+	if got := strings.Count(fragment, `data-mon-history-point`); got != len(data.History) {
+		t.Errorf("history points = %d, want %d", got, len(data.History))
+	}
+}
+
+func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
+	for _, tc := range []struct{ lang, want string }{
+		{i18n.LangRU, "нет peer"},
+		{i18n.LangEN, "no peer"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			data := sampleMonitoring(tc.lang)
+			data.Clients = data.Clients[:1]
+			data.Clients[0].PeerPresent = false
+			page := renderMonitoringPage(t, data)
+			rows := extractIDBlock(t, page, "mon-rows", "</tbody>")
+			want := `class="status status-degraded">` + tc.want + `</span>`
+			if !strings.Contains(rows, want) {
+				t.Fatalf("initial row missing %q", want)
+			}
+			fragment := renderMonitoringFragment(t, data)
+			fragmentRows := extractIDBlock(t, fragment, "mon-rows", "</tbody>")
+			if !strings.Contains(fragmentRows, want) {
+				t.Fatalf("polling fragment missing translated peer status %q", want)
+			}
+		})
+	}
+}
+
+func TestMonitoringServerIndependentStatusFacts(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleMonitoring(lang)
+			data.Clients = []MonitorRow{
+				{ID: "disabled-online", Name: "off", Enabled: false, PeerPresent: true, Online: true},
+				{ID: "enabled-missing", Name: "missing", Enabled: true, PeerPresent: false},
+				{ID: "enabled-offline", Name: "quiet", Enabled: true, PeerPresent: true},
+			}
+			html := renderMonitoringPage(t, data)
+			rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+			check := func(id string, want, absent []string) {
+				t.Helper()
+				start := strings.Index(rows, `data-id="`+id+`"`)
+				if start < 0 {
+					t.Fatalf("row %q missing", id)
+				}
+				end := strings.Index(rows[start:], "</tr>")
+				if end < 0 {
+					t.Fatalf("row %q missing", id)
+				}
+				row := rows[start : start+end]
+				for _, text := range want {
+					if !strings.Contains(row, text) {
+						t.Errorf("%s row %s missing %q", lang, id, text)
+					}
+				}
+				for _, text := range absent {
+					if strings.Contains(row, text) {
+						t.Errorf("%s row %s fabricated %q", lang, id, text)
+					}
+				}
+			}
+			check("disabled-online", []string{
+				i18n.T(lang, "clients.status.disabled"),
+				i18n.T(lang, "clients.status.online_short"),
+			}, []string{
+				i18n.T(lang, "clients.status.offline_short"),
+				i18n.T(lang, "clients.status.peer_missing_short"),
+			})
+			check("enabled-missing", []string{
+				i18n.T(lang, "clients.status.enabled"),
+				i18n.T(lang, "clients.status.peer_missing_short"),
+			}, []string{i18n.T(lang, "clients.status.offline_short")})
+			check("enabled-offline", []string{
+				i18n.T(lang, "clients.status.enabled"),
+				i18n.T(lang, "clients.status.offline_short"),
+			}, []string{i18n.T(lang, "clients.status.peer_missing_short")})
+
+			data.RuntimeOK = false
+			data.Clients = data.Clients[:2]
+			data.Clients[0].Online = true // cached fact is not trusted without RuntimeOK.
+			html = renderMonitoringPage(t, data)
+			rows = extractIDBlock(t, html, "mon-rows", "</tbody>")
+			if !strings.Contains(rows, i18n.T(lang, "clients.status.disabled")) ||
+				!strings.Contains(rows, i18n.T(lang, "clients.status.enabled")) ||
+				!strings.Contains(rows, i18n.T(lang, "monitoring.no_poll")) {
+				t.Errorf("%s server render lost stored enabled/runtime-unknown facts", lang)
+			}
+			if strings.Contains(rows, ">"+i18n.T(lang, "clients.status.online_short")+"</span>") ||
+				strings.Contains(rows, ">"+i18n.T(lang, "clients.status.offline_short")+"</span>") {
+				t.Errorf("%s server render inferred runtime state while polling was unavailable:\n%s", lang, rows)
+			}
+		})
+	}
+}
+
+func TestMonitoringPollingLifecycle(t *testing.T) {
+	node := requireNode(t)
+	src, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src, abort} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const timers = new Map(); let timerID = 0, tick, intervalMs = 0, ignoreAbort = false;
+global.setTimeout = fn => { const id = ++timerID; timers.set(id, fn); return id; };
+global.clearTimeout = id => timers.delete(id);
+function fireTimer(id) { const fn = timers.get(id); if (!fn) throw Error('timer not pending'); timers.delete(id); fn(); }
+class AC {
+  constructor() { const listeners = []; this.signal = {addEventListener: (_, fn) => listeners.push(fn)}; this.listeners = listeners; }
+  abort() { this.listeners.forEach(fn => fn()); }
+}
+const fresh = {attrs: {'data-generated-at': '', 'data-stale': 'stale', 'data-offline': 'offline', 'data-updated': 'updated'},
+  classList: {toggle() {}}, getAttribute(k) { return this.attrs[k] || null; }};
+const label = {textContent: ''}, updated = {textContent: '', getAttribute() { return '—'; }};
+const chart = {clientWidth: 320, children: [], attrs: {},
+  getAttribute(k) { return k === 'data-interval' ? '10' : 'empty'; },
+  querySelector(k) { return k === 'svg' ? this.children[0] || null : null; },
+  removeChild(n) { this.children.splice(this.children.indexOf(n), 1); },
+  appendChild(n) { this.children.push(n); }, setAttribute(k, v) { this.attrs[k] = v; }};
+const warning = {hidden: true, textContent: '', getAttribute() { return 'runtime off'; },
+  replaceWith(replacement) { nodes['mon-runtime-warning'] = replacement; }};
+const online = {textContent: '', getAttribute(k) { return k === 'data-no-poll' ? 'no poll' : null; }};
+const button = {addEventListener(_, fn) { this.click = fn; }};
+const nodes = {'mon-chart': chart, 'mon-updated': updated, 'mon-freshness': fresh,
+  'mon-freshness-label': label, 'mon-freshness-status': {}, 'mon-age': {hidden: true},
+  'mon-runtime-warning': warning, 'mon-online': online, 'mon-refresh': button};
+function liveNode(id, data, existingRegion) {
+  const region = id === 'mon-clients-panel' ? (existingRegion || {
+    classList: {contains(k) { return k === 'mon-table-wrap'; }},
+    scrollLeft: 0, scrollTop: 0, focus() { document.activeElement = this; }
+  }) : null;
+  return {
+    id, hidden: id === 'mon-runtime-warning' ? !!data.runtime_ok : false,
+    textContent: data.marker || '', classList: {contains() { return false; }},
+    getAttribute(k) {
+      if (id === 'mon-poll-state' && k === 'data-generated-at') return data.generated_at || null;
+      if (id === 'mon-poll-state' && k === 'data-history-interval') return '10';
+      if (id === 'mon-runtime-warning' && k === 'data-runtime-off') return 'runtime off';
+      return null;
+    },
+    region,
+    querySelectorAll(selector) {
+      if (id === 'mon-poll-state' && selector === '[data-mon-history-point]')
+        return (data.history || []).map(p => ({getAttribute(k) {
+          return k === 'data-ts' ? p.ts : k === 'data-rx-bps' ? String(p.rx_bps)
+            : k === 'data-tx-bps' ? String(p.tx_bps) : null;
+        }}));
+      return region ? [region] : [];
+    },
+    contains(target) { return region === target; },
+    querySelector(selector) { return region && selector === '.mon-table-wrap' ? region : null; },
+    replaceWith(replacement) { nodes[id] = replacement; },
+    focus() {}
+  };
+}
+class DP {
+  parseFromString(source) {
+    const data = JSON.parse(source);
+    const map = {
+      'mon-poll-state': liveNode('mon-poll-state', data),
+      'mon-runtime-warning': liveNode('mon-runtime-warning', data),
+      'mon-now': liveNode('mon-now', data),
+      'mon-clients-panel': liveNode('mon-clients-panel', data)
+    };
+    return {getElementById(id) { return map[id] || null; }};
+  }
+}
+nodes['mon-now'] = liveNode('mon-now', {});
+const initialRegion = {classList: {contains(k) { return k === 'mon-table-wrap'; }},
+  scrollLeft: 17, scrollTop: 23, focus() { document.activeElement = this; }};
+nodes['mon-clients-panel'] = liveNode('mon-clients-panel', {}, initialRegion);
+const document = {getElementById(id) { return nodes[id] || null; }, createElementNS(name) {
+  return {localName: name, attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; },
+    appendChild(n) { this.children.push(n); }};
+}};
+document.activeElement = initialRegion;
+document.querySelector = selector => selector === '#mon-clients-panel .mon-table-wrap'
+  ? nodes['mon-clients-panel'].region : null;
+global.DOMParser = DP;
+const requests = [];
+class XHR {
+  open(method, path) { check(method === 'GET' && path === '/monitoring/fragment', 'XHR route changed'); }
+  setRequestHeader() {}
+  send() {
+    const xhr = this;
+    const d = {settled: false, resolve(data) {
+      if (this.settled) throw Error('already settled');
+     this.settled = true; xhr.status = 200; xhr.responseText = JSON.stringify(data); xhr.onload();
+    }, reject() {
+      if (this.settled) return;
+      this.settled = true; xhr.onerror();
+    }};
+    d.reject = () => { if (!d.settled) { d.settled = true; xhr.onabort(); } };
+    xhr.d = d; requests.push(d);
+  }
+  abort() { this.d.reject(); }
+}
+function fetch(path, options) {
+  check(path === '/monitoring/fragment', 'poller did not request the HTML fragment');
+  check(options.cache === 'no-store' && options.credentials === 'same-origin',
+    'fetch cache/credential contract changed');
+  const d = {options, settled: false, resolve(data) {
+    if (this.settled) throw Error('already settled');
+    this.settled = true; this.resolveValue({ok: true, text: () => Promise.resolve(JSON.stringify(data))});
+  }, reject() {
+    if (this.settled) return;
+    this.settled = true; this.rejectValue(Error('network failure'));
+  }, httpError() {
+    if (this.settled) throw Error('already settled');
+    this.settled = true; this.resolveValue({ok: false, status: 503, text: () => Promise.resolve('unavailable')});
+  }};
+  d.promise = new Promise((resolve, reject) => { d.resolveValue = resolve; d.rejectValue = reject; });
+  if (options.signal && !ignoreAbort) options.signal.addEventListener('abort', () => d.reject());
+  requests.push(d); return d.promise;
+}
+const windowState = {scrollX: 7, scrollY: 11, addEventListener(event, fn) { if (event === 'resize') this.resize = fn; },
+  scrollTo(x, y) { this.lastScroll = [x, y]; }};
+new Function('document','window','fetch','setInterval','AbortController','setTimeout','clearTimeout','XMLHttpRequest',src)(
+  document, windowState, fetch, (fn, ms) => {tick = fn; intervalMs = ms;},
+  abort ? AC : undefined, global.setTimeout, global.clearTimeout, XHR);
+const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
+const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00:00:' + String(second).padStart(2, '0') + 'Z',
+  runtime_ok: runtime, clients: [{online: marker === 'newer'}], marker,
+  history_interval_seconds: 10, history: [
+    {ts: '2099-01-01T00:00:00Z', rx_bps: 0, tx_bps: 0},
+    {ts: '2099-01-01T00:00:05Z', rx_bps: 1000000, tx_bps: 0}
+  ]});
+function check(ok, message) { if (!ok) throw Error(message); }
+function gotFresh() { return label.textContent === 'updated'; }
+(async () => {
+  check(intervalMs === 10000, 'default polling cadence changed');
+  if (!abort) {
+    // The XHR fallback physically aborts each hung request at its deadline.
+    tick(); check(requests.length === 2, 'second permanently pending request missing');
+    const id = [...timers.keys()][0]; fireTimer(id);
+    fireTimer([...timers.keys()][0]);
+    await flush();
+    tick(); check(requests.length === 3, 'polling did not recover after XHR abort');
+    requests[2].resolve(data(2)); await flush();
+    tick(); check(requests.length === 4, 'manual/timer polling did not resume after successful recovery');
+    requests[3].resolve(data(3)); await flush();
+    check(gotFresh(), 'no-AbortController successful response was not applied');
+    return;
+  }
+  // Initial success, then concurrent later poll/manual requests. Manual is useful
+  // with one active poll; a full pool remains strictly capped.
+  requests[0].resolve({runtime_ok:false, clients:[]}); await flush();
+  check(label.textContent === 'offline' && warning.hidden, 'missing generated_at was accepted as a fragment');
+  tick(); requests[1].resolve(data(0)); await flush(); check(gotFresh(), 'initial timestamped success not fresh: ' + JSON.stringify({label:label.textContent, warning:nodes['mon-runtime-warning'].hidden, now:nodes['mon-now'].textContent, pending:requests[1].settled}));
+  check(document.activeElement.classList.contains('mon-table-wrap'), 'table focus was lost during fragment replacement');
+  check(document.activeElement.scrollLeft === 17 && document.activeElement.scrollTop === 23,
+    'table scroll position was lost during fragment replacement');
+  check(JSON.stringify(windowState.lastScroll) === '[7,11]', 'page scroll position was not restored');
+  check(chart.children.length === 1 &&
+    chart.children[0].children.some(n => n.attrs.class === 'spark-rx'),
+    'fragment history did not render the existing chart');
+  windowState.resize();
+  fireTimer([...timers.keys()].slice(-1)[0]);
+  check(chart.children.length === 1, 'resize lost or duplicated the chart');
+  tick(); button.click({preventDefault(){}}); check(requests.length === 4, 'manual request did not use free slot');
+  button.click({preventDefault(){}}); check(requests.length === 4, 'manual requests exceeded concurrency cap');
+
+  // Newer success followed by the older request's failure must retain freshness.
+  requests[3].resolve(data(2, false, 'newest')); await flush();
+  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'newer runtime state was not displayed');
+  check(nodes['mon-now'].textContent === 'newest', 'newer fragment state was not applied');
+  requests[2].reject(); await flush();
+  check(gotFresh() && !nodes['mon-runtime-warning'].hidden && nodes['mon-now'].textContent === 'newest',
+    'older failure invalidated accepted newer success or changed displayed data');
+
+  // A later-started request can read newer facts but finish earlier; its
+  // completion timestamp can tie the delayed earlier request's timestamp.
+  tick(); button.click({preventDefault(){}}); check(requests.length === 6, 'second concurrent pair missing');
+  requests[5].resolve(data(4, true, 'newer')); await flush();
+  requests[4].resolve(data(4, false, 'older-same-time')); await flush();
+  check(nodes['mon-runtime-warning'].hidden && gotFresh() && nodes['mon-now'].textContent === 'newer',
+    'older success replaced newer runtime/data state');
+
+  // A newer failure does not invalidate a still-pending older request; its
+  // timestamp may still be newer than the last displayed snapshot.
+  tick(); button.click({preventDefault(){}}); check(requests.length === 8, 'failure/old-success pair missing');
+  requests[7].reject(); await flush();
+  check(!gotFresh(), 'newer failure did not mark freshness stale');
+  requests[6].resolve(data(5, true, 'older-but-newer-data')); await flush();
+  check(gotFresh() && nodes['mon-runtime-warning'].hidden, 'pending older success was incorrectly invalidated by newer failure');
+
+  // A timestampless response can initialize an empty page but must not overwrite
+  // an already accepted timestamped state.
+  tick(); requests[8].resolve({runtime_ok:false, clients:[]}); await flush();
+  check(nodes['mon-runtime-warning'].hidden && !gotFresh(), 'malformed fragment must not replace data and must mark it stale');
+
+  // A late resolution/rejection after timeout is ignored; the slot is retained
+  // until the underlying request settles, so physical fetches remain bounded.
+  ignoreAbort = true; tick(); check(requests.length === 10, 'timed request not started');
+  const timeoutID = [...timers.keys()][0]; fireTimer(timeoutID); await flush();
+  check(!gotFresh(), 'timeout incorrectly cleared an already stale fragment');
+  for (let i=0;i<5;i++) tick();
+  check(requests.length === 11, 'timed-out unresolved fetch slot was released prematurely');
+  requests[9].resolve(data(8, false, 'late')); await flush();
+  check(nodes['mon-runtime-warning'].hidden && !gotFresh() &&
+    nodes['mon-now'].textContent === 'older-but-newer-data',
+    'late post-timeout response changed displayed state');
+  requests[10].resolve(data(9)); await flush();
+  tick(); check(requests.length === 12, 'polling did not recover after request settled');
+  requests[11].resolve(data(10)); await flush();
+  ignoreAbort = true; tick(); check(requests.length === 13, 'delayed-failure request missing');
+  fireTimer([...timers.keys()][0]);
+  tick(); check(requests.length === 14, 'new request did not start alongside timed-out request');
+  requests[13].resolve(data(12, false)); await flush();
+  requests[12].reject(); await flush();
+  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'late post-timeout rejection invalidated newer success');
+  ignoreAbort = false;
+  tick(); check(requests.length === 15, 'latest failure probe request missing');
+  requests[14].httpError(); await flush();
+  check(!gotFresh() && !nodes['mon-runtime-warning'].hidden, 'latest HTTP failure did not mark freshness stale or changed runtime state');
+
+  // Repeated hangs: the cap is physical while abort is honored; aborted
+  // requests reject, release slots and allow subsequent polling.
+  tick(); tick(); tick(); check(requests.length === 17, 'repeated pending polls exceeded the cap');
+  [...timers.keys()].forEach(fireTimer); await flush();
+  check(requests.filter(r => !r.settled).length <= 2, 'more than two physical requests stayed active');
+  tick(); check(requests.length === 18, 'polling did not recover after aborted hangs');
+})().catch(err => { console.error(err); process.exitCode = 1; });
+`
+	for _, abort := range []bool{true, false} {
+		t.Run(fmt.Sprintf("AbortController=%t", abort), func(t *testing.T) {
+			input, err := json.Marshal(map[string]any{"src": string(src), "abort": abort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(node, "-e", script)
+			cmd.Stdin = strings.NewReader(string(input))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("monitoring lifecycle: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// TestMonitoringPageStates — состояния страницы Monitoring (ТЗ §9.1/§10):
+// наполненный снимок с историей, пустой снимок без опроса, недоступные
+// счётчики и недоступный runtime. Недоступные данные не выдаются за нули
+// (нет данных ≠ 0, §3.4).
+func TestMonitoringPageStates(t *testing.T) {
 	t.Run("empty-no-poll", func(t *testing.T) {
 		data := MonitoringData{Base: NewBase(PageMonitoring, i18n.LangEN, ThemeLight)}
-		var sb strings.Builder
-		if err := s.Render(&sb, PageMonitoring, i18n.LangEN, data); err != nil {
-			t.Fatal(err)
-		}
-		html := sb.String()
+		html := renderMonitoringPage(t, data)
 		mustContain(t, "monitoring/empty", html, []string{
 			"AWG polling is unavailable",
-			"Data will appear here.", // история ещё не накоплена
-			"No clients yet.",        // пустая таблица, colspan=7
-			`<td class="empty" colspan="7">`,
-			`id="mon-updated"`, `id="mon-chart"`,
+			"No polling",
+			"No data",
+			"History will appear after the first measurements",
+			"No clients yet.",
+			`<td class="empty" colspan="5">`,
+			`id="mon-updated"`, `id="mon-chart"`, `id="mon-refresh"`,
+			"No connection",
 		})
-		for _, zero := range []string{"0 bps", ">0 B<", "0 / 0"} {
+		for _, zero := range []string{"0 bps", ">0 MB<", "0 / 0", "Enabled ·"} {
 			if strings.Contains(html, zero) {
-				t.Errorf("unpolled %q must not render as a zero value", zero)
+				t.Errorf("unpolled %q must not render as a fabricated value", zero)
 			}
 		}
-		if n := strings.Count(html, "—"); n < 8 {
-			t.Errorf("placeholder dashes = %d, want ≥8 (iface/online/handshake/totals/speed/updated)", n)
+		if n := strings.Count(html, "—"); n < 2 {
+			t.Errorf("placeholder dashes = %d, want ≥2 for the empty chart summary", n)
 		}
 		// Страница read-only (ТЗ §7.3): мутаций и HTMX-атрибутов нет —
 		// автообновление идёт через fetch JSON (контракт §14.2).
@@ -666,26 +2384,217 @@ func TestMonitoringPageStates(t *testing.T) {
 	t.Run("counters-off", func(t *testing.T) {
 		data := sampleMonitoring(i18n.LangRU)
 		data.Server.CountersOK = false
+		data.Server.TotalsKnown = false
+		data.Server.RateAvailable = false
+		data.Server.At = time.Time{}
 		data.Clients[0].CountersOK = false
-		var sb strings.Builder
-		if err := s.Render(&sb, PageMonitoring, i18n.LangRU, data); err != nil {
-			t.Fatal(err)
-		}
-		html := sb.String()
-		// Опрос успешен (RuntimeOK=true), но счётчики недоступны: статусы
-		// остаются, суммы/скорость — «—».
+		data.Clients[0].RateAvailable = false
+		html := renderMonitoringPage(t, data)
+		now := extractIDBlock(t, html, "mon-now", "</section>")
+		// Опрос успешен (RuntimeOK=true), но счётчики недоступны: суммы/
+		// трафик остаются локализованным no-data, скорости используют «—».
 		mustContain(t, "monitoring/counters-off", html, []string{
-			"awg0", "1 / 2", "Online",
+			"awg0", "1 / 2", "онлайн", "Отключён",
+			"Нет данных", "Счётчики ещё не опрошены",
 		})
-		for _, gone := range []string{"1.5 KiB", "1.0 MiB", "1.2 Mbps ↑"} {
-			if strings.Contains(html, gone) {
-				t.Errorf("%q must not render when CountersOK=false", gone)
+		for _, gone := range []string{"&lt;0.01 MB", "1.05 MB", "1.24 Mbps", "&lt;0.01 Mbps", "0 bps", ">0 MB<"} {
+			if strings.Contains(now, gone) {
+				t.Errorf("%q must not render in the now panel when CountersOK=false", gone)
 			}
 		}
-		if strings.Count(html, `data-none="—"`+`>—<`) < 4 {
-			t.Error("totals/speed cells must fall back to «—» when CountersOK=false")
+		if !strings.Contains(now, `id="mon-rx-bps" data-none="—" data-no-data="—">—</span>`) ||
+			!strings.Contains(now, `id="mon-tx-bps" data-none="—" data-no-data="—">—</span>`) {
+			t.Error("unavailable server rates must render the selected dash placeholder")
+		}
+		if n := strings.Count(html, "Нет данных"); n < 3 {
+			t.Errorf("no-data cells = %d, want ≥3 for totals and client traffic", n)
 		}
 	})
+
+	t.Run("counters-stale", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangRU)
+		data.Server.CountersOK = false
+		data.Server.TotalsKnown = false
+		data.Server.RateAvailable = false
+		data.Server.At = time.Date(2026, 11, 24, 21, 5, 6, 0, time.UTC)
+		data.Clients[0].CountersOK = false
+		data.Clients[0].RateAvailable = false
+		html := renderMonitoringPage(t, data)
+		mustContain(t, "monitoring/counters-stale", html, []string{
+			"Данные устарели", "Последний успешный опрос: 21:05:06",
+			"Нет данных", "awg0", "1 / 2",
+		})
+		if strings.Contains(html, "Данные на 21:05:06") {
+			t.Error("stale counters must not be presented as fresh")
+		}
+	})
+
+	t.Run("runtime-off", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangRU)
+		data.RuntimeOK = false
+		data.Server.CountersOK = false
+		data.Server.RateAvailable = false
+		data.Server.At = time.Time{}
+		data.Clients[0].Online = true // runtime недоступен: online не выводится
+		data.Clients[0].CountersOK = false
+		data.Clients[0].RateAvailable = false
+		html := renderMonitoringPage(t, data)
+		now := extractIDBlock(t, html, "mon-now", "</section>")
+		rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+		mustContain(t, "monitoring/runtime-off", html, []string{
+			"Опрос AWG недоступен", "Нет опроса", "Нет данных", `status-disabled">Отключён`,
+		})
+		for _, fabricated := range []string{"онлайн", "не в сети"} {
+			if strings.Contains(rows, fabricated) {
+				t.Errorf("runtime-off must not fabricate visible status %q", fabricated)
+			}
+		}
+		for _, fabricated := range []string{"1 / 2", "0 / 0", "0 bps", ">0 MB<"} {
+			if strings.Contains(now, fabricated) {
+				t.Errorf("runtime-off must not fabricate %q in the now panel", fabricated)
+			}
+		}
+	})
+
+	t.Run("runtime-warning-initial-both-languages", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			t.Run(lang, func(t *testing.T) {
+				data := sampleMonitoring(lang)
+				data.RuntimeOK = false
+				html := renderMonitoringPage(t, data)
+				warning := i18n.T(lang, "monitoring.runtime_off")
+				rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+				if !strings.Contains(rows, `class="status status-disabled">`+
+					i18n.T(lang, "clients.status.disabled")) ||
+					!strings.Contains(rows, `class="status status-unknown">`+
+						i18n.T(lang, "monitoring.no_poll")) {
+					t.Errorf("initial runtime-off rows lost known/unknown distinction: %s", lang)
+				}
+				if !strings.Contains(html, `id="mon-runtime-warning"`) ||
+					!strings.Contains(html, `data-runtime-off="`+warning+`"`) ||
+					!strings.Contains(html, `id="mon-runtime-warning" data-runtime-off="`+warning+`">`+warning+`</p>`) {
+					t.Errorf("initial no-JS runtime warning missing or not localized: %s", lang)
+				}
+				data.RuntimeOK = true
+				html = renderMonitoringPage(t, data)
+				if !strings.Contains(html, `id="mon-runtime-warning"`) ||
+					!strings.Contains(html, `id="mon-runtime-warning" data-runtime-off="`+warning+`" hidden></p>`) {
+					t.Errorf("initial successful runtime warning must be hidden: %s", lang)
+				}
+			})
+		}
+	})
+}
+
+func TestMonitoringRateAvailabilityIsIndependentOfCounters(t *testing.T) {
+	data := sampleMonitoring(i18n.LangEN)
+	data.Server.RateAvailable = false
+	data.Clients[0].RateAvailable = false
+	html := renderMonitoringPage(t, data)
+	now := extractIDBlock(t, html, "mon-now", "</section>")
+	rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
+	if !strings.Contains(now, "1.05 MB") ||
+		strings.Contains(now, "1.24 Mbps") || strings.Contains(now, "&lt;0.01 Mbps") ||
+		strings.Contains(rows, "1.24 Mbps") || strings.Contains(rows, "&lt;0.01 Mbps") {
+		t.Error("counters must remain visible while unmeasured rates stay hidden")
+	}
+}
+
+func TestMonitoringClientRateRequiresFreshPresentPeer(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		countersOK  bool
+		peerPresent bool
+	}{
+		{name: "counters unavailable", countersOK: false, peerPresent: true},
+		{name: "peer vanished", countersOK: true, peerPresent: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := sampleMonitoring(i18n.LangEN)
+			data.Clients[0].RateAvailable = true
+			data.Clients[0].CountersOK = tc.countersOK
+			data.Clients[0].PeerPresent = tc.peerPresent
+			rows := extractIDBlock(t, renderMonitoringPage(t, data), "mon-rows", "</tbody>")
+			if strings.Contains(rows, "1.24 Mbps") || strings.Contains(rows, "&lt;0.01 Mbps") {
+				t.Fatal("rate from an earlier window must not accompany unavailable current counters")
+			}
+		})
+	}
+	t.Run("measured-zero", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangEN)
+		data.Server.RxBps = 0
+		data.Server.TxBps = 0
+		data.Clients[0].UploadBps = 0
+		data.Clients[0].DownloadBps = 0
+		page := renderMonitoringPage(t, data)
+		now := extractIDBlock(t, page, "mon-now", "</section>")
+		rows := extractIDBlock(t, page, "mon-rows", "</tbody>")
+		if !strings.Contains(now, "0 Mbps") || !strings.Contains(rows, "0 Mbps") {
+			t.Fatal("available measured zero must remain visible for aggregate and client rates")
+		}
+	})
+}
+
+// TestMonitoringPeersNotPresented — runtime peers stay in the JSON diagnostics
+// but are not a user-facing denominator or subline text. The subline keeps the
+// port only; the server template and polling JS expose no peer count.
+func TestMonitoringPeersNotPresented(t *testing.T) {
+	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	for _, gone := range []string{"Peers", "Пиров", "data-peers", "mon-iface-peers"} {
+		if strings.Contains(html, gone) {
+			t.Errorf("monitoring page must not present peer count via %q", gone)
+		}
+	}
+	mustContain(t, "monitoring/peerless-subline", html, []string{
+		`id="mon-iface-sub" data-none="—">55424</span>`,
+		"ОНЛАЙН", "1 / 2",
+	})
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, forbidden := range []string{"data-peers", "ifacePeers", "peersTpl"} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("monitoring.js still wires peer display %q", forbidden)
+		}
+	}
+	if !strings.Contains(src, "fetch('/monitoring/fragment'") {
+		t.Error("monitoring.js must poll the HTML fragment")
+	}
+}
+
+// TestMonitoringJSNoInnerHTML — polling пишет данные только через textContent
+// и DOM-узлы; innerHTML с серверными данными запрещён.
+func TestMonitoringJSNoInnerHTML(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, forbidden := range []string{"innerHTML", "insertAdjacentHTML", "outerHTML"} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("monitoring.js must not use %s with server data", forbidden)
+		}
+	}
+	for _, want := range []string{"textContent", "/monitoring/fragment", "DOMParser"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("monitoring.js lacks %q", want)
+		}
+	}
+}
+
+// TestMonitoringJSConsumesServerFragment — rendered status labels and values
+// remain owned by the localized server fragment rather than legacy JSON fields.
+func TestMonitoringJSLabelQuoteStrip(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "readFragment(source)") ||
+		!strings.Contains(string(raw), "replaceLive(fragment)") {
+		t.Error("poller must apply the localized server-rendered fragment")
+	}
 }
 
 // TestSettingsMonitoringForm — форма настроек мониторинга (контракт §14):
@@ -729,7 +2638,42 @@ func TestSettingsMonitoringForm(t *testing.T) {
 		if strings.Contains(form, "err-mon-events-ret") {
 			t.Error("errors must not render for valid fields")
 		}
+		hint := i18n.T(i18n.LangRU, "settings.mon_online_hint")
+		if !strings.Contains(hint, "≤") || strings.Contains(hint, "<") {
+			t.Errorf("online threshold hint must use the <= boundary: %q", hint)
+		}
 	})
+}
+
+// TestOnlineThresholdHintBoundary — Settings copy must state the same inclusive
+// boundary as clients.List (HandshakeAgo <= threshold), not a strict "<".
+func TestOnlineThresholdHintBoundary(t *testing.T) {
+	ru := i18n.T(i18n.LangRU, "settings.mon_online_hint")
+	en := i18n.T(i18n.LangEN, "settings.mon_online_hint")
+	if ru != "Клиент считается online, когда возраст последнего рукопожатия в пределах порога (≤)." {
+		t.Errorf("RU online hint = %q, want inclusive boundary copy", ru)
+	}
+	if en != "A client counts as online when the last handshake age is within the threshold (≤)." {
+		t.Errorf("EN online hint = %q, want inclusive boundary copy", en)
+	}
+	for lang, hint := range map[string]string{"ru": ru, "en": en} {
+		if !strings.Contains(hint, "≤") {
+			t.Errorf("%s online hint lacks inclusive ≤: %q", lang, hint)
+		}
+		if strings.Contains(hint, "<") {
+			t.Errorf("%s online hint uses strict <: %q", lang, hint)
+		}
+	}
+	if !strings.Contains(ru, "в пределах") || !strings.Contains(en, "within") {
+		t.Errorf("online hint must state the inclusive range: ru=%q en=%q", ru, en)
+	}
+	src, err := os.ReadFile("../clients/service.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "HandshakeAgo <= res.Threshold") {
+		t.Fatal("clients.List online boundary changed; review the Settings hint copy")
+	}
 }
 
 // TestSettingsBackupRestore — контракт §15: секция «Backup и restore» на
@@ -763,9 +2707,18 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`type="file" name="file"`,
 			`name="confirm" value="restore"`,
 			`class="btn btn-destructive" type="submit"`,
-			i18n.T(i18n.LangRU, "settings.backup_warning"),
+			// P4: явное последствие в danger zone + детали без дублирования.
+			i18n.T(i18n.LangRU, "settings.restore_consequence"),
+			i18n.T(i18n.LangRU, "settings.restore_detail"),
 			i18n.T(i18n.LangRU, "settings.backup_download_hint"),
 		})
+		// Восстановление — отдельная опасная зона под нейтральной секцией.
+		dz := strings.Index(html, `class="danger-zone`)
+		restoreAt := strings.Index(html, `action="/settings/restore"`)
+		backupAt := strings.Index(html, `href="/settings/backup"`)
+		if dz < 0 || restoreAt < dz || backupAt > dz {
+			t.Error("restore form must live inside a danger zone below the backup link")
+		}
 		// Существующие секции страницы сохранены.
 		mustContain(t, "settings/backup-preserved", html, []string{
 			`action="/settings/password"`, `action="/settings/monitoring"`,
@@ -791,6 +2744,166 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`name="confirm" value="restore" checked`, // ввод не теряется
 		})
 	})
+}
+
+// TestSettingsSectionsGrouping — P4: секции по намерению вместо пяти
+// одинаковых карточек; тема/язык сохранены; форма мониторинга — два fieldset
+// с человекочитаемыми подписями, единицами и подсказками при технических именах
+// полей; восстановление отделено danger-зоной с явным последствием.
+func TestSettingsSectionsGrouping(t *testing.T) {
+	s := newSite(t)
+	b := NewBase(PageSettings, i18n.LangRU, ThemeLight)
+	b.Username = "admin"
+	data := SettingsData{
+		Base:   b,
+		Backup: BackupInfo{DownloadPath: "/settings/backup"},
+		Monitoring: SettingsMonitoringForm{
+			OnlineThresholdSeconds: "180", MetricsRetentionHours: "24",
+			MetricsMaxPoints: "50000", EventsRetentionHours: "720",
+			EventsMaxItems: "5000",
+		},
+	}
+	var sb strings.Builder
+	if err := s.Render(&sb, PageSettings, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+
+	mustContain(t, "settings/sections", html, []string{
+		// Секции по намерению.
+		i18n.T(i18n.LangRU, "settings.section.account"),
+		i18n.T(i18n.LangRU, "settings.current_user") + `: <span class="mono">admin</span>`,
+		i18n.T(i18n.LangRU, "settings.section.appearance"),
+		i18n.T(i18n.LangRU, "settings.mon_title"),
+		i18n.T(i18n.LangRU, "settings.section.backup"),
+		i18n.T(i18n.LangRU, "settings.section.restore"),
+		i18n.T(i18n.LangRU, "settings.versions"),
+		// Тема и язык: те же контролы, что подхватывает panel.js.
+		`name="theme" value="light" data-theme-set="light" aria-pressed="true"`,
+		`name="theme" value="dark" data-theme-set="dark" aria-pressed="false"`,
+		`name="theme" value="system" data-theme-set="system"`,
+		`action="/settings/lang"`, `name="lang"`,
+		// Мониторинг: одна форма, один fieldset данных; online-поле без
+		// дублирующего legend.
+		`<form class="form" method="post" action="/settings/monitoring">`,
+		`<legend class="group-legend">` + i18n.T(i18n.LangRU, "settings.mon.legend_data") + `</legend>`,
+		// Человеческие подписи и единицы рядом с техническими именами.
+		"Порог online",
+		i18n.T(i18n.LangRU, "settings.mon.metrics_ret_label"),
+		i18n.T(i18n.LangRU, "settings.mon.points_label"),
+		i18n.T(i18n.LangRU, "settings.mon.events_ret_label"),
+		i18n.T(i18n.LangRU, "settings.mon.events_max_label"),
+		`class="input-unit-tag">` + i18n.T(i18n.LangRU, "settings.mon.unit_seconds") + `</span>`,
+		`class="input-unit-tag">` + i18n.T(i18n.LangRU, "settings.mon.unit_points") + `</span>`,
+		`class="input-unit-tag">` + i18n.T(i18n.LangRU, "settings.mon.unit_items") + `</span>`,
+		i18n.T(i18n.LangRU, "settings.mon_online_hint"),
+		i18n.T(i18n.LangRU, "settings.mon.hours_human"),
+		i18n.T(i18n.LangRU, "settings.mon.points_hint"),
+		i18n.T(i18n.LangRU, "settings.mon.items_hint"),
+		i18n.T(i18n.LangRU, "settings.mon.retention_note"),
+		"Диапазон 1–2160, по умолчанию 24.",
+		"Диапазон 60–500000, по умолчанию 50000.",
+		"Диапазон 1–8760, по умолчанию 720.",
+		"Диапазон 100–200000, по умолчанию 5000.",
+		// Danger zone восстановления: явное последствие и детали.
+		`class="danger-zone settings-section settings-span settings-restore"`,
+		i18n.T(i18n.LangRU, "settings.restore_consequence"),
+		i18n.T(i18n.LangRU, "settings.restore_detail"),
+	})
+	if strings.Contains(html, `class="grid grid-settings"`) {
+		t.Error("settings must not fall back to the five-equal-cards grid")
+	}
+	onlineHint := i18n.T(i18n.LangRU, "settings.mon_online_hint")
+	if !strings.Contains(onlineHint, "≤") || strings.Contains(onlineHint, "<") {
+		t.Errorf("settings online hint must use the <= boundary: %q", onlineHint)
+	}
+	if strings.Contains(html, "Статус Online") || strings.Contains(html, "Online status") {
+		t.Error("online group legend must not duplicate the single online field label")
+	}
+	if got := strings.Count(html, `<legend class="group-legend">`); got != 1 {
+		t.Errorf("settings monitoring legends = %d, want 1 (data retention only)", got)
+	}
+	hoursTag := `class="input-unit-tag">` + i18n.T(i18n.LangRU, "settings.mon.unit_hours") + `</span>`
+	if n := strings.Count(html, hoursTag); n != 2 {
+		t.Errorf("hours unit rendered %d times, want 2 (both retention fields)", n)
+	}
+
+	// Пустые версии: «Нет данных» с причиной, а не просто «—».
+	var eb strings.Builder
+	if err := s.Render(&eb, PageSettings, i18n.LangRU,
+		SettingsData{Base: NewBase(PageSettings, i18n.LangRU, ThemeSystem)}); err != nil {
+		t.Fatal(err)
+	}
+	empty := eb.String()
+	mustContain(t, "settings/versions-empty", empty, []string{
+		i18n.T(i18n.LangRU, "state.no_data"),
+		i18n.T(i18n.LangRU, "settings.versions_panel_none"),
+		i18n.T(i18n.LangRU, "settings.versions_awg_none"),
+	})
+	if n := strings.Count(empty, i18n.T(i18n.LangRU, "state.no_data")); n != 2 {
+		t.Errorf("no-data rendered %d times, want 2 (panel + AWG)", n)
+	}
+}
+
+// TestSettingsCompactLayout — компактная админ-консоль: плоские секции на
+// волосяных границах вместо card soup, пара account/appearance в две колонки
+// на desktop, поля в settings-fields, версии — inline-строка.
+func TestSettingsCompactLayout(t *testing.T) {
+	s := newSite(t)
+	b := NewBase(PageSettings, i18n.LangRU, ThemeLight)
+	b.Username = "admin"
+	data := SettingsData{
+		Base:         b,
+		PanelVersion: "0.2.0", AWGVersion: "1.0.20261101",
+		Backup: BackupInfo{DownloadPath: "/settings/backup"},
+		Monitoring: SettingsMonitoringForm{
+			OnlineThresholdSeconds: "180", MetricsRetentionHours: "24",
+			MetricsMaxPoints: "50000", EventsRetentionHours: "720",
+			EventsMaxItems: "5000",
+		},
+	}
+	var sb strings.Builder
+	if err := s.Render(&sb, PageSettings, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+
+	mustContain(t, "settings/compact", html, []string{
+		`class="settings-page"`,
+		`class="settings-row"`,
+		`class="settings-section settings-account"`,
+		`class="settings-section settings-appearance"`,
+		`class="settings-section settings-span settings-monitoring"`,
+		`class="settings-section settings-span settings-backup"`,
+		`class="settings-section settings-span settings-about"`,
+		`class="danger-zone settings-section settings-span settings-restore"`,
+		`class="settings-two"`,
+	})
+	if strings.Contains(html, `class="card`) {
+		t.Error("settings sections must be flat, not cards")
+	}
+	if n := strings.Count(html, `class="form-grid settings-fields"`); n != 3 {
+		t.Errorf("settings field grids = %d, want 3 (account + two monitoring fieldsets)", n)
+	}
+
+	// Порядок секций сохранён: account → appearance → monitoring → backup →
+	// restore → versions.
+	order := []string{
+		`class="settings-section settings-account"`,
+		`class="settings-section settings-appearance"`,
+		`class="settings-section settings-span settings-monitoring"`,
+		`class="settings-section settings-span settings-backup"`,
+		`class="danger-zone settings-section settings-span settings-restore"`,
+		`class="settings-section settings-span settings-about"`,
+	}
+	last := -1
+	for _, marker := range order {
+		at := strings.Index(html, marker)
+		if at < 0 || at <= last {
+			t.Fatalf("settings section order broken at %q (at=%d, previous=%d)", marker, at, last)
+		}
+		last = at
+	}
 }
 
 // TestLoginRestoreMarkers — контракт §15.4/§15.5: статичные подсказки на
@@ -884,6 +2997,769 @@ func TestClientsMutationFormsArePost(t *testing.T) {
 	}
 }
 
+// handshakeCell — текст первой ячейки data-mon="handshake" (Monitoring).
+func handshakeCell(t *testing.T, html string) string {
+	t.Helper()
+	m := regexp.MustCompile(`data-mon="handshake"[^>]*>([^<]*)</td>`).FindStringSubmatch(html)
+	if m == nil {
+		t.Fatal("handshake cell not rendered")
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// TestSubMinuteHandshakeDisplay — свежее рукопожатие (< 60 с) показывается
+// секундами ("25 s"), а не «0m»; граница 60 с и старше остаётся в
+// существующем uptime-формате. Клиенты и Monitoring — оба серверных рендера.
+func TestSubMinuteHandshakeDisplay(t *testing.T) {
+	s := newSite(t)
+	renderClients := func(data ClientsData) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		return sb.String()
+	}
+
+	t.Run("clients-sub-minute", func(t *testing.T) {
+		data := sampleClients(i18n.LangRU)
+		data.Clients[0].LastHandshake = 25 * time.Second
+		html := renderClients(data)
+		if !strings.Contains(html, `<span class="mono">25 s</span>`) {
+			t.Error("handshake 25s must render as \"25 s\"")
+		}
+		if strings.Contains(html, `<span class="mono">0m</span>`) {
+			t.Error("sub-minute handshake must not render as 0m")
+		}
+	})
+
+	t.Run("clients-boundary", func(t *testing.T) {
+		data := sampleClients(i18n.LangRU)
+		data.Clients[0].LastHandshake = 60 * time.Second
+		html := renderClients(data)
+		if !strings.Contains(html, `<span class="mono">1m</span>`) {
+			t.Error("handshake at 60s must keep the existing uptime format (1m)")
+		}
+		if strings.Contains(html, `>60 s<`) {
+			t.Error("60s handshake must not switch to the seconds format")
+		}
+	})
+
+	t.Run("monitoring-sub-minute", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangRU)
+		data.Clients[0].LastHandshake = 25 * time.Second
+		if got := handshakeCell(t, renderMonitoringPage(t, data)); got != "25 s" {
+			t.Errorf("monitoring handshake cell = %q, want \"25 s\"", got)
+		}
+	})
+
+	t.Run("monitoring-boundary", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangRU)
+		data.Clients[0].LastHandshake = 90 * time.Second
+		if got := handshakeCell(t, renderMonitoringPage(t, data)); got != "2m" {
+			t.Errorf("monitoring handshake cell = %q, want \"2m\"", got)
+		}
+	})
+}
+
+func mustRenderClients(t *testing.T, data ClientsData) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageClients, data.Lang, data); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	return sb.String()
+}
+
+func TestClientsSortHandshakeFreshestFirst(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "  function sortValue(row, key) {")
+	end := strings.Index(src, "\n  on(sortSel, 'change'")
+	if start < 0 || end < 0 || end <= start {
+		t.Fatal("cannot locate clients sorting implementation")
+	}
+	input, err := json.Marshal(src[start:end])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", `
+const source = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const attrs = {
+  zero: {handshake: '0', created: '1', name: 'Zulu', rx: '0', tx: '0'},
+  fresh: {handshake: '30', created: '4', name: 'Alpha', rx: '1', tx: '2'},
+  old: {handshake: '480', created: '3', name: 'Mike', rx: '3', tx: '4'},
+  unknownA: {handshake: '-1', created: '2', name: 'Bravo', rx: '5', tx: '6'},
+  unknownB: {handshake: '', created: '5', name: 'Charlie', rx: '7', tx: '8'}
+};
+delete attrs.unknownB.handshake;
+const rows = Object.keys(attrs).map(id => ({
+  id, getAttribute(name) { return attrs[id][name.slice(5)] || null; }
+}));
+let ordered = [];
+const roster = {appendChild(row) { ordered.push(row.id); }};
+const attr = (row, name) => row.getAttribute(name);
+const num = value => { const n = parseFloat(value); return isNaN(n) ? 0 : n; };
+const applySort = new Function('attr', 'num', 'rows', 'roster',
+  source + '; return applySort;')(attr, num, rows, roster);
+function check(key, want) {
+  ordered = [];
+  applySort(key);
+  if (ordered.join(',') !== want) throw Error(key + ': ' + ordered + ' != ' + want);
+}
+check('handshake-asc', 'zero,fresh,old,unknownA,unknownB');
+check('handshake-desc', 'old,fresh,zero,unknownA,unknownB');
+check('created-desc', 'unknownB,fresh,old,unknownA,zero');
+check('name-asc', 'fresh,unknownA,unknownB,old,zero');
+check('traffic-desc', 'unknownB,unknownA,old,fresh,zero');
+`)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sorting behavior: %v\n%s", err, out)
+	}
+}
+
+// TestZeroSecondHandshake — HandshakeOK=true и LastHandshake=0 — это реальное
+// рукопожатие «0 s», а не отсутствие handshake; сентинел сортировки -1 держит
+// строки без handshake после реальных, включая 0 s.
+func TestZeroSecondHandshake(t *testing.T) {
+	t.Run("clients", func(t *testing.T) {
+		data := sampleClients(i18n.LangRU)
+		data.Clients = data.Clients[:1]
+		data.Clients[0].HandshakeOK = true
+		data.Clients[0].LastHandshake = 0
+		html := mustRenderClients(t, data)
+		mustContain(t, "handshake/0s/clients", html, []string{
+			`<span class="mono">0 s</span>`,
+			`data-handshake="0"`,
+		})
+		if strings.Contains(html, i18n.T(i18n.LangRU, "clients.no_handshake")) {
+			t.Error("HandshakeOK=true with 0s must not claim there were no handshakes")
+		}
+	})
+
+	t.Run("monitoring", func(t *testing.T) {
+		data := sampleMonitoring(i18n.LangRU)
+		data.Clients = data.Clients[:1]
+		data.Clients[0].HandshakeOK = true
+		data.Clients[0].LastHandshake = 0
+		if got := handshakeCell(t, renderMonitoringPage(t, data)); got != "0 s" {
+			t.Errorf("monitoring handshake cell = %q, want \"0 s\"", got)
+		}
+	})
+
+	t.Run("sort-sentinel", func(t *testing.T) {
+		data := sampleClients(i18n.LangRU)
+		data.Clients[0].HandshakeOK = false
+		data.Clients[1].HandshakeOK = true
+		data.Clients[1].LastHandshake = 0
+		html := mustRenderClients(t, data)
+		mustContain(t, "handshake/sentinel", html, []string{
+			`data-handshake="-1"`,
+			`data-handshake="0"`,
+		})
+	})
+
+}
+
+// TestMonitoringJSStaleWordingTruthful — generated_at — свежесть страницы, а не
+// время последнего успешного счётчика. После polling stale-ветка говорит только
+// «Данные устарели», без ложной временной метки.
+func TestMonitoringJSStaleWordingTruthful(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, forbidden := range []string{"lastCountersAt", "data-last-sample"} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("monitoring.js still uses %q", forbidden)
+		}
+	}
+	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	if strings.Contains(html, `data-last-sample=`) {
+		t.Error("monitoring template still advertises a stale counter sample to JS")
+	}
+}
+
+// TestHumanSpeedMbpsOnly — no bps/kbps/Gbps display units; at most two
+// decimals, zero stays zero, and a nonzero sub-0.01 Mbps rate is "<0.01 Mbps".
+func TestHumanSpeedMbpsOnly(t *testing.T) {
+	cases := map[uint64]string{
+		0:             "0 Mbps",
+		1:             "<0.01 Mbps",
+		760:           "<0.01 Mbps",
+		9_999:         "<0.01 Mbps",
+		10_000:        "0.01 Mbps",
+		760_000:       "0.76 Mbps",
+		1_200_000:     "1.2 Mbps",
+		1_240_000:     "1.24 Mbps",
+		12_350_000:    "12.35 Mbps",
+		1_240_000_000: "1240 Mbps",
+	}
+	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
+	for bps, want := range cases {
+		got := humanSpeed(bps)
+		if got != want {
+			t.Errorf("humanSpeed(%d) = %q, want %q", bps, got, want)
+		}
+		if !strings.HasSuffix(got, " Mbps") {
+			t.Errorf("humanSpeed(%d) = %q, want Mbps suffix", bps, got)
+		}
+		for _, bad := range []string{" bps", " kbps", " Gbps"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("humanSpeed(%d) = %q, contains %q", bps, got, bad)
+			}
+		}
+		if threeDecimals.MatchString(got) {
+			t.Errorf("humanSpeed(%d) = %q, more than two decimals", bps, got)
+		}
+		if bps > 0 && got == "0 Mbps" {
+			t.Errorf("humanSpeed(%d) collapsed to a false zero", bps)
+		}
+	}
+	seen := map[string]bool{}
+	for _, bps := range []uint64{10_000, 20_000, 30_000, 40_000} {
+		label := humanSpeed(bps)
+		if seen[label] {
+			t.Errorf("adjacent chart tick %d collapsed to %q", bps, label)
+		}
+		seen[label] = true
+	}
+}
+
+// TestClientMB — traffic cell unitless decimal MB values, max 2 decimals,
+// "<0.01" for nonzero below 0.01 MB and "0" for zero.
+func TestClientMB(t *testing.T) {
+	cases := map[uint64]string{
+		0:                 "0",
+		1:                 "<0.01",
+		1536:              "<0.01",
+		9_999:             "<0.01",
+		10_000:            "0.01",
+		1_048_576:         "1.05",
+		1_240_000:         "1.24",
+		950_000_000:       "950",
+		5_000_000_000:     "5000",
+		1_000_000_000_000: "1000000",
+	}
+	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
+	for n, want := range cases {
+		got := clientMB(n)
+		if got != want {
+			t.Errorf("clientMB(%d) = %q, want %q", n, got, want)
+		}
+		if threeDecimals.MatchString(got) {
+			t.Errorf("clientMB(%d) = %q, more than two decimals", n, got)
+		}
+		if n > 0 && got == "0" {
+			t.Errorf("clientMB(%d) collapsed to a false zero", n)
+		}
+	}
+}
+
+// TestClientIP — display the observed peer IP without its port; raw values
+// without a port stay unchanged, including bare and bracketed IPv6.
+func TestClientIP(t *testing.T) {
+	cases := map[string]string{
+		"":                    "",
+		"203.0.113.7":         "203.0.113.7",
+		"203.0.113.7:55424":   "203.0.113.7",
+		"203.0.113.7:":        "203.0.113.7:",
+		"[2001:db8::1]:51820": "2001:db8::1",
+		"2001:db8::1":         "2001:db8::1",
+		"[2001:db8::1]":       "[2001:db8::1]",
+		":55424":              ":55424",
+	}
+	for in, want := range cases {
+		if got := clientIP(in); got != want {
+			t.Errorf("clientIP(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestClientsQuotaTone — quota tone stays on the progress bar, while its
+// numeric value continues to represent actual usage (capped at max).
+func TestClientsQuotaTone(t *testing.T) {
+	cases := []struct {
+		name    string
+		warned  bool
+		auto    bool
+		enabled bool
+		percent int
+		class   string
+		value   string
+	}{
+		{"normal", false, false, true, 84, `class="quota-bar"`, `value="84"`},
+		{"warn", true, false, true, 84, `class="quota-bar quota-bar-warn"`, `value="84"`},
+		{"auto", true, true, false, 84, `class="quota-bar quota-bar-err"`, `value="84"`},
+		{"rollover-auto-zero", false, true, false, 0, `class="quota-bar quota-bar-err"`, `value="0"`},
+		{"exhausted-auto-capped", true, true, false, 223, `class="quota-bar quota-bar-err"`, `value="100"`},
+	}
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			for _, tc := range cases {
+				data := sampleClients(lang)
+				data.Clients[0].Enabled = tc.enabled
+				data.Clients[0].Quota = QuotaInfo{
+					Configured: true, LimitBytes: 5_000_000_000, UsedBytes: 4_200_000_000,
+					Percent: tc.percent, Period: "monthly", Warned: tc.warned, AutoDisabled: tc.auto,
+				}
+				html := mustRenderClients(t, data)
+				if strings.Contains(html, "quota-flag") {
+					t.Errorf("%s: quota flag markup must be gone", tc.name)
+				}
+				at := strings.Index(html, `class="row-quota"`)
+				if at < 0 {
+					t.Fatalf("%s: quota row missing", tc.name)
+				}
+				end := strings.Index(html[at:], "</div>")
+				if end < 0 {
+					t.Fatalf("%s: quota row is not closed", tc.name)
+				}
+				quota := html[at : at+end]
+				mustContain(t, "clients/quota-tone/"+tc.name, quota, []string{tc.class, tc.value})
+				mustContain(t, "clients/quota-tone/"+tc.name+"/plain-percent", quota, []string{
+					fmt.Sprintf(`<span class="quota-percent mono">%d%%</span>`, tc.percent),
+				})
+				progressAt := strings.Index(quota, "<progress ")
+				if progressAt < 0 {
+					t.Fatalf("%s: quota progress element is missing", tc.name)
+				}
+				progressEnd := strings.Index(quota[progressAt:], ">")
+				if progressEnd < 0 {
+					t.Fatalf("%s: quota progress element is not closed", tc.name)
+				}
+				if strings.Contains(quota[progressAt:progressAt+progressEnd], `title=`) {
+					t.Errorf("%s: progress bar must not add a tooltip", tc.name)
+				}
+				if !tc.warned && !tc.auto {
+					if strings.Contains(quota, i18n.T(lang, "clients.quota_warned")) ||
+						strings.Contains(quota, i18n.T(lang, "clients.quota_auto_disabled")) {
+						t.Errorf("%s: normal quota must not render a quota reason", tc.name)
+					}
+				} else {
+					reasons := make([]string, 0, 2)
+					if tc.warned {
+						reasons = append(reasons, i18n.T(lang, "clients.quota_warned"))
+					}
+					if tc.auto {
+						reasons = append(reasons, i18n.T(lang, "clients.quota_auto_disabled"))
+					}
+					mustContain(t, "clients/quota-tone/"+tc.name+"/reason", quota, reasons)
+				}
+				if tc.auto {
+					rowAt := strings.Index(html, `data-name="alice"`)
+					rowEnd := strings.Index(html[rowAt:], "</li>")
+					if rowAt < 0 || rowEnd < 0 {
+						t.Fatal("auto-disabled client row not found")
+					}
+					mustContain(t, "clients/quota-tone/auto/status", html[rowAt:rowAt+rowEnd], []string{
+						`class="status status-disabled">` + i18n.T(lang, "clients.status.disabled"),
+					})
+				}
+			}
+		})
+	}
+}
+
+// TestHumanBytesMBGB — traffic totals use decimal MB/GB only, never
+// KiB/MiB/B; zero is "0 MB" and nonzero below 0.01 MB is "<0.01 MB".
+func TestHumanBytesMBGB(t *testing.T) {
+	cases := map[uint64]string{
+		0:             "0 MB",
+		1:             "<0.01 MB",
+		1536:          "<0.01 MB",
+		9_999:         "<0.01 MB",
+		10_000:        "0.01 MB",
+		1_048_576:     "1.05 MB",
+		950_000_000:   "950 MB",
+		5_000_000_000: "5 GB",
+		1_240_000_000: "1.24 GB",
+	}
+	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
+	for n, want := range cases {
+		got := humanBytes(n)
+		if got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		}
+		if threeDecimals.MatchString(got) {
+			t.Errorf("humanBytes(%d) = %q, more than two decimals", n, got)
+		}
+		if n > 0 && got == "0 MB" {
+			t.Errorf("humanBytes(%d) collapsed to a false zero", n)
+		}
+		for _, bad := range []string{"KiB", "MiB", " KB", " B", "КБ"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("humanBytes(%d) = %q, contains forbidden unit %q", n, got, bad)
+			}
+		}
+	}
+}
+
+// TestDisplayQuantitiesMaxTwoDecimals — общий аудит форматтеров количеств:
+// объёмы (MB/GB), скорости и квота не выводят больше двух знаков. Версии, IP и
+// точные form values (quotaGBValue) сюда намеренно не входят.
+func TestDisplayQuantitiesMaxTwoDecimals(t *testing.T) {
+	values := []string{
+		humanBytes(0), humanBytes(1536), humanBytes(1_048_576),
+		humanBytes(950_000_000), humanBytes(5_000_000_000),
+		clientMB(1536), clientMB(10_485_760), clientMB(5_000_000_000),
+		humanSpeed(760), humanSpeed(1_200_000), humanSpeed(12_350_000),
+		quotaPair(2_236_704, 1_000_000), quotaPair(4_200_000_000, 5_000_000_000),
+		decimal2(2.236704), decimal2(5), decimal2(0),
+	}
+	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
+	for _, v := range values {
+		if threeDecimals.MatchString(v) {
+			t.Errorf("display quantity %q has more than two decimals", v)
+		}
+	}
+}
+
+// TestQuotaPairDisplay — ячейка квоты: одна десятичная единица на пару,
+// выбранная по лимиту, не более двух знаков после запятой; form value
+// quota_gb остаётся точным (0.001 GB = 1 MB).
+func TestQuotaPairDisplay(t *testing.T) {
+	cases := []struct {
+		name  string
+		used  uint64
+		limit uint64
+		want  string
+	}{
+		{"tiny-mb", 2_236_704, 1_000_000, "2.24 / 1 MB"},
+		{"gb", 4_200_000_000, 5_000_000_000, "4.2 / 5 GB"},
+		{"mb-used-gb-limit", 1_000_000, 5_000_000_000, "1 / 5000 MB"},
+		{"kb-used-mb-limit", 1_000, 1_000_000, "1 / 1000 KB"},
+		{"byte-used-gb-limit", 1, 5_000_000_000, "<0.01 / 5000 MB"},
+		{"large-quota-tiny-used", 1, 1_000_000_000_000_000, "<0.01 / 1000000 GB"},
+		{"large-quota-normal-used", 400_000_000_000_000, 1_000_000_000_000_000, "400000 / 1000000 GB"},
+		{"uint64-max", ^uint64(0), ^uint64(0), "18446744073.71 / 18446744073.71 GB"},
+		{"mb-rounding", 1_236_000, 1_000_000, "1.24 / 1 MB"},
+		{"kb", 512_000, 800_000, "512 / 800 KB"},
+		{"zero-pair", 0, 0, "0"},
+		{"zero-used", 0, 5_000_000_000, "0 / 5 GB"},
+		{"zero-one-byte", 0, 1, "0 / 1 B"},
+		{"one-one-byte", 1, 1, "1 / 1 B"},
+		{"99-100-bytes", 99, 100, "99 / 100 B"},
+	}
+	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
+	for _, tc := range cases {
+		got := quotaPair(tc.used, tc.limit)
+		if got != tc.want {
+			t.Errorf("quotaPair(%d, %d) = %q, want %q", tc.used, tc.limit, got, tc.want)
+		}
+		if threeDecimals.MatchString(got) {
+			t.Errorf("quotaPair(%d, %d) = %q, more than two decimals", tc.used, tc.limit, got)
+		}
+		if tc.used > 0 && (got == "0" || strings.HasPrefix(got, "0 / ")) {
+			t.Errorf("quotaPair(%d, %d) = %q, nonzero used rendered as a false zero", tc.used, tc.limit, got)
+		}
+		if strings.Contains(got, "0 / 0") {
+			t.Errorf("quotaPair(%d, %d) = %q, must not render 0 / 0", tc.used, tc.limit, got)
+		}
+		if tc.want != "0" {
+			if n := strings.Count(got, "/"); n != 1 {
+				t.Errorf("quotaPair(%d, %d) = %q, want exactly one pair separator", tc.used, tc.limit, got)
+			}
+			unit := got[strings.LastIndex(got, " ")+1:]
+			if n := strings.Count(got, unit); n != 1 {
+				t.Errorf("quotaPair(%d, %d) = %q, want unit %q exactly once", tc.used, tc.limit, got, unit)
+			}
+		}
+	}
+	if got := quotaGBValue(1_000_000); got != "0.001" {
+		t.Errorf("quotaGBValue(1 MB) = %q, want exact form value 0.001", got)
+	}
+
+	// Дискриминирующая проверка ячейки: tiny-квота показывает 2.24 / 1 MB,
+	// а поле формы сохраняет редактируемые 0.001 GB.
+	s := newSite(t)
+	data := sampleClients(i18n.LangRU)
+	data.Clients[0].Quota = QuotaInfo{
+		Configured: true, LimitBytes: 1_000_000, UsedBytes: 2_236_704,
+		Percent: 223, Period: "monthly", Warned: true, AutoDisabled: true,
+	}
+	var sb strings.Builder
+	if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	mustContain(t, "clients/quota-pair", html, []string{
+		`<span class="quota-percent mono">223%</span>`,
+		`name="quota_gb" value="0.001"`,
+		`<details class="quota-disclosure">`,
+		`<summary class="quota-nums mono">2.24 / 1 MB</summary>`,
+		`<span class="quota-full-value"><span>Использовано, байт:</span> <bdi>2236704</bdi></span>`,
+		`<span class="quota-full-value"><span>Лимит, байт:</span> <bdi>1000000</bdi></span>`,
+	})
+	if strings.Contains(html, "0.002236704") {
+		t.Error("quota cell must not render the raw GB fraction")
+	}
+	cellAt := strings.Index(html, `class="quota-nums mono"`)
+	if cellAt < 0 {
+		t.Fatal("quota cell not rendered")
+	}
+	cell := html[cellAt:]
+	if cellEnd := strings.Index(cell, "</span>"); cellEnd >= 0 {
+		cell = cell[:cellEnd]
+	}
+	if threeDecimals.MatchString(cell) {
+		t.Errorf("quota cell contains a quantity with >2 decimals: %s", cell)
+	}
+}
+
+func TestClientsQuotaFullValuesLocalizedAndDisclosureAccessible(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		data := sampleClients(lang)
+		data.Clients[0].Quota = QuotaInfo{
+			Configured: true, LimitBytes: 1_000_000_000_000_000, UsedBytes: 1,
+			Percent: 123456789, Period: "monthly",
+		}
+		html := mustRenderClients(t, data)
+		mustContain(t, "clients/quota-full/"+string(lang), html, []string{
+			`<summary class="quota-nums mono">&lt;0.01 / 1000000 GB</summary>`,
+			`<span class="quota-percent mono">123456789%</span>`,
+			`<bdi>1</bdi>`,
+			`<bdi>1000000000000000</bdi>`,
+			i18n.T(lang, "clients.quota_used_bytes"),
+			i18n.T(lang, "clients.quota_limit_bytes"),
+			`class="quota-bar"`,
+		})
+		if strings.Contains(html, `class="quota-disclosure" open`) {
+			t.Errorf("%s: exact-value disclosure must not be persistently open", lang)
+		}
+	}
+}
+
+// TestMonitoringSpeedFormattingMbps — polling/chart formatter mirrors the Go
+// Mbps-only rule: zero, "<0.01" for tiny nonzero, otherwise ≤2 decimals. Tiny
+// chart ticks intentionally collapse to "<0.01 Mbps"; units never switch.
+func TestMonitoringSpeedFormattingMbps(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "var padL = 88") {
+		t.Error("chart axis needs the wider left padding for Mbps-only labels")
+	}
+	nodePath := requireNode(t)
+	const nodeScript = `
+const fs = require('fs');
+const src = fs.readFileSync(0, 'utf8');
+const m = src.match(/function fmtSpeed\(bps\) \{[\s\S]*?\n  \}/);
+if (!m) { console.error('fmtSpeed not found'); process.exit(2); }
+const fmt = new Function(m[0] + '; return fmtSpeed;')();
+const vals = [0, 1, 760, 9999, 10000, 760000, 1200000, 1240000, 12350000, 1240000000];
+const expected = ['0 Mbps', '<0.01 Mbps', '<0.01 Mbps', '<0.01 Mbps', '0.01 Mbps', '0.76 Mbps', '1.2 Mbps', '1.24 Mbps', '12.35 Mbps', '1240 Mbps'];
+for (let i = 0; i < vals.length; i++) {
+  const out = fmt(vals[i]);
+  if (out !== expected[i]) { console.error('fmtSpeed', vals[i], out, 'want', expected[i]); process.exit(3); }
+  if (!out.endsWith(' Mbps') || out.includes(' kbps') || out.includes(' Gbps') || out.includes(' bps')) { console.error('unit', out); process.exit(4); }
+  if (vals[i] > 0 && out === '0 Mbps') { console.error('false zero', vals[i]); process.exit(5); }
+  if (/\.\d{3,}/.test(out)) { console.error('too many decimals', out); process.exit(7); }
+}
+const ticks = [10000, 20000, 30000, 40000].map(fmt);
+if (new Set(ticks).size !== 4) { console.error('ticks collapsed', ticks); process.exit(6); }
+const tinyTicks = [190, 380, 570, 760].map(fmt);
+if (!tinyTicks.every(v => v === '<0.01 Mbps')) { console.error('tiny ticks must stay <0.01 Mbps', tinyTicks); process.exit(8); }
+console.log('ok');
+`
+	cmd := exec.Command(nodePath, "-e", nodeScript)
+	cmd.Stdin = strings.NewReader(string(raw))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fmtSpeed behavior check failed: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(string(out)) != "ok" {
+		t.Fatalf("fmtSpeed behavior check output = %q, want ok", out)
+	}
+}
+
+// TestMonitoringBytesFormattingMB — polling totals/table volumes mirror the Go
+// decimal MB/GB formatter: no KiB/MiB/B, "<0.01 MB" for tiny nonzero, max 2
+// decimals, and no false zero.
+func TestMonitoringBytesFormattingMB(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodePath := requireNode(t)
+	const nodeScript = `
+const fs = require('fs');
+const src = fs.readFileSync(0, 'utf8');
+const m = src.match(/function fmtBytes\(n\) \{[\s\S]*?\n  \}/);
+if (!m) { console.error('fmtBytes not found'); process.exit(2); }
+const fmt = new Function(m[0] + '; return fmtBytes;')();
+const vals = [0, 1, 1536, 9999, 10000, 1048576, 950000000, 5000000000, 1240000000];
+const expected = ['0 MB', '<0.01 MB', '<0.01 MB', '<0.01 MB', '0.01 MB', '1.05 MB', '950 MB', '5 GB', '1.24 GB'];
+for (let i = 0; i < vals.length; i++) {
+  const out = fmt(vals[i]);
+  if (out !== expected[i]) { console.error('fmtBytes', vals[i], out, 'want', expected[i]); process.exit(3); }
+  if (!(out.endsWith(' MB') || out.endsWith(' GB'))) { console.error('unit', out); process.exit(4); }
+  if (out.includes('KiB') || out.includes('MiB') || out.includes('KB') || out.includes('КБ') || out.includes(' B')) { console.error('forbidden unit', out); process.exit(5); }
+  if (vals[i] > 0 && out === '0 MB') { console.error('false zero', vals[i]); process.exit(6); }
+  if (/\.\d{3,}/.test(out)) { console.error('too many decimals', out); process.exit(7); }
+}
+console.log('ok');
+`
+	cmd := exec.Command(nodePath, "-e", nodeScript)
+	cmd.Stdin = strings.NewReader(string(raw))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fmtBytes behavior check failed: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(string(out)) != "ok" {
+		t.Fatalf("fmtBytes behavior check output = %q, want ok", out)
+	}
+}
+
+// TestDeadPresentationHelpersRemoved — удалён неиспользуемый template-func
+// freshestHandshake и локальный helper el() в polling-скрипте.
+func TestDeadPresentationHelpersRemoved(t *testing.T) {
+	src, err := os.ReadFile("web.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "freshestHandshake") {
+		t.Error("web.go still keeps freshestHandshake/freshestHandshakeRows")
+	}
+	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "function el(") {
+		t.Error("monitoring.js still keeps unused el()")
+	}
+}
+
+// TestServerBasicHintsAccessible — title остаётся подсказкой для указателя,
+// но Basic-поля обязаны иметь программно связанный hint (aria-describedby).
+func TestServerBasicHintsAccessible(t *testing.T) {
+	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), "/server/basic")
+	cases := []struct {
+		field       string
+		label       string
+		hint        string
+		id          string
+		describedBy string
+	}{
+		{"endpoint", i18n.T(i18n.LangRU, "awg.endpoint"), i18n.T(i18n.LangRU, "server.hint.endpoint"), "endpoint", "hint-basic-endpoint"},
+		{"listen_port", i18n.T(i18n.LangRU, "server.field.listen_port"), i18n.T(i18n.LangRU, "server.hint.listen_port"), "listen_port", "hint-basic-listen_port"},
+		{"dns", "DNS", i18n.T(i18n.LangRU, "server.hint.dns"), "dns", "hint-basic-dns"},
+		{"address", i18n.T(i18n.LangRU, "server.field.address"), i18n.T(i18n.LangRU, "server.hint.address"), "address", "hint-basic-address"},
+		{"mtu", "MTU", i18n.T(i18n.LangRU, "server.hint.mtu"), "mtu", "hint-basic-mtu"},
+	}
+	for _, tc := range cases {
+		mustContain(t, "server/hint/"+tc.field, basicForm, []string{
+			`name="` + tc.field + `"`,
+			`aria-label="` + tc.label + `"`,
+			`aria-describedby="` + tc.describedBy + `"`,
+			`<span class="sr-only" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
+		})
+	}
+
+	// Endpoint описывается ровно одной подсказкой: в списке describedby нет
+	// посторонних id (например, удалённой экспортной подсказки).
+	if got := tagAttr(t, basicForm, `name="endpoint"`, "aria-describedby"); got != "hint-basic-endpoint" {
+		t.Errorf("endpoint aria-describedby = %q, want exactly %q", got, "hint-basic-endpoint")
+	}
+	// Базовые поля не показывают видимых field-hint: экспортная заметка
+	// остаётся в sr-only hint, отдельного видимого hint у Endpoint нет.
+	endpointField := extractIDBlock(t, basicForm, "endpoint-field", "</label>")
+	if strings.Contains(basicForm, "hint-basic-endpoint-exports") {
+		t.Error("basic form must not keep the removed export hint id")
+	}
+	if strings.Contains(endpointField, `class="field-hint"`) {
+		t.Error("endpoint must not render a visible export hint; the hint is sr-only only")
+	}
+
+	// Ошибка поля: к id подсказки добавляется ровно id ошибки, в этом порядке.
+	errData := sampleServer(i18n.LangRU)
+	errData.Basic.Endpoint = "not a host"
+	errData.Basic.Errors = map[string]string{
+		"endpoint": i18n.T(i18n.LangRU, "err.server.endpoint"),
+	}
+	errForm := extractForm(t, renderServerPage(t, i18n.LangRU, errData), "/server/basic")
+	if got := tagAttr(t, errForm, `name="endpoint"`, "aria-describedby"); got != "hint-basic-endpoint err-basic-endpoint" {
+		t.Errorf("endpoint error aria-describedby = %q, want exactly %q", got, "hint-basic-endpoint err-basic-endpoint")
+	}
+	mustContain(t, "server/hint/endpoint-error", errForm, []string{
+		`id="err-basic-endpoint"`,
+		`aria-invalid="true"`,
+	})
+}
+
+// TestClientsFilterRuntimeGate — без опроса AWG фильтры online/offline
+// недоступны: выбор показал бы неизвестность строк как «не в сети», хотя статус
+// честно говорит «Нет опроса» (§3.4). Ростер несёт data-runtime для JS-guard.
+func TestClientsFilterRuntimeGate(t *testing.T) {
+	s := newSite(t)
+	render := func(rt bool) string {
+		t.Helper()
+		data := sampleClients(i18n.LangRU)
+		data.RuntimeOK = rt
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		return sb.String()
+	}
+	option := func(html, value string) string {
+		t.Helper()
+		tag := regexp.MustCompile(`<option value="` + value + `"[^>]*>`).FindString(html)
+		if tag == "" {
+			t.Fatalf("option %q not rendered", value)
+		}
+		return tag
+	}
+
+	t.Run("runtime-off", func(t *testing.T) {
+		html := render(false)
+		for _, v := range []string{"online", "offline"} {
+			tag := option(html, v)
+			if !strings.Contains(tag, " disabled") || !strings.Contains(tag, `title="`) {
+				t.Errorf("option %q must be disabled with a polling hint: %s", v, tag)
+			}
+		}
+		for _, v := range []string{"all", "enabled", "disabled"} {
+			if strings.Contains(option(html, v), " disabled") {
+				t.Errorf("option %q must stay usable without polling", v)
+			}
+		}
+		if !strings.Contains(html, `id="clients-roster" role="rowgroup" data-runtime="0"`) {
+			t.Error("roster must expose data-runtime=0 when polling is unavailable")
+		}
+	})
+
+	t.Run("runtime-on", func(t *testing.T) {
+		html := render(true)
+		for _, v := range []string{"online", "offline"} {
+			if strings.Contains(option(html, v), " disabled") {
+				t.Errorf("option %q must stay enabled when polling works", v)
+			}
+		}
+		if !strings.Contains(html, `id="clients-roster" role="rowgroup" data-runtime="1"`) {
+			t.Error("roster must expose data-runtime=1 when polling works")
+		}
+	})
+
+	t.Run("js-guard-wired", func(t *testing.T) {
+		raw, err := fs.ReadFile(assets, "static/js/clients.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// applyFilters должен читать data-runtime с ростера (guard подключён).
+		if !strings.Contains(string(raw), `'data-runtime'`) {
+			t.Error("clients.js must read data-runtime to gate online/offline filters")
+		}
+	})
+}
+
 // TestServerPageModes — режимы Basic/Advanced (ТЗ §5.1): Basic — режим по
 // умолчанию, Advanced-секция закрыта и её поля не смешиваются с формой Basic;
 // ошибки Advanced открывают секцию и привязываются к полям (контракт §12).
@@ -919,15 +3795,34 @@ func TestServerPageModes(t *testing.T) {
 		mustContain(t, "server/basic-default", html, []string{
 			`name="Jc" value="4"`, `name="H1" value=""`, `name="I1" value=""`,
 			`<option value="off" selected>off</option>`,
-			`<details class="config-details">`,
+			// P4: диагностика внизу страницы в отдельном <details>.
+			`<details class="disclosure card diag-details" id="server-diagnostics">`,
 			`<details class="card adv-details" id="server-advanced">`,
 			"1.0.20261101", "PrivateKey = (hidden)", "HeaderProtectionKey = (hidden)",
-			i18n.T(i18n.LangRU, "server.config_view"),
+			i18n.T(i18n.LangRU, "server.diag.title"),
 			// Текст подсказки CPS экранируется в HTML (символы < >),
 			// поэтому сверяется фрагмент без угловых скобок.
-			"подряд, без посторонних символов",
+			"только перечисленные теги",
 			i18n.T(i18n.LangRU, "server.hpk.s_min_hint"),
 		})
+
+		// P4: Basic сгруппирован по намерению, Endpoint — во всю ширину.
+		for _, g := range []string{
+			`<legend class="group-legend">` + i18n.T(i18n.LangRU, "server.group.publish"),
+			`<legend class="group-legend">` + i18n.T(i18n.LangRU, "awg.interface"),
+			`class="field field-wide" id="endpoint-field"`,
+			`class="form-grid"`,
+		} {
+			if !strings.Contains(basicForm, g) {
+				t.Errorf("basic form lacks grouped marker %q", g)
+			}
+		}
+		// Порядок: группа «Публикация и экспорт» раньше группы интерфейса.
+		pubAt := strings.Index(basicForm, i18n.T(i18n.LangRU, "server.group.publish"))
+		ifaceAt := strings.Index(basicForm, i18n.T(i18n.LangRU, "awg.interface"))
+		if pubAt < 0 || ifaceAt < 0 || pubAt > ifaceAt {
+			t.Error("basic form must lead with the publication/export group")
+		}
 	})
 
 	t.Run("advanced-errors-open", func(t *testing.T) {
@@ -964,35 +3859,69 @@ func TestServerPageModes(t *testing.T) {
 	})
 }
 
-// TestServerRestartStates — предупреждение о перезапуске (ТЗ §5): баннер
-// флага RestartRequired, предупреждение и обязательный чекбокс restart_ack в
-// форме Basic, ошибка err.server.restart_ack рендерится у чекбокса.
+// TestServerRestartStates — предупреждение о перезапуске (ТЗ §5): верхний
+// баннер удалён как дубликат (состояние несёт полоса готовности), форма Basic
+// показывает warning-callout при RestartRequired или ошибке restart_ack и тихую
+// подсказку иначе; чекбокс restart_ack остаётся в форме всегда.
 func TestServerRestartStates(t *testing.T) {
 	banner := i18n.T(i18n.LangRU, "server.restart.banner")
+	warn := i18n.T(i18n.LangRU, "server.restart.text")
+	quiet := i18n.T(i18n.LangRU, "server.restart.quiet_hint")
 
-	data := sampleServer(i18n.LangRU)
-	if html := renderServerPage(t, i18n.LangRU, data); !strings.Contains(html, banner) {
-		t.Error("restart_required banner missing")
+	data := sampleServer(i18n.LangRU) // RestartRequired=true
+	html := renderServerPage(t, i18n.LangRU, data)
+	if strings.Contains(html, `id="restart-banner"`) || strings.Contains(html, banner) {
+		t.Error("top restart banner duplicates the readiness fact and the form warning")
 	}
+	mustContain(t, "server/readiness-restart", html, []string{
+		i18n.T(i18n.LangRU, "server.ready.restart_required"),
+	})
+	if strings.Contains(html, i18n.T(i18n.LangRU, "server.ready.restart_not_required")) {
+		t.Error("restart fact must follow the data flag")
+	}
+	basicForm := extractForm(t, html, "/server/basic")
+	mustContain(t, "server/restart-required", basicForm, []string{
+		`class="ack-block is-required"`, `id="restart-block"`,
+		warn, `type="checkbox" name="restart_ack" value="1"`,
+	})
+	if strings.Contains(basicForm, quiet) {
+		t.Error("quiet hint must yield to the warning callout when restart is required")
+	}
+
+	// Без перезапуска — тихая подсказка вместо предупреждения; чекбокс на месте.
 	data.RestartRequired = false
-	if html := renderServerPage(t, i18n.LangRU, data); strings.Contains(html, banner) {
-		t.Error("restart banner must follow the data flag")
-	}
-
-	// Чекбокс подтверждения обязателен в форме Basic всегда (иначе после
-	// ошибки restart_ack пользователь не сможет подтвердить повторно).
-	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, data), "/server/basic")
-	mustContain(t, "server/restart-ack", basicForm, []string{
+	data.RestartKnown = true
+	html = renderServerPage(t, i18n.LangRU, data)
+	mustContain(t, "server/readiness-no-restart", html, []string{
+		i18n.T(i18n.LangRU, "server.ready.restart_not_required"),
+	})
+	basicForm = extractForm(t, html, "/server/basic")
+	mustContain(t, "server/restart-quiet", basicForm, []string{
+		`id="restart-block"`, quiet,
 		`type="checkbox" name="restart_ack" value="1"`,
-		i18n.T(i18n.LangRU, "server.restart.text"),
 		i18n.T(i18n.LangRU, "server.restart.ack_label"),
 	})
+	if strings.Contains(basicForm, warn) || strings.Contains(basicForm, `is-required`) {
+		t.Error("no restart state, but the form shows a warning")
+	}
 
+	data.RestartKnown = false
+	html = renderServerPage(t, i18n.LangRU, data)
+	mustContain(t, "server/readiness-restart-unknown", html, []string{
+		i18n.T(i18n.LangRU, "server.ready.restart_unknown"),
+	})
+	if strings.Contains(html, i18n.T(i18n.LangRU, "server.ready.restart_not_required")) {
+		t.Error("unknown restart state must not claim restart is unnecessary")
+	}
+
+	// Ошибка restart_ack снова включает предупреждение и акцент чекбокса
+	// (иначе после отказа пользователь не сможет подтвердить повторно).
 	data.Basic.Errors = map[string]string{
 		"restart_ack": i18n.T(i18n.LangRU, "err.server.restart_ack"),
 	}
 	basicForm = extractForm(t, renderServerPage(t, i18n.LangRU, data), "/server/basic")
 	mustContain(t, "server/restart-ack-error", basicForm, []string{
+		`class="ack-block is-required"`, warn,
 		`name="restart_ack" value="1" aria-invalid="true"` +
 			` aria-describedby="err-basic-restart_ack"`,
 		`id="err-basic-restart_ack"`,
@@ -1013,8 +3942,12 @@ func TestServerErrorsAndHPK(t *testing.T) {
 		}
 		basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, data), "/server/basic")
 		mustContain(t, "server/basic-errors", basicForm, []string{
-			`name="listen_port" value="99999" autocomplete="off" required` +
-				` aria-invalid="true" aria-describedby="err-basic-listen_port"`,
+			`name="listen_port" value="99999" autocomplete="off" required`,
+			`aria-label="` + i18n.T(i18n.LangRU, "server.field.listen_port") + `"`,
+			`aria-describedby="hint-basic-listen_port err-basic-listen_port"`,
+			`aria-invalid="true"`,
+			`id="hint-basic-listen_port"`,
+			i18n.T(i18n.LangRU, "server.hint.listen_port"),
 			`id="err-basic-listen_port"`,
 			i18n.T(i18n.LangRU, "err.server.port"),
 			i18n.T(i18n.LangRU, "err.no_config"),
@@ -1031,33 +3964,44 @@ func TestServerErrorsAndHPK(t *testing.T) {
 		warning := i18n.T(i18n.LangRU, "server.hpk.warning")
 		mustContain(t, "server/hpk", html, []string{
 			`id="hpk-dialog"`, `id="hpk-form"`, `action="/server/hpk"`,
-			`name="confirm" value="regenerate"`, `form="hpk-form"`,
+			`type="checkbox" name="confirm" value="regenerate" required`, `form="hpk-form"`,
 			`class="btn btn-destructive"`,
-			`id="server-advanced" open`, // ошибки HPK открывают секцию
+			`id="hpk-section"`, // P4: HPK — отдельная видимая секция
 			i18n.T(i18n.LangRU, "server.hpk.status_set"),
 			i18n.T(i18n.LangRU, "server.hpk.dialog_title"),
 			i18n.T(i18n.LangRU, "server.hpk.confirm"),
+			i18n.T(i18n.LangRU, "server.hpk.confirm_ack"),
 			i18n.T(i18n.LangRU, "err.hpk_confirm"),
 		})
+		// B4: без JS регенерация не выполняется молча — hidden input удалён.
+		if strings.Contains(html, `<input type="hidden" name="confirm"`) {
+			t.Error("HPK confirm must be a visible required checkbox, not a hidden input")
+		}
 		// Предупреждение видно и до отправки (у кнопки), и в диалоге.
 		if n := strings.Count(html, warning); n < 2 {
 			t.Errorf("HPK warning rendered %d times, want ≥2 (button + dialog)", n)
 		}
-		if strings.Contains(html, "<details class=\"card adv-details\" id=\"server-advanced\">") {
-			t.Error("HPK errors must open the section that holds the HPK form")
+		// Ошибки HPK не раскрывают Advanced: секция HPK видима сама по себе.
+		if strings.Contains(html, `id="server-advanced" open`) {
+			t.Error("HPK errors must not toggle the Advanced section")
 		}
 	})
 
 	t.Run("config-masks", func(t *testing.T) {
 		data := sampleServer(i18n.LangRU)
-		data.ConfigOK = false
-		data.Config = ""
+		data.ConfigOK = false // Config намеренно остаётся заполненным: шлюз — ConfigOK
 		html := renderServerPage(t, i18n.LangRU, data)
 		if strings.Contains(html, "(hidden)") {
-			t.Error("no config view, but a hidden-mask line is rendered")
+			t.Error("ConfigOK=false, but a masked config line is rendered")
+		}
+		if strings.Contains(html, `<pre class="config-pre"`) {
+			t.Error("ConfigOK=false, but the config pre is rendered")
 		}
 		mustContain(t, "server/config-empty", html, []string{
+			`id="server-diagnostics"`,
+			`class="empty-state"`,
 			i18n.T(i18n.LangRU, "server.config.empty"),
+			i18n.T(i18n.LangRU, "server.diag.empty_hint"),
 		})
 	})
 }
@@ -1106,6 +4050,167 @@ func TestServerMutationFormsArePost(t *testing.T) {
 // actionRe — значение action= у формы (проверка набора мутаций).
 var actionRe = regexp.MustCompile(`action="([^"]+)"`)
 
+// TestServerReadinessStates — чипы отражают только наблюдаемые факты:
+// конфигурация, интерфейс, наличие endpoint для экспорта и необходимость restart.
+func TestServerReadinessStates(t *testing.T) {
+	noPoll := i18n.T(i18n.LangRU, "monitoring.no_poll")
+	cases := []struct {
+		name    string
+		config  bool
+		runtime bool
+		endp    string
+		restart bool
+		want    []string
+		forbid  []string
+	}{
+		{"export-endpoint-set", true, true, "vpn.example.org:55424", false,
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.config_found"),
+				i18n.T(i18n.LangRU, "server.ready.iface_ok"),
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_set"),
+				i18n.T(i18n.LangRU, "server.ready.restart_not_required"),
+			},
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
+				`href="#endpoint-field"`,
+			}},
+		{"no-endpoint", true, true, "", false,
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
+				`href="#endpoint-field"`,
+				i18n.T(i18n.LangRU, "server.ready.export_fix"),
+			},
+			[]string{">" + i18n.T(i18n.LangRU, "server.ready.export_endpoint_set") + "<"}},
+		{"no-config", false, true, "", false,
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.config_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_config_missing"),
+			},
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.config_found"),
+				`href="#endpoint-field"`,
+				i18n.T(i18n.LangRU, "server.ready.export_endpoint_missing"),
+				"PrivateKey = (hidden)", // шлюз диагностики — ConfigOK
+			}},
+		{"no-config-endpoint-set", false, true, "vpn.example.org", false,
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.config_missing"),
+				i18n.T(i18n.LangRU, "server.ready.export_config_missing"),
+			},
+			[]string{`href="#endpoint-field"`}},
+		{"no-poll", true, false, "vpn.example.org", false,
+			[]string{
+				noPoll,
+				i18n.T(i18n.LangRU, "server.ready.config_found"),
+			},
+			[]string{
+				i18n.T(i18n.LangRU, "server.ready.iface_ok"),
+				"down", // отсутствие опроса не объявляется обрывом
+			}},
+		{"restart-required", true, true, "vpn.example.org", true,
+			[]string{i18n.T(i18n.LangRU, "server.ready.restart_required")},
+			[]string{i18n.T(i18n.LangRU, "server.ready.restart_not_required")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := sampleServer(i18n.LangRU)
+			data.ConfigOK, data.RuntimeOK = tc.config, tc.runtime
+			data.Basic.Endpoint, data.RestartRequired = tc.endp, tc.restart
+			data.ExportEndpointSet = tc.endp != ""
+			html := renderServerPage(t, i18n.LangRU, data)
+			mustContain(t, "server/readiness-"+tc.name, html, tc.want)
+			for _, bad := range tc.forbid {
+				if strings.Contains(html, bad) {
+					t.Errorf("server/readiness-%s: unexpected %q", tc.name, bad)
+				}
+			}
+		})
+	}
+}
+
+func TestServerReadinessCompactLocalizedLabels(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang, func(t *testing.T) {
+			data := sampleServer(lang)
+			data.Basic.Endpoint = ""
+			data.ExportEndpointSet = false
+			data.RestartRequired = false
+			data.RestartKnown = true
+			html := renderServerPage(t, lang, data)
+			if got := strings.Count(html, `class="server-chip" role="listitem"`); got != 4 {
+				t.Fatalf("readiness facts = %d, want all four", got)
+			}
+			mustContain(t, "server/readiness-compact-"+lang, html, []string{
+				`aria-label="` + i18n.T(lang, "server.ready.title") + `"`,
+				i18n.T(lang, "server.ready.config"),
+				i18n.T(lang, "server.ready.iface_ok"),
+				i18n.T(lang, "server.ready.export"),
+				i18n.T(lang, "server.ready.export_endpoint_missing"),
+				`<a href="#endpoint-field" aria-label="` + i18n.T(lang, "server.ready.export_fix_aria") + `">` + i18n.T(lang, "server.ready.export_fix") + `</a>`,
+				i18n.T(lang, "server.ready.restart_not_required"),
+			})
+			foundPair := `<span class="server-chip-label">` + i18n.T(lang, "server.ready.config") + `</span> <span class="status status-ok">` + i18n.T(lang, "server.ready.config_found") + `</span>`
+			if !strings.Contains(strings.Join(strings.Fields(html), " "), foundPair) {
+				t.Errorf("configuration label/status are not a visible localized pair: %q", foundPair)
+			}
+			if strings.Contains(html, `class="sr-only">`+i18n.T(lang, "server.ready.export_fix")) {
+				t.Error("endpoint action must remain visible")
+			}
+			if got := strings.Count(html, `href="#endpoint-field" aria-label="`+i18n.T(lang, "server.ready.export_fix_aria")+`"`); got != 1 {
+				t.Errorf("missing-endpoint action accessible name count = %d, want 1", got)
+			}
+			noConfig := data
+			noConfig.ConfigOK = false
+			html = renderServerPage(t, lang, noConfig)
+			mustContain(t, "server/readiness-configuration-missing-"+lang, html, []string{
+				i18n.T(lang, "server.ready.export_config_missing"),
+			})
+			if strings.Contains(html, `aria-label="`+i18n.T(lang, "server.ready.export_fix_aria")+`"`) {
+				t.Error("endpoint action accessible name must not appear when the action is unavailable")
+			}
+			missingPair := `<span class="server-chip-label">` + i18n.T(lang, "server.ready.config") + `</span> <span class="status status-absent">` + i18n.T(lang, "server.ready.config_missing") + `</span>`
+			if !strings.Contains(strings.Join(strings.Fields(html), " "), missingPair) {
+				t.Errorf("configuration label/missing status are not a visible localized pair: %q", missingPair)
+			}
+		})
+	}
+}
+
+// TestServerHPKSeparateSection — P4: HeaderProtectionKey живёт в отдельной
+// видимой секции ниже Advanced (не внутри <details>), а диагностика — внизу
+// страницы после неё.
+func TestServerHPKSeparateSection(t *testing.T) {
+	html := renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU))
+
+	adv := strings.Index(html, `id="server-advanced"`)
+	if adv < 0 {
+		t.Fatal("advanced section missing")
+	}
+	closed := strings.Index(html[adv:], "</details>")
+	if closed < 0 {
+		t.Fatal("advanced section is not closed")
+	}
+	closed += adv
+	hpkSection := strings.Index(html, `id="hpk-section"`)
+	hpkForm := strings.Index(html, `id="hpk-form"`)
+	diag := strings.Index(html, `id="server-diagnostics"`)
+	if hpkSection < 0 || hpkForm < 0 || diag < 0 {
+		t.Fatalf("hpk section/form or diagnostics missing: %d %d %d", hpkSection, hpkForm, diag)
+	}
+	if hpkSection < closed {
+		t.Error("HPK section must live below the closed Advanced details, not inside it")
+	}
+	if diag < hpkForm {
+		t.Error("diagnostics must follow the HPK section at the bottom of the page")
+	}
+	mustContain(t, "server/hpk-separate", html, []string{
+		`<section class="hpk-row" id="hpk-section"`,
+		`id="hpk-form"`, `type="checkbox" name="confirm" value="regenerate" required`,
+		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
+		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
+	})
+}
+
 func TestRenderFragment(t *testing.T) {
 	s := newSite(t)
 	var sb strings.Builder
@@ -1113,7 +4218,7 @@ func TestRenderFragment(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := sb.String()
-	mustContain(t, "fragment", html, []string{"grid-stats", "Последние события", "1.5 KiB"})
+	mustContain(t, "fragment", html, []string{"dash-stack", `class="dash-status-strip"`, "События"})
 	if strings.Contains(html, "<!doctype") || strings.Contains(html, "<html") {
 		t.Error("fragment must not contain the page layout")
 	}
@@ -1230,6 +4335,7 @@ func TestStaticAssets(t *testing.T) {
 		"static/svg/dashboard.svg", "static/svg/clients.svg", "static/svg/server.svg",
 		"static/svg/monitoring.svg", "static/svg/settings.svg", "static/svg/logout.svg",
 		"static/svg/sun.svg", "static/svg/moon.svg", "static/svg/display.svg",
+		"static/svg/trash.svg",
 	}
 	for _, name := range must {
 		info, err := fs.Stat(assets, name)
@@ -1292,4 +4398,1083 @@ func TestNormalizeTheme(t *testing.T) {
 			t.Errorf("NormalizeTheme(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// --- Поправки после визуального обзора (P2) ---
+
+// extractEventList — единственный список событий дашборда: он заменяет
+// прежние блоки «Требует внимания» / «Последние события».
+func extractEventList(t *testing.T, html string) string {
+	t.Helper()
+	at := strings.Index(html, `class="events event-list"`)
+	if at < 0 {
+		t.Fatalf("event list not found")
+	}
+	start := strings.LastIndex(html[:at], "<ul")
+	end := strings.Index(html[at:], "</ul>")
+	if start < 0 || end < 0 {
+		t.Fatalf("event list is not closed")
+	}
+	return html[start : at+end+len("</ul>")]
+}
+
+// TestDashboardEventsPreserveOrder — события живут в одном компактном списке,
+// сохраняя порядок источника и понятные метки severity.
+func TestDashboardEventsPreserveOrder(t *testing.T) {
+	s := newSite(t)
+	render := func(data DashboardData) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.RenderFragment(&sb, "dashboard-status", data.Lang, data); err != nil {
+			t.Fatalf("RenderFragment: %v", err)
+		}
+		return sb.String()
+	}
+	warning := "порог quota"
+	fail := "ошибка применения"
+	info := "клиент создан"
+
+	t.Run("new-info-before-old-warning-and-error", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangRU)
+		// Это именно порядок от ListEvents: новое info перед старыми
+		// warning/error; шаблон не должен сортировать по severity.
+		data.Events = []EventItem{
+			{Ts: time.Date(2026, 11, 23, 21, 8, 0, 0, time.UTC), Severity: "info", Message: info},
+			{Ts: time.Date(2026, 11, 23, 21, 6, 0, 0, time.UTC), Severity: "warning", Message: warning},
+			{Ts: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC), Severity: "error", Message: fail},
+		}
+		html := render(data)
+		events := extractEventList(t, html)
+		mustContain(t, "events/single-list", events,
+			[]string{warning, fail, info, "Предупреждение", "Ошибка", "Инфо"})
+		for _, msg := range []string{warning, fail, info} {
+			if n := strings.Count(events, msg); n != 1 {
+				t.Errorf("%q rendered %d times in the single event list, want 1", msg, n)
+			}
+		}
+		if !(strings.Index(events, info) < strings.Index(events, warning) &&
+			strings.Index(events, warning) < strings.Index(events, fail)) {
+			t.Error("events must preserve the input newest-first order")
+		}
+		for _, gone := range []string{`class="attention-block"`, `class="events-block"`} {
+			if strings.Contains(html, gone) {
+				t.Errorf("duplicate event block still present: %s", gone)
+			}
+		}
+	})
+
+	t.Run("new-warning-and-error-before-old-info", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Events = []EventItem{
+			{Severity: "warning", Message: "new warning"},
+			{Severity: "error", Message: "new error"},
+			{Severity: "info", Message: "old info"},
+		}
+		events := extractEventList(t, render(data))
+		if !(strings.Index(events, "new warning") < strings.Index(events, "new error") &&
+			strings.Index(events, "new error") < strings.Index(events, "old info")) {
+			t.Error("warning/error events must not move ahead of newer/older events")
+		}
+	})
+
+	t.Run("unknown-severity-kept", func(t *testing.T) {
+		data := sampleDashboard(i18n.LangEN)
+		data.Events = []EventItem{{Severity: "notice", Message: "unexpected event"}}
+		events := extractEventList(t, render(data))
+		mustContain(t, "events/unknown-severity", events, []string{"notice", "unexpected event"})
+	})
+
+	t.Run("empty-localized", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangEN, i18n.LangRU} {
+			data := sampleDashboard(lang)
+			data.Events = nil
+			html := render(data)
+			mustContain(t, "events/empty/"+lang, html, []string{
+				i18n.T(lang, "dash.events_empty"),
+			})
+			if strings.Contains(html, `class="events event-list"`) {
+				t.Errorf("%s: empty journal must not render an empty event list", lang)
+			}
+		}
+	})
+}
+
+// TestDashboardSingleMonitoringLink — ссылка «Мониторинг →» на дашборде одна:
+// в шапке страницы; панель трафика дубликат больше не несёт (в каркасе остаётся
+// только пункт навигации sidebar).
+func TestDashboardSingleMonitoringLink(t *testing.T) {
+	s := newSite(t)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		var sb strings.Builder
+		if err := s.Render(&sb, PageDashboard, lang, sampleDashboard(lang)); err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		if n := strings.Count(sb.String(), `href="/monitoring"`); n != 2 {
+			t.Errorf("%s: dashboard href=\"/monitoring\" = %d, want 2 (sidebar nav + page header)", lang, n)
+		}
+	}
+	var fb strings.Builder
+	if err := s.RenderFragment(&fb, "dashboard-status", i18n.LangRU, sampleDashboard("ru")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(fb.String(), `href="/monitoring"`) {
+		t.Error("dashboard-status fragment must not carry a second Мониторинг link")
+	}
+}
+
+// TestDashboardStatusStripNotFactBand — вместо health-band/fact-strip
+// дашборд несёт одну плотную полосу состояния: health dot + interface,
+// endpoint/port, клиенты, скорости и свежесть в одной строке.
+func TestDashboardStatusStripNotFactBand(t *testing.T) {
+	var sb strings.Builder
+	if err := newSite(t).RenderFragment(&sb, "dashboard-status", i18n.LangRU, sampleDashboard("ru")); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	if !strings.Contains(html, `class="dash-status-strip"`) {
+		t.Error("dashboard status strip is missing")
+	}
+	for _, gone := range []string{`class="health-band"`, `class="fact-strip`, `dash-stack"><section class="card`} {
+		if strings.Contains(html, gone) {
+			t.Errorf("old dashboard band still present: %s", gone)
+		}
+	}
+
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	i := strings.Index(css, ".dash-status-strip {")
+	if i < 0 {
+		t.Fatal(".dash-status-strip rule missing from panel.css")
+	}
+	rule := css[i:]
+	if j := strings.Index(rule, "}"); j > 0 {
+		rule = rule[:j]
+	}
+	if !strings.Contains(rule, "border: 1px solid var(--border)") {
+		t.Errorf(".dash-status-strip must stay a hairline surface, got rule: %s", rule)
+	}
+}
+
+// TestMonitoringCellDataLabels — карточный режим ≤639px: каждая ячейка строки
+// клиента и <template id="mon-row-template"> несут data-label своей колонки
+// (JS-строки создаются клоном шаблона); пустая строка остаётся colspan-ячейкой.
+func TestMonitoringCellDataLabels(t *testing.T) {
+	keys := map[string]string{
+		"client":    "monitoring.col_client",
+		"status":    "clients.col.status",
+		"handshake": "monitoring.col_last_handshake",
+		"traffic":   "monitoring.col_traffic",
+		"speed":     "monitoring.col_speed",
+	}
+	data := sampleMonitoring(i18n.LangRU)
+	html := renderMonitoringPage(t, data)
+	want := len(data.Clients) + 1 // серверные строки + шаблон
+	for name, key := range keys {
+		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
+		if n := strings.Count(html, attr); n != want {
+			t.Errorf("%s: %s appears %d times, want %d (rows + template)", name, attr, n, want)
+		}
+	}
+	tpl := extractIDBlock(t, html, "mon-row-template", "</template>")
+	for name, key := range keys {
+		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
+		if !strings.Contains(tpl, attr) {
+			t.Errorf("row template lacks %s for %s", attr, name)
+		}
+	}
+	if !strings.Contains(html, `<td class="empty" colspan="5">`) {
+		t.Error("empty row must stay a colspan cell without a column label")
+	}
+	// Английская вёрстка несёт переведённые метки.
+	enHTML := renderMonitoringPage(t, sampleMonitoring(i18n.LangEN))
+	for _, key := range keys {
+		attr := `data-label="` + i18n.T(i18n.LangEN, key) + `"`
+		if !strings.Contains(enHTML, attr) {
+			t.Errorf("EN page lacks %s", attr)
+		}
+	}
+}
+
+// TestPanelCSSResponsiveNavAndCards — после визуального обзора: иконочный
+// брейкпоинт навигации поднят до 519px (подписи 520–639px, обрезка ниже),
+// таблица мониторинга получила карточные правила в блоке ≤639px, health band
+// не тянет карточную поверхность.
+func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	// mediaBlock — тело блока @media с указанным условием до следующего @media.
+	mediaBlock := func(from int, cond string) string {
+		i := strings.Index(css[from:], cond)
+		if i < 0 {
+			t.Fatalf("%q not found after offset %d", cond, from)
+		}
+		start := from + i + len(cond)
+		rest := css[start:]
+		if j := strings.Index(rest, "@media"); j >= 0 {
+			return rest[:j]
+		}
+		return rest
+	}
+
+	// Иконочный режим: подписи скрыты clip-техникой (остаются доступным именем).
+	block519 := mediaBlock(0, "@media (max-width: 519px)")
+	for _, want := range []string{".nav-label", "clip: rect(0 0 0 0)", ".nav-item"} {
+		if !strings.Contains(block519, want) {
+			t.Errorf("519px icon-only block lacks %q", want)
+		}
+	}
+	// Старый порог 379px больше не управляет подписями навигации.
+	block379 := mediaBlock(0, "@media (max-width: 379px)")
+	if strings.Contains(block379, ".nav-label") {
+		t.Error("nav labels must not be driven by the 379px breakpoint anymore")
+	}
+
+	// Карточки мониторинга живут именно в последнем блоке ≤639px.
+	cardBlock := mediaBlock(0, "@media (max-width: 639px)")
+	cardBlock2 := mediaBlock(strings.Index(css, "@media (max-width: 639px)")+1, "@media (max-width: 639px)")
+	for _, want := range []string{
+		"#mon-clients thead",
+		"display: none",
+		"content: attr(data-label)",
+		"#mon-clients td[data-label]::before",
+		"#mon-clients td.client-cell::before { content: none; }",
+		"#mon-clients tr {",
+		"#mon-clients td {",
+		".mon-table-wrap { overflow-x: hidden; }",
+	} {
+		if !strings.Contains(cardBlock2, want) {
+			t.Errorf("mobile card block lacks %q", want)
+		}
+	}
+	if strings.Contains(cardBlock, "#mon-clients") {
+		t.Error("monitoring card rules must live in the last 639px block, not the top-level mobile block")
+	}
+}
+
+// TestClientsQRDialogCacheBust — opening the QR dialog always requests a fresh
+// image, so a changed server endpoint is not masked by the previous QR image;
+// QR/VPN/export fetch paths opt out of the HTTP cache.
+func TestClientsQRDialogCacheBust(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	mustContain(t, "clients/qr-cache-bust", src, []string{
+		`qrImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();`,
+	})
+	if strings.Contains(src, `if (qrImg) qrImg.src = url;`) {
+		t.Error("QR dialog must not reuse the previous image URL")
+	}
+	if n := strings.Count(src, "cache: 'no-store'"); n < 3 {
+		t.Errorf("clients.js cache:no-store fetch paths = %d, want >= 3 (export, QR, VPN)", n)
+	}
+}
+
+func TestClientsVPNRequestLifecycleGuards(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, want := range []string{
+		"var requestID = ++pendingVPN;",
+		"if (pendingVPN !== requestID) return;",
+		"if (pendingVPN === requestID) setVPNStatus(text || vpnMsg('failed'), true);",
+		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        setVPNStatus(vpnMsg('copied'), false);",
+		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        manualCopy();",
+		"on(vpnDialog, 'close', function () {\n    pendingVPN += 1;",
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store' })",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("VPN request lifecycle lacks guard %q", want)
+		}
+	}
+}
+
+func TestClientsVPNRequestBehavior(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const nodes = {};
+function element(attrs={}) {
+  const classes=new Set();
+  return {value:'', textContent:'', hidden:false, attrs, listeners:{}, classList:{add(v){classes.add(v);},remove(v){classes.delete(v);},contains(v){return classes.has(v);}},
+    getAttribute(k){return this.attrs[k] ?? null;},
+    addEventListener(k,fn){this.listeners[k]=fn;},
+    showModal(){this.open=true;}, close(){this.open=false;this.listeners.close?.();},
+    focus(){}, select(){}, querySelectorAll(){return [];}, querySelector(){return null;}};
+}
+const dialog = nodes['vpn-dialog'] = element({'data-loading':'Loading','data-copied':'Copied','data-manual':'Manual','data-failed':'Failed'});
+const linkField = nodes['vpn-link'] = element();
+const status = nodes['vpn-status'] = element();
+const copyButton = nodes['vpn-copy'] = element();
+const document = {listeners:{}, getElementById(id){return nodes[id] || null;},
+  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}, execCommand(){fallbackCopies++;fallbackValues.push(linkField.value);return true;}};
+let fallbackCopies=0, clipboardCalls=[], requests=[], fallbackValues=[];
+const fakeNavigator={clipboard:{writeText(text){
+  const d=deferred(); clipboardCalls.push({text,...d}); return d.promise;
+}}};
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+function fetch(url,options){
+  if(options.cache!=='no-store'||options.credentials!=='same-origin') throw Error('VPN fetch options changed');
+  const d=deferred();requests.push({url,options,resolve:d.resolve,reject:d.reject});return d.promise;
+}
+new Function('document','window','fetch','navigator',src)(document,{},fetch,fakeNavigator);
+const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+function open(url){const a={getAttribute(k){return k==='data-vpn'?url:null;}};let prevented=false;
+ const event={target:{closest(selector){return selector==='[data-vpn]'?a:null;}},preventDefault(){prevented=true;}};
+ document.listeners.click.forEach(fn=>fn(event));
+ if(!prevented)throw Error('dialog open did not intercept VPN link');
+}
+function response(text){return {ok:true,text:()=>Promise.resolve(text)};}
+function failure(text){return {ok:false,text:()=>Promise.resolve(text)};}
+function check(ok,msg){if(!ok)throw Error(msg);}
+let stage='start';
+(async()=>{
+ // Same client, changed server endpoint, newer response wins; an older late result
+ // must neither replace displayed content nor initiate a clipboard write.
+ stage='same-url'; open('/clients/a/vpn'); open('/clients/a/vpn');
+ check(requests.length===2&&requests.every(r=>r.options.cache==='no-store'),'same-client requests/no-store');
+ requests[1].resolve(response('vpn://new-endpoint')); await flush();
+ check(linkField.value==='vpn://new-endpoint'&&clipboardCalls[0].text==='vpn://new-endpoint','new response not displayed/copied');
+ requests[0].resolve(response('vpn://old-endpoint')); await flush();
+ check(linkField.value==='vpn://new-endpoint'&&clipboardCalls.length===1,'late old success replaced/copied');
+ clipboardCalls[0].resolve(); await flush();
+
+ // Reverse completion order: latest opening remains authoritative even if it
+ // completes first and the earlier request subsequently succeeds/fails.
+  stage='reverse-order'; open('/clients/a/vpn'); open('/clients/a/vpn');
+ check(requests.length===4,'second request pair missing: '+requests.length);
+ requests[3].resolve(response('vpn://latest')); await flush();
+ check(clipboardCalls.length===2,'second accepted response was not copied');
+ requests[2].resolve(response('vpn://earlier')); await flush();
+  check(linkField.value==='vpn://latest'&&clipboardCalls.length===2&&clipboardCalls[1]?.text==='vpn://latest','reverse completion accepted stale response '+JSON.stringify({value:linkField.value,copies:clipboardCalls.map(c=>c.text)}));
+
+ // Closing invalidates pending success/error; opening another client's export
+ // also supersedes the first client's pending request.
+  stage='close-client'; dialog.close(); open('/clients/a/vpn'); dialog.close();
+ requests[4].resolve(response('vpn://closed')); await flush();
+ check(linkField.value===''&&clipboardCalls.length===2,'closed response had UI/clipboard effect');
+  stage='different-client'; open('/clients/a/vpn'); open('/clients/b/vpn');
+ requests[5].resolve(failure('old error')); await flush();
+ check(status.textContent==='Loading','old error replaced current loading status');
+ requests[6].resolve(response('vpn://client-b')); await flush();
+  check(linkField.value==='vpn://client-b'&&clipboardCalls.length===3&&clipboardCalls[2].text==='vpn://client-b','different client response mismatch: '+JSON.stringify({value:linkField.value,copies:clipboardCalls.map(c=>c.text),status:status.textContent}));
+
+ // Clipboard completion/rejection after superseding or close must not update
+ // status or invoke manual copy. Already-issued writeText cannot be recalled.
+  stage='clipboard'; open('/clients/a/vpn'); requests[7].resolve(response('vpn://pending-copy')); await flush();
+  const copiesBefore=clipboardCalls.length;
+ open('/clients/b/vpn'); clipboardCalls[copiesBefore-1].reject(Error('late clipboard rejection')); await flush();
+ check(fallbackCopies===0&&status.textContent==='Loading'&&linkField.value==='','stale clipboard rejection invoked fallback/changed UI');
+ requests[8].resolve(response('vpn://current')); await flush();
+  const currentStatus=status.textContent; clipboardCalls[copiesBefore].reject(Error('current clipboard rejection')); await flush();
+  check(fallbackCopies===1&&status.textContent==='Copied','current clipboard rejection did not use manual fallback');
+  stage='manual-copy';
+  open('/clients/a/vpn'); requests[9].resolve(response('vpn://manual-a')); await flush();
+  copyButton.listeners.click();
+  const manualA=clipboardCalls.length-1;
+  check(clipboardCalls[manualA].text==='vpn://manual-a','manual copy payload did not use active link');
+  dialog.close(); open('/clients/b/vpn'); requests[10].resolve(response('vpn://manual-b')); await flush();
+  const statusBeforeManualResolve=status.textContent;
+  clipboardCalls[manualA].resolve(); await flush();
+  check(status.textContent===statusBeforeManualResolve,'closed manual-copy success changed reopened client status');
+  copyButton.listeners.click();
+  const manualB=clipboardCalls.length-1;
+  check(clipboardCalls[manualB].text==='vpn://manual-b','same-client manual copy payload did not use active link');
+  dialog.close(); open('/clients/b/vpn'); requests[11].resolve(response('vpn://manual-b-reopened')); await flush();
+  const statusBeforeManualReject=status.textContent, fallbackBeforeManualReject=fallbackCopies;
+  clipboardCalls[manualB].reject(Error('closed manual clipboard rejection')); await flush();
+  check(status.textContent===statusBeforeManualReject&&fallbackCopies===fallbackBeforeManualReject,'closed manual-copy rejection changed reopened same-client status or invoked fallback');
+  copyButton.listeners.click();
+  const currentManual=clipboardCalls.length-1;
+  check(clipboardCalls[currentManual].text==='vpn://manual-b-reopened','current manual copy payload mismatch');
+  clipboardCalls[currentManual].resolve(); await flush();
+  check(status.textContent==='Copied','current manual-copy success did not update status');
+  copyButton.listeners.click();
+  const currentManualReject=clipboardCalls.length-1;
+  clipboardCalls[currentManualReject].reject(Error('current manual clipboard rejection')); await flush();
+  check(fallbackCopies===fallbackBeforeManualReject+1&&status.textContent==='Copied'&&fallbackValues[fallbackValues.length-1]==='vpn://manual-b-reopened','current manual-copy rejection did not fallback on active link');
+
+  stage='fetch-rejection';
+  open('/clients/a/vpn'); const staleRejected=requests.length-1;
+  open('/clients/b/vpn'); requests[staleRejected].reject(Error('stale fetch rejection')); await flush();
+  check(status.textContent==='Loading','stale fetch rejection changed current dialog status');
+  requests[requests.length-1].reject(Error('current fetch rejection')); await flush();
+  check(status.textContent==='Failed'&&status.classList.contains('is-error'),'current fetch rejection did not show failure');
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('vpn://close-pending-copy')); await flush();
+  const closeIndex=clipboardCalls.length-1, statusAtClose=status.textContent;
+  dialog.close(); clipboardCalls[closeIndex].resolve(); await flush();
+  check(status.textContent===statusAtClose,'closed clipboard success changed status');
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('vpn://late-reject')); await flush();
+  const rejectIndex=clipboardCalls.length-1;
+  open('/clients/b/vpn'); clipboardCalls[rejectIndex].reject(Error('superseded clipboard rejection')); await flush();
+  requests[requests.length-1].resolve(response('vpn://latest-client')); await flush();
+  const finalIndex=clipboardCalls.length-1, finalStatus=status.textContent;
+  dialog.close(); clipboardCalls[finalIndex].reject(Error('closed clipboard rejection')); await flush();
+ check(fallbackCopies===fallbackBeforeManualReject+1&&status.textContent===finalStatus,'closed clipboard rejection invoked fallback/changed status');
+ check(clipboardCalls.every(c=>c.text.startsWith('vpn://')),'unexpected clipboard payload');
+})().catch(err=>{console.error(stage,err);process.exitCode=1;});
+`
+	input, err := json.Marshal(map[string]string{"src": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", script)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("VPN request behavior: %v\n%s", err, out)
+	}
+}
+
+func TestClientsQRRequestBehavior(t *testing.T) {
+	node := requireNode(t)
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const {src}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const nodes={};
+function element(attrs={}) {
+  return {attrs,hidden:false,textContent:'',listeners:{},parentNode:null,
+    getAttribute(k){return k==='src'?(this.src??null):(this.attrs[k]??null);},addEventListener(k,fn){this.listeners[k]=fn;},
+    cloneNode(){const copy=element({...this.attrs});copy.parentNode=this.parentNode;return copy;},showModal(){this.open=true;},close(){this.open=false;this.listeners.close?.();}};
+}
+const dialog=nodes['qr-dialog']=element();
+let current=nodes['qr-dialog-img']=element({id:'qr-dialog-img',alt:'QR',width:'240','aria-label':'QR image','data-fallback':'Localized fallback'});
+const imageParent={replaceChild(next,previous){next.parentNode=this;previous.parentNode=null;current=next;nodes['qr-dialog-img']=next;}};
+current.parentNode=imageParent;
+const error=nodes['qr-error']=element({'data-fallback':'Localized fallback'}); error.hidden=true;
+const document={listeners:{},getElementById(id){return nodes[id]||null;},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}};
+function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject};}
+const requests=[];
+function fetch(url,options){if(options.cache!=='no-store'||options.credentials!=='same-origin')throw Error('QR fetch options changed');const d=deferred();requests.push({url,options,...d});return d.promise;}
+new Function('document','window','fetch','navigator',src)(document,{},fetch,{});
+const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+function check(v,m){if(!v)throw Error(m);}
+function click(url){const a={getAttribute(k){return k==='data-qr'?url:null;}};let prevented=false;
+ const ev={target:{closest(s){return s==='[data-qr]'?a:null;}},preventDefault(){prevented=true;}};
+ document.listeners.click.forEach(fn=>fn(ev));return prevented;}
+function response(text){return {text:()=>Promise.resolve(text)};}
+let stage='start';
+(async()=>{
+ stage='open-A';check(click('/clients/a/qr'),'QR link did not open dialog');
+ check(current.attrs.id==='qr-dialog-img'&&current.attrs.alt==='QR'&&current.attrs.width==='240'&&current.attrs['aria-label']==='QR image','replacement lost image attributes');
+ check(current.src.startsWith('/clients/a/qr?t=')&&requests.length===0,'fresh cache-busted image request missing');
+ // Exercise actual image error -> pending diagnostic -> close/reopen same client.
+ stage='error-fetch-same-client';
+ let old=current; old.listeners.error();
+ check(requests.length===1&&requests[0].url===old.src,'image error did not fetch its actual source: '+JSON.stringify({n:requests.length,url:requests[0]?.url,src:old.src,keys:Object.keys(old.listeners)}));
+ dialog.close();click('/clients/a/qr');old=current;
+ requests[0].resolve(response('stale diagnostic'));await flush();
+ check(error.hidden&&error.textContent===''&&!current.hidden,'stale same-client result changed new dialog');
+ // Different client; both a late resolve and rejection must be inert.
+ stage='error-fetch-other-client';
+ old=current;old.listeners.error();check(requests.length===2,'second diagnostic missing');
+ click('/clients/b/qr');requests[1].reject(Error('stale network error'));await flush();
+ check(error.hidden&&!current.hidden,'stale rejection changed new dialog');
+ // A queued error event dispatched on the detached old image must not launch
+ // a fetch or affect the current image.
+ stage='late-old-image-error';
+ old.listeners.error();check(requests.length===2&&error.hidden&&!current.hidden,'old image event affected current opening');
+ // Active failure displays server text; active success clears/hides error.
+ stage='active-error';
+ current.listeners.error();check(requests.length===3&&requests[2].options.cache==='no-store','active image error did not no-store fetch');
+ requests[2].resolve(response('active diagnostic'));await flush();
+ check(error.textContent==='active diagnostic'&&!error.hidden&&current.hidden,'active diagnostic was not displayed');
+ stage='active-success';
+ click('/clients/a/qr');check(error.hidden&&!current.hidden,'reopen did not clear prior error');
+ const before=requests.length;current.listeners.error();requests[before].resolve(response(''));await flush();
+ check(error.textContent==='Localized fallback'&&!error.hidden&&current.hidden,'empty active diagnostic did not use localized fallback');
+ // URL with an existing query preserves endpoint parameters and uses & cache bust.
+ stage='query-cache-bust';
+ click('/clients/a/qr?endpoint=current');
+ check(current.src.startsWith('/clients/a/qr?endpoint=current&t=')&&current.src!==old.src,'query endpoint/cache bust mismatch');
+ // Without a dialog, click remains ordinary navigation (non-JS fallback).
+ stage='no-dialog-fallback';
+ dialog.showModal=null;
+ const navigated=click('/clients/fallback/qr');
+ check(!navigated,'missing dialog prevented ordinary QR link navigation');
+})().catch(err=>{console.error(stage,err);process.exitCode=1;});
+`
+	input, err := json.Marshal(map[string]string{"src": string(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "-e", script)
+	cmd.Stdin = strings.NewReader(string(input))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("QR request behavior: %v\n%s", err, out)
+	}
+}
+
+// TestClientsJSNoInnerHTML — P3: clients.js пишет в DOM только через
+// textContent/созданные узлы; innerHTML с серверными данными запрещён.
+// Ростер, сортировка, выбранные и data-confirm остаются в рабочем наборе.
+func TestClientsJSNoInnerHTML(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, forbidden := range []string{"innerHTML", "insertAdjacentHTML", "outerHTML"} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("clients.js must not use %s with server data", forbidden)
+		}
+	}
+	for _, want := range []string{
+		"textContent", "createElement", "clients-roster", "data-client-row",
+		"clients-sort", "clients-selected", "indeterminate",
+		"data-confirm", "data-export", "data-qr", "data-vpn",
+		"clients-reset", "data-open-create",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("clients.js lacks %q", want)
+		}
+	}
+}
+
+// TestPanelCSSClientsRoster — компактный ростер, touch-цели, контрастные
+// токены и card-брейкпоинт ≤767px (компактная строка — от 768px).
+func TestPanelCSSClientsRoster(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".roster {", ".client-row {", ".row-summary {",
+		"--client-cols:", "grid-template-columns: var(--client-cols);",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px; line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  min-width: 0;\n}",
+		".traffic-disclosure[open] {",
+		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
+		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
+		".traffic-disclosure > summary:focus-visible {",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
+		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
+		".create-client > summary", ".bulk-danger-body {",
+		// WCAG 2.2 compact targets.
+		".btn-sm { min-height: 24px;",
+		".row-check {", "min-width: 24px; min-height: 24px;",
+		".bulk-check {", "min-height: 24px; cursor: pointer;",
+		".ack-row { min-height: 24px; padding-block: 2px;",
+		".hpk-risk > summary {", "min-height: 24px; padding-block: 4px;",
+		".server-chip a {", "min-height: 24px; padding-inline: 0;",
+		".adv-summary { min-height: 24px;",
+		".flash-close {", ".qr-thumb {",
+		".row-delivery .btn {", "min-width: 24px; min-height: 24px;",
+		// Contrast token choices for labels on --bg/--surface-2.
+		".btn-ghost { color: var(--text); }",
+		".nav-item { color: var(--text); }",
+		".who { color: var(--text); }",
+		".sub, .page-lede { color: var(--text); }",
+		".state-note { color: var(--text); }",
+		".hint, .stub-note { color: var(--text); }",
+		".system-hint { color: var(--text); }",
+		".system-facts dt, .manage-facts dt { color: var(--text); }",
+		".clients-panel .row-manage > summary { color: var(--text); }",
+		".clients-panel .field-hint { color: var(--text); }",
+		".ack-block .field-hint { color: var(--text); }",
+		".hpk-risk .field-hint { color: var(--text); }",
+		".settings-restore .field-hint { color: var(--text); }",
+		// 768–860px: компактная строка с уплотнённым ростером — блок и его
+		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
+		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks required rule %q", want)
+		}
+	}
+	if strings.Contains(css, ".clients-table") || strings.Contains(css, ".sort-btn") {
+		t.Error("table-era clients rules must be gone with the 12-column table")
+	}
+
+	// Карточный clients-блок ≤767px: карточная раскладка строки,
+	// скрытая шапка, без горизонтального скролла; компактная строка — от 768px.
+	at := strings.LastIndex(css, "@media (max-width: 767px)")
+	if at < 0 {
+		t.Fatal("clients responsive block @media (max-width: 767px) missing")
+	}
+	rest := css[at:]
+	end := len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block := rest[:end]
+	for _, want := range []string{
+		".roster-head { display: none; }",
+		"grid-template-columns: 24px minmax(0, 1fr) auto;",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
+		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("767px clients block lacks %q", want)
+		}
+	}
+	for _, foreign := range []string{"#mon-clients", ".nav-item", ".health-band"} {
+		if strings.Contains(block, foreign) {
+			t.Errorf("767px clients block must not manage %s", foreign)
+		}
+	}
+	if !strings.Contains(css, ".roster-head {\n  display: grid;") {
+		t.Error("desktop roster header must stay display:grid above 767px")
+	}
+
+	// Режим карточек запрещён шире 767px: от 768px (включая 768–860) действует
+	// компактная строка, card-правила не должны вытекать в блоки ≥768px.
+	outside := css[:at] + css[at+len(block):]
+	for _, card := range []string{
+		".roster-head { display: none; }",
+		"--client-cols: 24px minmax(0, 1fr) auto;",
+		"grid-area: traffic;", "grid-area: actions;",
+	} {
+		if strings.Contains(outside, card) {
+			t.Errorf("card-mode rule %q must stay inside the ≤767px block", card)
+		}
+	}
+}
+
+// TestPanelCSSBulkPopoverAndManageLayout — bulk delete is an absolute popover
+// (no bulk-bar growth / row shift); row manage uses the compact 1/2/3-column
+// rhythm with side-by-side limit/quota fields and 24px actions.
+func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".bulk-bar {\n  position: relative;",
+		".bulk-danger { position: static; }",
+		".bulk-danger-body {\n  position: absolute;",
+		"top: calc(100% + 4px);",
+		"left: auto;",
+		"right: 0;",
+		"z-index: 10;",
+		"width: min(460px, calc(100vw - 28px));",
+		"flex-basis: auto;",
+		"margin-top: 0;",
+		"box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);",
+		".manage-body {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);",
+		"@media (min-width: 1024px) {\n  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
+		"@media (min-width: 1440px) {\n  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }",
+		".manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }",
+		".manage-title {\n  color: var(--text);\n  font-size: 12px; font-weight: 600;",
+		"text-transform: none; letter-spacing: normal;",
+		".manage-block .input { min-height: 32px; }",
+		".manage-block .btn { min-height: 24px;",
+		".row-delete {",
+		".row-delete .ic { width: 14px; height: 14px; }",
+		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
+		".quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }",
+		".quota-bar-err::-moz-progress-bar { background: var(--err); }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks bulk/manage compact rule %q", want)
+		}
+	}
+	if strings.Contains(css, ".quota-flag") || strings.Contains(css, ".manage-danger") {
+		t.Error("removed quota flags/manage danger CSS must be gone")
+	}
+}
+
+// TestCompactTypographyAndStrip — structural typography for the compact
+// dashboard/clients/monitoring surfaces: one scale for mono values, wider
+// handshake column (no HANDSHAKE/TRAFFIC collision), no 0.92em mono shrink.
+func TestCompactTypographyAndStrip(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		"--client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px;",
+		".roster-head {\n  display: grid;\n  grid-template-columns: var(--client-cols);\n  gap: 0 9px;\n  padding: 5px 0;",
+		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
+		".row-handshake .mono { font-size: 1em; }",
+		".row-delivery .mono { font-size: max(12px, 1em); }",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
+		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
+		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",
+		".quota-percent {\n  grid-column: 2; grid-row: 1;",
+		".quota-bar { grid-column: 1 / -1;",
+		".limit-rate {\n  color: var(--text); font-size: 1em;",
+		".quota-nums {\n  color: var(--text); font-size: 11px;",
+		".dash-strip-label {\n  color: var(--text-2); font-size: 11px;",
+		".dash-strip-value {\n  font-size: 12px; font-weight: 600;",
+		".dash-status-strip .mono { font-size: 1em; }",
+		".dash-strip-rates .mono { white-space: nowrap; font-size: 12px; }",
+		".dash-strip-when .mono {\n  font-size: 12px;",
+		".mon-strip-label {\n  color: var(--text-2); font-size: 10.5px;",
+		".mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }",
+		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks compact typography rule %q", want)
+		}
+	}
+}
+
+// TestPanelCSSDashboardResources — полоса ресурсов остаётся одной строкой
+// из трёх колонок на всех ширинах; meter — 4px на --surface-2 с --accent;
+// ≤480 меняется только padding/gap, без перехода в стек.
+func TestPanelCSSDashboardResources(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".dash-resources {\n  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 0 16px;\n  padding: 8px 12px;\n  background: var(--surface);\n}",
+		".dash-resource-total {\n  color: var(--text-2); font-size: 11px; line-height: 1.2;\n  font-variant-numeric: tabular-nums;\n  min-width: 0;\n  white-space: normal; overflow-wrap: anywhere;\n}",
+		".dash-resource-head {\n  display: flex; align-items: baseline; justify-content: flex-start;\n  gap: 8px; min-width: 0; line-height: 1.2;\n}",
+		".dash-resource-meter {\n  display: block; width: 100%; height: 4px; margin: auto 0 0;",
+		"background: var(--surface-2);\n  overflow: hidden;",
+		".dash-resource-meter::-webkit-progress-value { background: var(--accent); }",
+		".dash-resource-meter::-moz-progress-bar { background: var(--accent); }",
+		"@media (max-width: 480px) {\n  .dash-resources { gap: 0 8px; padding: 8px 10px; }\n}",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks dashboard resources rule %q", want)
+		}
+	}
+	if strings.Contains(css, ".dash-resources { display: block") ||
+		strings.Contains(css, ".dash-resources { grid-template-columns: minmax(0, 1fr)") {
+		t.Error("resource band must stay a 3-column grid at every width")
+	}
+	if strings.Contains(css, ".dash-resource-head {\n  display: flex; align-items: baseline; justify-content: space-between") {
+		t.Error("resource head must keep label + percent grouped on the left")
+	}
+
+	i := strings.Index(css, ".dash-resources {")
+	if i < 0 {
+		t.Fatal(".dash-resources rule missing from panel.css")
+	}
+	rule := css[i:]
+	if j := strings.Index(rule, "}"); j > 0 {
+		rule = rule[:j]
+	}
+	if !strings.Contains(rule, "background: var(--surface);") {
+		t.Error("resource band must carry the --surface contrast surface")
+	}
+	for _, forbidden := range []string{"border", "radius", "box-shadow"} {
+		if strings.Contains(rule, forbidden) {
+			t.Errorf("resource band surface must not add %q (not a card)", forbidden)
+		}
+	}
+}
+
+// TestPanelCSSServerSettings — P4: CSS Server/Settings: полоса готовности
+// 2×2 на мобильных, сетки форм 1→2 колонки ≥720px, единицы измерения,
+// акцент блока перезапуска и отделённая danger zone; чужие секции серверный
+// мобильный блок не управляет.
+func TestPanelCSSServerSettings(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		".server-chip {",
+		".hpk-row {",
+		".hpk-form {",
+		"grid-template-columns: repeat(4, max-content);",
+		"font-size: 12px; line-height: 1;",
+		"min-height: 24px; padding-inline: 0;",
+		".form-group {",
+		".group-legend {",
+		".server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }",
+		".field-wide { grid-column: 1 / -1; }",
+		".ack-block.is-required .ack-row { font-weight: 600; }",
+		".ack-block.is-dirty {",
+		".settings-page {",
+		".settings-row {",
+		".settings-section {",
+		".settings-section .section-title {",
+		"font-size: 12px; font-weight: 600; line-height: 1.35;",
+		"text-transform: none; letter-spacing: normal;",
+		".settings-section .section-head { align-items: baseline; gap: 3px 12px; margin: 0 0 10px; }",
+		".settings-section .form { gap: 9px; }",
+		".settings-two {",
+		".settings-fields { grid-template-columns: minmax(0, 1fr); gap: 13px 12px; }",
+		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; }",
+		".settings-section .field { gap: 4px; }",
+		".settings-account .settings-fields {",
+		".input-unit {",
+		".input-unit-tag {",
+		".settings-restore .restore-consequence {",
+		".settings-about .kv {",
+		"@media (min-width: 720px)",
+		"@media (min-width: 1024px)",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks server/settings rule %q", want)
+		}
+	}
+
+	// Серверный мобильный блок: чипы и HPK переходят в одну колонку,
+	// без чужих секций.
+	at := strings.LastIndex(css, "@media (max-width: 767px)")
+	if at < 0 {
+		t.Fatal("server responsive block @media (max-width: 767px) missing")
+	}
+	rest := css[at:]
+	end := len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block := rest[:end]
+	for _, want := range []string{
+		".server-chips { grid-column: 1; grid-row: auto; }",
+		".hpk-row { grid-template-columns: minmax(0, 1fr); }",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("server mobile block lacks %q", want)
+		}
+	}
+	if !strings.Contains(css, ".server-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }") {
+		t.Error("server readiness must use two columns at the mobile breakpoint")
+	}
+	for _, foreign := range []string{"#mon-clients", ".nav-item"} {
+		if strings.Contains(block, foreign) {
+			t.Errorf("server mobile block must not manage %s", foreign)
+		}
+	}
+
+	// ≥720px: Server получает две колонки; Settings — компактную пару
+	// account/appearance и две колонки полей на ≥1024px.
+	at720 := strings.Index(css, "@media (min-width: 720px)")
+	if at720 < 0 {
+		t.Fatal("@media (min-width: 720px) missing")
+	}
+	rest = css[at720:]
+	end = len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block = rest[:end]
+	if !strings.Contains(block,
+		".server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }") {
+		t.Error("720px server block must give the basic form two columns")
+	}
+	at1024 := strings.Index(css, "@media (min-width: 1024px)")
+	if at1024 < 0 {
+		t.Fatal("settings @media (min-width: 1024px) block missing")
+	}
+	rest = css[at1024:]
+	end = len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block = rest[:end]
+	for _, want := range []string{
+		".settings-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
+		".settings-row > .settings-section { padding: 0; border-top: 0; }",
+		".settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("1024px settings block lacks %q", want)
+		}
+	}
+}
+
+// TestPanelCSSFramedTextFormat — binding-правила пользователя 2026-12-08
+// (docs §4.1): два класса framed text, в каждом единый формат (карточка «Единый
+// формат рамок: область», выбор «1: два класса, единый формат в каждом»):
+// «пилюли» (.server-chip/.badge/.freshness) — 2px 8px / 1px / 999px / 24px /
+// --type-xs (решение «Д»: без отступления 0 2px; бюджет полосы готовности держат
+// сокращённые подписи чипов в i18n); «сообщения» (.form-error/.flash/.callout/
+// .empty-state) — 1px solid + 3px акцентная полоса слева, радиус --radius-sm,
+// отступ 7px 10px, акцент по семантике типа (info/нейтральное — --accent у
+// .empty-state). «Рамка внутри рамки» недопустима: у текста в рамке ровно одна
+// рамка — .server-chips/.ack-block и группа контейнеров
+// (.mon-strip, .auth-card, HPK-диалог, QR-диалог, .diag-details, .server-basic,
+// .adv-details, .create-client[open], .danger-zone/restore) без обрамления,
+// а create-форма держит композицию с списком фоном, а не рамкой.
+func TestPanelCSSFramedTextFormat(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	mustContain(t, "framed-text-format", css, []string{
+		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+		".form-error, .flash, .callout, .empty-state {\n  border-width: 1px;\n  border-left-width: 3px;\n  border-style: solid;\n  border-radius: var(--radius-sm);\n  padding: 7px 10px;\n}",
+		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
+		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
+		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
+		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
+		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",
+		".form-error {\n  border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));\n  border-left: 3px solid var(--err);",
+	})
+	if strings.Contains(css, ".server-chip { padding: 0 2px; }") {
+		t.Fatal("chip padding exception is back: framed text format must stay uniform 2px 8px")
+	}
+}
+
+// TestAccessibilityFixes — правки блокирующих a11y-находок независимого
+// ревью: B1 — фокус/открытые <details> переживают 10-секундный swap
+// #dash-status (контракт polling не менялся, паузы опроса нет); B3 —
+// таблица мониторинга как скроллируемая region с фокус-контуром;
+// B4 — шлюз HPK: видимый обязательный чекбокс и его JS-проводка;
+// N1/N2/N8 — disabled-состояние кнопок, role=status у метки свежести,
+// noscript-скрытие flash-close.
+func TestAccessibilityFixes(t *testing.T) {
+	s := newSite(t)
+
+	t.Run("dash-swap-preservation", func(t *testing.T) {
+		raw, err := fs.ReadFile(assets, "static/js/panel.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(raw)
+		for _, want := range []string{
+			"getElementById('dash-status')", "window.htmx",
+			"htmx:before:swap", "htmx:beforeSwap",
+			"htmx:after:swap", "htmx:afterSwap",
+			"preventScroll", "details[open]", "htmx:after:request",
+			"htmx:error", "ctx.response.raw.status", "ev.preventDefault",
+			"data-dash-refresh-error",
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("panel.js lacks preservation hook %q", want)
+			}
+		}
+		// Опрос не ставится на паузу: контракт hx-trigger/hx-swap не тронут.
+		for _, forbidden := range []string{"clearInterval", "hx-trigger", "hx-swap"} {
+			if strings.Contains(src, forbidden) {
+				t.Errorf("panel.js must not touch the polling contract: %q found", forbidden)
+			}
+		}
+		var pb strings.Builder
+		if err := s.Render(&pb, PageDashboard, i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+			t.Fatal(err)
+		}
+		mustContain(t, "dash/polling-contract", pb.String(), []string{
+			`id="dash-status"`, `hx-get="/dashboard/status"`,
+			`hx-trigger="every 10s"`, `hx-swap="innerHTML"`,
+			`data-dash-refresh-error`, `role="status"`, i18n.T(i18n.LangRU, "dash.refresh_error"),
+		})
+		if strings.Index(pb.String(), `data-dash-refresh-error`) > strings.Index(pb.String(), `id="dash-status"`) {
+			t.Error("refresh failure notice must be outside the HTMX innerHTML target")
+		}
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			var localized strings.Builder
+			if err := s.Render(&localized, PageDashboard, lang, sampleDashboard(lang)); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(localized.String(), i18n.T(lang, "dash.refresh_error")) {
+				t.Errorf("%s dashboard lacks localized refresh failure notice", lang)
+			}
+		}
+		var fb strings.Builder
+		if err := s.RenderFragment(&fb, "dashboard-status", i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(fb.String(), `id="dash-system-summary"`) {
+			t.Error("system details summary must carry a stable id for focus restore")
+		}
+		if strings.Contains(fb.String(), `data-dash-refresh-error`) {
+			t.Error("dashboard status fragment must not replace the persistent refresh failure notice")
+		}
+	})
+
+	t.Run("monitoring-table-region", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			html := renderMonitoringPage(t, sampleMonitoring(lang))
+			want := `class="table-wrap mon-table-wrap" role="region" tabindex="0" aria-label="` +
+				i18n.T(lang, "monitoring.clients") + `"`
+			if !strings.Contains(html, want) {
+				t.Errorf("%s: monitoring table wrapper lacks %q", lang, want)
+			}
+		}
+		raw, err := fs.ReadFile(assets, "static/css/panel.css")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), ".mon-table-wrap:focus-visible") {
+			t.Error("panel.css lacks a visible focus outline for the table region")
+		}
+	})
+
+	t.Run("hpk-confirm-checkbox", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			html := renderServerPage(t, lang, sampleServer(lang))
+			mustContain(t, "hpk-checkbox/"+lang, html, []string{
+				`type="checkbox" name="confirm" value="regenerate" required`,
+				i18n.T(lang, "server.hpk.confirm_ack"),
+			})
+			if strings.Contains(html, `<input type="hidden"`) {
+				t.Errorf("%s: hidden confirm input must be gone", lang)
+			}
+		}
+		// JS-проводка B4: триггер диалога — click regenerate-кнопки (выполняется
+		// до интерактивной проверки required), кнопка диалога отмечает шлюз до
+		// отправки, submit-слушатель остаётся страховкой от нативной отправки
+		// в обход диалога и не блокирует путь открытого диалога.
+		raw, err := fs.ReadFile(assets, "static/js/server.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(raw)
+		for _, want := range []string{
+			`form.querySelector('input[name="confirm"]')`,
+			`form.querySelector('button[type="submit"]')`,
+			`hpkStart.addEventListener('click'`,
+			"checked = true",
+			`typeof dialog.showModal !== 'function' || dialog.open`,
+			`form.addEventListener('submit'`,
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("server.js lacks HPK dialog wiring %q", want)
+			}
+		}
+	})
+
+	t.Run("static-markers", func(t *testing.T) {
+		var sb strings.Builder
+		if err := s.Render(&sb, PageDashboard, i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+			t.Fatal(err)
+		}
+		// N8: без JS кнопка закрытия flash не показывается.
+		mustContain(t, "a11y/static", sb.String(), []string{
+			`<noscript><style>.flash-close{display:none}</style></noscript>`,
+		})
+		html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+		mustContain(t, "a11y/freshness", html, []string{
+			// N2: live-region только на метке — переходы объявляются,
+			// а возраст/time не шумят на каждом цикле опроса.
+			`<span id="mon-freshness-label" role="status" aria-live="polite">`,
+		})
+		if strings.Contains(html, `id="mon-age" role=`) || strings.Contains(html, `id="mon-updated" role=`) {
+			t.Error("age/time cells must not be live regions (polling noise)")
+		}
+		raw, err := fs.ReadFile(assets, "static/css/panel.css")
+		if err != nil {
+			t.Fatal(err)
+		}
+		css := string(raw)
+		for _, want := range []string{
+			".btn:disabled, .btn[disabled]", "cursor: not-allowed", // N1
+			".seg-btn:focus-visible { outline-offset: -2px; }", // N6
+		} {
+			if !strings.Contains(css, want) {
+				t.Errorf("panel.css lacks %q", want)
+			}
+		}
+	})
 }

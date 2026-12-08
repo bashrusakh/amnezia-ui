@@ -22,8 +22,6 @@
 
 </div>
 
-![Раздел «Сервер»: параметры AWG 3.x и текущий конфиг](docs/assets/server.jpg)
-
 ## Зачем это
 
 AmneziaWG — VPN-протокол на базе WireGuard. Панель закрывает повседневную рутину вокруг сервера: клиенты и ключи, конфиги, лимиты, мониторинг и бэкапы. Работает поверх официального AmneziaWG runtime — отдельная инфраструктура не нужна.
@@ -47,28 +45,30 @@ AmneziaWG — VPN-протокол на базе WireGuard. Панель зак�
 
 ## Скриншоты
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/clients.jpg" alt="Список клиентов" width="100%"><br>
-      <sub><b>Клиенты</b> — список, статусы и массовые действия.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/server-settings.jpg" alt="Настройки сервера" width="100%"><br>
-      <sub><b>Сервер</b> — Basic-параметры и текущий конфиг.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/export.jpg" alt="QR-код конфигурации" width="100%"><br>
-      <sub><b>Экспорт</b> — QR-код, <code>.conf</code> и ссылка <code>vpn://</code>.</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/login.jpg" alt="Вход в панель" width="100%"><br>
-      <sub><b>Вход</b> — bootstrap-настройка и сессии.</sub>
-    </td>
-  </tr>
-</table>
+Снимки ниже — RU synthetic fixtures, снятые 4 декабря 2026 и зафиксированные
+коммитом `b9347fc`, не live AWG/E2E. Кадры предшествуют всем изменениям
+видимого UI после фиксации — семи коммитам `4ff4989`…`356fb2f` — и их не
+отражают. Среди отличий: readiness-чипы Сервера — в прежней раскладке и с
+прежними подписями («Конфигурация», «Перезапуск»), удаление клиента — без
+reveal, кнопки `.row-delivery` — 10px, подписи осей графика — 11px, форма
+создания клиента — в шапке страницы, а не в потоке списка, у контейнеров текста
+в рамке ещё есть внешние рамки, у сообщений (`.flash`, `.empty-state`, callout
+блока перезапуска) прежний формат. Полный список видимых изменений этих семи
+коммитов по каждому коммиту, с методикой, hashes и ограничениями — в
+[`docs/ui-measurements.md`](docs/ui-measurements.md) (§5). Для каждого из пяти
+экранов доступны 1440/1024/390px. История Мониторинга отрисована; QR
+thumbnails показывают fixture-изображение с синтетическим payload, а не конфиг
+реального клиента. Это не WCAG-сертификация; production authentication, живое
+сканирование QR, другие браузеры, screen reader и фактический zoom не
+проверялись.
+
+| Страница | RU, 1440px | Другие RU ширины |
+|---|---|---|
+| Обзор | ![Обзор 1440](docs/assets/dashboard.jpg) | [390px](docs/assets/current/dashboard-390-ru.png) · [1024px](docs/assets/current/dashboard-1024-ru.png) |
+| Клиенты | ![Клиенты 1440](docs/assets/clients.jpg) | [390px](docs/assets/current/clients-390-ru.png) · [1024px](docs/assets/current/clients-1024-ru.png) |
+| Сервер | ![Сервер 1440](docs/assets/server.jpg) | [390px](docs/assets/current/server-390-ru.png) · [1024px](docs/assets/current/server-1024-ru.png) |
+| Мониторинг | ![Мониторинг 1440](docs/assets/monitoring.jpg) | [390px](docs/assets/current/monitoring-390-ru.png) · [1024px](docs/assets/current/monitoring-1024-ru.png) |
+| Настройки | ![Настройки 1440](docs/assets/settings.jpg) | [390px](docs/assets/current/settings-390-ru.png) · [1024px](docs/assets/current/settings-1024-ru.png) |
 
 ## Быстрый старт
 

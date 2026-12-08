@@ -1,56 +1,91 @@
 {{define "dashboard-status"}}
-<div class="grid grid-stats">
-  <div class="card stat">
-    <span class="stat-label">{{t "dash.status"}}</span>
-    <span class="stat-value">{{if .Server.InterfaceUp}}<span class="badge badge-ok">{{t "awg.up"}}</span>{{else}}<span class="badge badge-err">{{t "awg.down"}}</span>{{end}}</span>
+{{$iface := .Server.Interface}}{{if not $iface}}{{$iface = "awg0"}}{{end}}
+<div class="dash-stack">
+
+  <div class="dash-status-strip" role="group" aria-label="{{t "dash.status"}}">
+    <span class="status {{if not .Server.InterfaceKnown}}status-stale{{else if .Server.InterfaceUp}}status-ok{{else}}status-absent{{end}}"{{if not .Server.InterfaceKnown}} title="{{t "dash.iface_unknown_cause"}}"{{end}}>
+      {{if not .Server.InterfaceKnown}}{{t "dash.iface_unknown" $iface}}{{else if .Server.InterfaceUp}}{{t "dash.iface_present" $iface}}{{else}}{{t "dash.iface_absent" $iface}}{{end}}
+    </span>
+    <span class="dash-strip-item" title="{{t "dash.clients_total_enabled" .Clients.Total .Clients.Active}}">
+      <span class="dash-strip-label">{{t "monitoring.online"}}</span>
+{{if .Clients.RuntimeOK}}      <span class="dash-strip-value mono">{{.Clients.Online}} / {{.Clients.Total}}</span>
+{{else}}      <span class="dash-strip-muted">{{t "monitoring.no_poll"}}</span>
+{{end}}    </span>
+    <span class="dash-strip-item dash-strip-rates">
+      <span class="sr-only">{{t "dash.speed"}}: </span>
+{{if .Traffic.RateAvailable}}      <span class="mono" title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
+{{else if and (not .Traffic.CountersOK) (not .Traffic.At.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Traffic.At.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span>
+{{else}}      <span class="dash-strip-muted"{{if not .Traffic.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span>
+{{end}}    </span>
+{{if .Traffic.CountersOK}}    <span class="dash-strip-item dash-strip-when">
+      <time class="mono" datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.Traffic.At.Format "15:04:05"}}">{{.Traffic.At.Format "15:04"}}</time>
+    </span>
+{{end}}  </div>
+
+  <div class="dash-resources" role="group" aria-label="{{t "dash.resources"}}">
+    <div class="dash-resource">
+      <div class="dash-resource-head">
+        <span class="dash-resource-label" id="dash-res-cpu">{{t "dash.resources.cpu"}}</span>
+{{if .System.CPU.Available}}        <span class="dash-resource-value">{{.System.CPU.Percent}}%</span>
+{{else}}        <span class="dash-resource-value dash-resource-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></span>
+{{end}}      </div>
+{{if .System.CPU.Available}}      <span class="dash-resource-total">{{if .System.CPU.Cores}}{{t "dash.resources.cores" .System.CPU.Cores}}{{else}}—{{end}}</span>
+      <progress class="dash-resource-meter" max="100" value="{{.System.CPU.Percent}}" aria-labelledby="dash-res-cpu">{{.System.CPU.Percent}}%</progress>
+{{end}}    </div>
+    <div class="dash-resource">
+      <div class="dash-resource-head">
+        <span class="dash-resource-label" id="dash-res-ram">{{t "dash.resources.ram"}}</span>
+{{if .System.RAM.Available}}        <span class="dash-resource-value">{{.System.RAM.Percent}}%</span>
+{{else}}        <span class="dash-resource-value dash-resource-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></span>
+{{end}}      </div>
+{{if .System.RAM.Available}}      <span class="dash-resource-total">{{quotaPair .System.RAM.UsedBytes .System.RAM.TotalBytes}}</span>
+      <progress class="dash-resource-meter" max="100" value="{{.System.RAM.Percent}}" aria-labelledby="dash-res-ram">{{.System.RAM.Percent}}%</progress>
+{{end}}    </div>
+    <div class="dash-resource">
+      <div class="dash-resource-head">
+        <span class="dash-resource-label" id="dash-res-disk">{{t "dash.resources.disk"}}</span>
+{{if .System.Disk.Available}}        <span class="dash-resource-value">{{.System.Disk.Percent}}%</span>
+{{else}}        <span class="dash-resource-value dash-resource-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></span>
+{{end}}      </div>
+{{if .System.Disk.Available}}      <span class="dash-resource-total">{{quotaPair .System.Disk.UsedBytes .System.Disk.TotalBytes}}</span>
+      <progress class="dash-resource-meter" max="100" value="{{.System.Disk.Percent}}" aria-labelledby="dash-res-disk">{{.System.Disk.Percent}}%</progress>
+{{end}}    </div>
   </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.version"}}</span>
-    <span class="stat-value mono">{{if .Server.Version}}{{.Server.Version}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.uptime"}}</span>
-    <span class="stat-value mono">{{uptime .Server.Uptime}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.interface"}}</span>
-    <span class="stat-value mono">{{if .Server.Interface}}{{.Server.Interface}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.endpoint"}}</span>
-    <span class="stat-value mono">{{if .Server.Endpoint}}{{.Server.Endpoint}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "awg.port"}}</span>
-    <span class="stat-value mono">{{if .Server.Port}}{{.Server.Port}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "dash.clients"}}</span>
-    <span class="stat-value">{{t "dash.clients_summary" .Clients.Total .Clients.Active}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "dash.rx"}}</span>
-    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{bytes .Traffic.RXBytes}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "dash.tx"}}</span>
-    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{bytes .Traffic.TXBytes}}{{else}}—{{end}}</span>
-  </div>
-  <div class="card stat">
-    <span class="stat-label">{{t "dash.speed"}}</span>
-    <span class="stat-value mono">{{if .Traffic.CountersOK}}{{speed .Traffic.RxBps}} ↑ · {{speed .Traffic.TxBps}} ↓{{else}}—{{end}}</span>
-  </div>
-</div>
-<section class="card">
-  <h2 class="card-title">{{t "dash.events"}}</h2>
+
+  <section class="card dash-events" aria-labelledby="dash-events-title">
+      <div class="block-head">
+        <h2 class="block-title" id="dash-events-title">{{t "dash.events"}}</h2>
+      </div>
 {{if .Events}}
-  <ul class="events">
+      <ul class="events event-list">
 {{range .Events}}
-    <li class="event event-{{.Severity}}"><time class="event-time mono">{{.Ts.Format "02.01 15:04"}}</time><span class="event-msg">{{.Message}}</span></li>
+        <li class="event event-{{.Severity}}">
+          <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{.Ts.Format "02.01 15:04"}}</time>
+          <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else if eq .Severity "warning"}}{{t "severity.warning"}}{{else if eq .Severity "info"}}{{t "severity.info"}}{{else}}{{.Severity}}{{end}}</span>
+          <span class="event-msg">{{.Message}}</span>
+        </li>
 {{end}}
-  </ul>
+      </ul>
 {{else}}
-  <p class="empty">{{t "dash.events_empty"}}</p>
+      <p class="empty">{{t "dash.events_empty"}}</p>
 {{end}}
-</section>
+  </section>
+
+  <details class="disclosure system-details">
+    <summary id="dash-system-summary">{{t "dash.system"}}</summary>
+    <dl class="kv system-facts">
+      <dt>{{t "awg.version"}}</dt>
+      <dd class="mono">{{if .Server.Version}}{{.Server.Version}}{{else}}—{{end}}</dd>
+      <dt>{{t "dash.panel_process"}}</dt>
+      <dd><span class="mono">{{uptime .Server.Uptime}}</span> <span class="system-hint">{{t "dash.panel_uptime_hint"}}</span></dd>
+      <dt>{{t "awg.interface"}}</dt>
+      <dd class="mono">{{if .Server.Interface}}{{.Server.Interface}}{{else}}—{{end}}</dd>
+      <dt>{{t "awg.port"}}</dt>
+      <dd class="mono">{{if .Server.Port}}{{.Server.Port}}{{else}}—{{end}}</dd>
+      <dt>{{t "awg.endpoint"}}</dt>
+      <dd class="mono mono-wrap">{{if .Server.Endpoint}}{{.Server.Endpoint}} <a class="system-edit" href="/server#endpoint-field">{{t "dash.edit"}}</a>{{else}}{{t "dash.endpoint_unset"}} <a href="/server">{{t "dash.configure"}}</a>{{end}}</dd>
+    </dl>
+  </details>
+
+</div>
 {{end}}

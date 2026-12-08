@@ -156,7 +156,7 @@ func (a *App) handleClientCreate(w http.ResponseWriter, r *http.Request) {
 
 	client, err := a.clients.Create(r.Context(), clients.CreateInput{Name: name, Notes: notes})
 	if err != nil {
-		if errs := clientFormErrors(lang, err); errs != nil {
+		if errs := clientCreateFormErrors(lang, err); errs != nil {
 			a.renderClients(w, r, name, notes, errs)
 			return
 		}
@@ -281,7 +281,7 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 	case len(res.Failed) > 0:
 		level = "warning"
 	}
-	a.setFlash(r, level, tText(lang, "flash.clients_bulk", len(res.Succeeded), res.Requested))
+	a.setFlash(r, level, tText(lang, bulkFlashKey(res), len(res.Succeeded), res.Requested))
 	http.Redirect(w, r, "/clients", http.StatusSeeOther)
 }
 
@@ -430,8 +430,9 @@ func validateClientForm(lang, name string) map[string]string {
 // быть различимы для администратора (ТЗ §13), тексты не содержат деталей
 // конфига (ни raw-значения Address, ни ключей). Известный операционный сбой
 // применения/commit (ErrMutationFailed) → общий _form без деталей причины;
-// специфичные классы (ErrNoConfig и т.п.) проверяются раньше и сохраняют свои
-// сообщения.
+// распознанный класс причины «интерфейс недоступен» (envErrorKey) называет
+// КЛАСС причины, но тоже без сырых деталей команды (ТЗ §13); специфичные
+// классы (ErrNoConfig и т.п.) проверяются раньше и сохраняют свои сообщения.
 func clientFormErrors(lang string, err error) map[string]string {
 	t := func(key string) string { return i18n.T(lang, key) }
 	switch {
@@ -449,12 +450,58 @@ func clientFormErrors(lang string, err error) map[string]string {
 		return map[string]string{"_form": t("flash.error")}
 	case envErrorKey(err) != "":
 		// environment-классы 6.1d (ErrKeygen/ErrServerKeysMissing/ErrConfFormat/
-		// store.ErrRead) — до ErrMutationFailed: цепочка failApply может нести
-		// и класс сбоя, и его причину; показывается причина.
+		// store.ErrRead) и распознанный класс причины «интерфейс недоступен» —
+		// до ErrMutationFailed: цепочка failApply может нести и класс сбоя, и
+		// его причину; показывается причина (класс), без сырых деталей.
 		return map[string]string{"_form": t(envErrorKey(err))}
 	case errors.Is(err, clients.ErrMutationFailed):
 		return map[string]string{"_form": t("err.apply_failed")}
 	default:
 		return nil
 	}
+}
+
+// clientCreateFormErrors — ошибки формы создания: распознанный класс причины
+// «интерфейс недоступен» называет исход операции по решению пользователя
+// («Клиент не создан» — атомарность A7 сохранена); остальные классы — общая
+// классификация clientFormErrors.
+func clientCreateFormErrors(lang string, err error) map[string]string {
+	if errors.Is(err, clients.ErrInterfaceUnavailable) {
+		return map[string]string{"_form": i18n.T(lang, "err.apply_failed_interface_unavailable_create")}
+	}
+	return clientFormErrors(lang, err)
+}
+
+// bulkFlashKey — ключ flash массовой операции (контракт §11.2). По умолчанию —
+// честные счётчики flash.clients_bulk; когда причины ВСЕХ сбоев принадлежат
+// распознанному классу «интерфейс недоступен», сообщение называет класс
+// причины и исход (та же причинная форма, что у
+// err.apply_failed_interface_unavailable*), а счётчики сохраняются. При
+// частичном успехе «Изменения не применены» не утверждается — ложный исход не
+// заявляется. Смешанные/нераспознанные причины → прежние счётчики без имени
+// причины (ложный класс не утверждается).
+func bulkFlashKey(res clients.BulkResult) string {
+	if !bulkIfaceCauseOnly(res) {
+		return "flash.clients_bulk"
+	}
+	if len(res.Succeeded) > 0 {
+		return "flash.clients_bulk_interface_unavailable_partial"
+	}
+	return "flash.clients_bulk_interface_unavailable"
+}
+
+// bulkIfaceCauseOnly — каждый сбой массовой операции несёт распознанный класс
+// причины «интерфейс недоступен» (clients.ErrInterfaceUnavailable). Пустой
+// набор сбоев, смешанные/нераспознанные причины и несогласованный результат →
+// false (консервативно, без ложных причин в UI).
+func bulkIfaceCauseOnly(res clients.BulkResult) bool {
+	if len(res.Failed) == 0 || len(res.FailedErrs) != len(res.Failed) {
+		return false
+	}
+	for _, ferr := range res.FailedErrs {
+		if !errors.Is(ferr, clients.ErrInterfaceUnavailable) {
+			return false
+		}
+	}
+	return true
 }

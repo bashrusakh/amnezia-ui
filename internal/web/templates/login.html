@@ -1,16 +1,18 @@
 {{define "content"}}
 <div class="auth">
-  <div class="auth-card card">
+  <div class="auth-card panel">
     <div class="brand brand-center">
       <span class="brand-mark" aria-hidden="true">A</span>
       <span class="brand-name">{{t "app.name"}}</span>
     </div>
-    <h1 class="auth-title">{{t "login.title"}}</h1>
-    <p class="sub">{{t "login.sub"}}</p>
+    <header class="auth-head">
+      <h1 class="auth-title">{{t "login.title"}}</h1>
+      <p class="sub">{{t "login.sub"}}</p>
+    </header>
     {{if .ApplyFailed}}
-    <div class="callout">{{t "login.apply_failed_hint"}}</div>
+    <div class="callout callout-warning" role="status">{{t "login.apply_failed_hint"}}</div>
     {{else if .Restored}}
-    <div class="callout">{{t "login.restored_hint"}}</div>
+    <div class="callout callout-info" role="status">{{t "login.restored_hint"}}</div>
     {{end}}
     <form class="form" method="post" action="/login">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
@@ -27,7 +29,7 @@
       <button class="btn btn-primary btn-block" type="submit">{{t "login.submit"}}</button>
     </form>
     {{if .ShowSetupHint}}
-    <p class="hint">{{t "login.setup_hint"}} <a href="/setup">{{t "login.setup_link"}}</a></p>
+    <p class="auth-foot">{{t "login.setup_hint"}} <a href="/setup">{{t "login.setup_link"}}</a></p>
     {{end}}
   </div>
 </div>
