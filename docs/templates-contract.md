@@ -601,7 +601,7 @@ web.RestoreForm{ Confirm bool;                      // checkbox echo (input is n
 web.LoginData{ …; Restored, ApplyFailed bool }      // query markers after 303 (§15.4)
 ```
 
-- `Backup.DownloadPath` is always populated (the "Download" link is visible even without
+- `Backup.DownloadPath` is always populated (the "Download backup" link is visible even without
   errors); the restore form template: `<form enctype="multipart/form-data"
   action="/settings/restore" method="post">`, the `file` field + the `confirm`
   checkbox value=`restore`, rendering `Restore.Errors["_form"]` by analogy with

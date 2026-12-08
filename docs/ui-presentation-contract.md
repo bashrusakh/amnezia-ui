@@ -77,7 +77,7 @@ Negation is allowed **only** when the negative fact is the message itself:
 a validation error ("Passwords do not match"), unavailability or a
 disabled state ("Export unavailable: Endpoint not set", "AWG polling
 unavailable"), the consequence of a dangerous action (confirmation
-`Delete client "%s"? This action cannot be undone.`), absence of data
+`Delete client “%s”? This cannot be undone.`), absence of data
 ("No polling"). Such messages are worded directly; the rule forbids defining an entity
 through what it is not. Exact technical negative facts (for example "there are no partial
 writes", "the route is absent") remain factual assertions.
@@ -138,23 +138,29 @@ tighten inside the narrow icon rail) and switches to cards only at ≤767px —
 by the user decision "compact rows down to 768px". Exact heights —
 [`ui-measurements.md`](ui-measurements.md).
 
-**Hard targets (desktop/table, 1440/1024; Clients — ≥768):** server readiness
-(`.server-chips`) ≤40px, dashboard strip (`.dash-status-strip`) ≤64px,
-monitoring now (`.mon-strip`) ≤64px, clients table row (`.client-row`) ≤48px.
-Chips and strips are accepted for 1440/1024 only (861 — table-reference for
-dashboard strip); the client row — at all widths ≥768, including the tightened grid
-768–860 (user decision: compact rows down to 768px); a collapsed row on the
-synthetic fixture — 47px at 768/800/860/861/1024. The targets do **not** extend
-to wrap/stack states of chips and strips at 390/800/768 and to the Clients card
-mode below 768: there, only the absence of page horizontal scrolling is required,
-their numbers are not compared with these thresholds and are not considered a failure
-of the targets. At 390px server chips — 52px (58px with export-fix link), monitoring
-strip — 99px (a responsive value, not a failure of the desktop target ≤64px), clients
-cards — 129.1px (alice/carol) and 124.1px (bob), dashboard strip — 49.19px; at
-768/800 server chips — 24px normal / 30px with export-fix link, monitoring
-strip — 58px, dashboard strip — 40px, clients row — 47px (compact row,
-within the ≤48px target). There is no horizontal scrolling; mobile chip
-and strip values are not claimed to meet the desktop targets.
+**Hard targets (desktop/table; Clients — ≥768):** server readiness
+(`.server-chips`) ≤40px at 768/800/1024 and wider (one row; ≤767 — 2×2 wrap),
+dashboard strip (`.dash-status-strip`) ≤64px at 1440/1024 (861 measured 40px as
+table-reference; 768/800 — 40px previous fixture, not re-measured),
+monitoring now (`.mon-strip`) ≤64px at 1440/1024, clients table row
+(`.client-row`) ≤48px at all widths ≥768. Server chips are accepted at
+768/800/1024 and wider; the monitoring and dashboard strips at 1440/1024 only (861 —
+table-reference for the dashboard strip; the 768/800 dashboard value — a previous
+fixture, not re-measured); the client row — at all widths ≥768, including the
+tightened grid 768–860 (user decision: compact rows down to 768px); a collapsed
+row on the synthetic fixture — 47px at 768/800/860/861/1024. The targets do **not**
+extend to the wrap/stack states of chips and strips at 390 and below 768, nor to
+the monitoring/dashboard strip values at 768/800/860/861 (measured, but not target
+checks), and not to the Clients card mode below 768: there, only the absence of
+page horizontal scrolling is required, their numbers are not compared with these
+thresholds and are not considered a failure of the targets. At 390px server chips —
+52px (58px with export-fix link), monitoring strip — 99px (a responsive value, not
+a failure of the desktop target ≤64px), clients cards — 129.1px (alice/carol) and
+124.1px (bob), dashboard strip — 49.19px; at 768/800 server chips — 24px normal /
+30px with export-fix link, monitoring strip — 58px (measured, not a target check),
+dashboard strip — 40px (previous fixture, not re-measured), clients row — 47px
+(compact row, within the ≤48px target). There is no horizontal scrolling; mobile
+chip and strip values are not claimed to meet the desktop targets.
 
 ## 4. Tokens and primitives (`panel.css`)
 
@@ -434,7 +440,7 @@ Rules:
 - **Page freshness ≠ counter time.** `GeneratedAt` describes the success of the
   current Monitoring response/snapshot and is not the time of the last counter
   poll. Therefore Monitoring writes in the counter note: "Data is stale ·
-  Last successful poll: HH:MM:SS" — the time comes from `TrafficStats.At`
+  Last successful sample: HH:MM:SS" — the time comes from `TrafficStats.At`
   (last successful poll), not from `GeneratedAt`, and before the first successful
   poll — "Counters have not been polled yet". On Dashboard the counter time
   is allowed as time-only `HH:MM` (full — in `title`); when stale, the time
@@ -445,7 +451,7 @@ Rules:
 | Flag | Consequence for output |
 |---|---|
 | `RuntimeOK=false` | runtime-dependent statuses/handshake/online — "No polling" (`state.unknown`); saved enabled/disabled remains visible independently. Online is unknown, not offline and not "0"; the Dashboard strip shows `ONLINE` + `monitoring.no_poll` "No polling", the warning `monitoring.runtime_off` matches the current runtime |
-| `CountersOK=false` | zeros are not shown. Dashboard: non-zero `At` → `state.stale` "Data is stale", the time of the last successful poll — in `title`, past values are not rendered; zero `At` → `.dash-strip-muted` "Traffic unavailable" with `title` "Counters have not been polled yet", without a false `0 Mbps`. Monitoring: non-zero `At` → "Data is stale · Last successful poll: HH:MM:SS" (time — `TrafficStats.At`); zero → "Counters have not been polled yet" |
+| `CountersOK=false` | zeros are not shown. Dashboard: non-zero `At` → `state.stale` "Data is stale", the time of the last successful poll — in `title`, past values are not rendered; zero `At` → `.dash-strip-muted` "Traffic unavailable" with `title` "Counters have not been polled yet", without a false `0 Mbps`. Monitoring: non-zero `At` → "Data is stale · Last successful sample: HH:MM:SS" (time — `TrafficStats.At`); zero → "Counters have not been polled yet" |
 | `ConfigOK=false` | readiness — "Not created" (`state.absent`); diagnostics — an empty state, `Config` is not shown |
 | `HandshakeOK=false` | the handshake time is not drawn ("—" or "No handshakes yet") |
 | `PeerPresent=false` | an enabled row with an available runtime — `state.degraded` "no peer" (`clients.status.peer_missing_short`; EN "no peer"), **not** offline; not rendered for disabled ones. The `Enabled` fact remains visible separately from the runtime state |
@@ -536,9 +542,9 @@ Rules:
   zero — a visible 1px; CPU auto-scales to the observed peak, RAM — to 0–100%;
   network — two series Rx/Tx with a shared peak, separate rows and arrows (the difference
   is not only by color).
-  Title for avg/pk: CPU/RAM — `dash.resources.samples` ("Available points", their own
+  Title for avg/pk: CPU/RAM — `dash.resources.samples` ("Available samples", their own
   `HistoryPoints`) + `dash.resources.last_point` (their own `LastAt`); network —
-  `dash.resources.stored_samples` ("Stored points",
+  `dash.resources.stored_samples` ("Stored samples",
   `Network.History.Points`) + `dash.resources.last_point`
   (`Network.History.LastAt`). Network — a legacy numeric projection of successfully
   polled ticks without per-point validity: current values and their suitability
@@ -574,8 +580,9 @@ Rules:
   640–999px, 1 <640px), then events full width
   (1124 / 740 / 745 / 684 / 652 / 362px at 1440/1024/861/800/768/390), below —
   "System details". There is no separate Dashboard grid; heights — in
-  `ui-measurements.md`. Status strip — 40px at 1440/1024/768 (target ≤64px),
-  49.19px at 390 — a responsive value, not a desktop-target check. Metrics —
+  `ui-measurements.md`. Status strip — 40px at 1440/1024 (target ≤64px), 40px
+  at 768/800 (previous fixture, not re-measured), 49.19px at 390 — a responsive
+  value, not a desktop-target check. Metrics —
   154.77 / 152.47 / 284.95 / 284.95 / 284.95 / 415.14px at
   1440/1024/861/800/768/390; events start at 288.77 / 284.47 / 416.95 /
   440.95 / 440.95 / 660.33px (above the fold at 900/900/900/900/900/844; at
@@ -596,8 +603,8 @@ Rules:
   at any width (the popover form ≥640px was removed based on live-testing
   feedback 2026-12-08: "the list and the create field overlap each
   other and look ugly"). The create fields and behavior are unchanged.
-- When `RuntimeOK=false` — a callout "AWG polling is unavailable: runtime statuses,
-  handshake and traffic are not displayed"; the saved `Enabled` is visible independently.
+- When `RuntimeOK=false` — a callout "AWG polling is unavailable: status, handshake and traffic will appear when polling recovers.";
+  the saved `Enabled` is visible independently.
   For an enabled record the row separately shows "No polling"; an unknown
   runtime is not turned into offline.
 - The `.clients-panel` section (flat, without `.section.panel`/a card):
@@ -775,7 +782,7 @@ Rules:
   `.fact-strip.server-ready` strip: Config (`ConfigOK` → ok "Found" /
   absent "Not created"), Interface (`RuntimeOK` → ok "Available" / unknown "No
   polling"), Export shows only concrete input facts: with `ConfigOK`
-  — Endpoint "Set" / "Not set" (link `#endpoint-field` "Set", aria-label
+  — Endpoint "Set" / "Missing" (link `#endpoint-field` "Set", aria-label
   "Set Endpoint", only when the config is available); without a config —
   "Config missing" without a wrong link.
   This is not a complete check of export capability. Restart
@@ -790,7 +797,7 @@ Rules:
   the previous 52–53px / 86px at 390 and 58px at 800/768 — stale fixture);
   responsive heights are not compared with ≤40px. There is no horizontal
   scrolling. Exact heights — `ui-measurements.md`.
-- **Basic parameters** `#server-basic` (`POST /server/basic` form),
+- **Basic settings** `#server-basic` (`POST /server/basic` form),
   grouped by fieldsets: "Publication and export" (Endpoint — full
   width `.field-wide`, `listen_port`, DNS) and "Interface" (`address`, `mtu`);
   grid: one column <720px, two ≥720px. The Endpoint field carries a hint
@@ -837,13 +844,14 @@ Rules:
 
 - Header: h1 + a "Refresh" link (`.page-actions`): with JS `fetch`, without
   JS a regular `GET /monitoring`. When `RuntimeOK=false` — `.state-note`
-  "AWG polling is unavailable: statuses and traffic are unknown". There is no
+  "AWG polling is unavailable: status and traffic are unknown." There is no
   freshness badge in the header anymore — it is inside the top strip.
 - **Top strip "Now"** `.mon-strip` (`aria-label` = `monitoring.now`,
-  58px at 768–1440 (RU; EN at 1440 — 40px) — desktop/table values within the
-  hard target ≤64px; 78px at 640 RU / 57px EN and 99px at 390 —
-  responsive state, not a target check; the previous 60px/80px/101px (and
-  40px/55px/94.8px) — stale, current measurements — `ui-measurements.md` §2.2):
+  58px at 1024/1440 (within the hard target ≤64px) and at 768/800/860/861
+  (measured, not target checks); EN at 1440 — 40px (within the target); 78px
+  at 640 RU / 57px EN and 99px at 390 — responsive state, not a target check;
+  the previous 60px/80px/101px (and 40px/55px/94.8px) — stale, current
+  measurements — `ui-measurements.md` §2.2):
   one flex-wrap row
   `.mon-strip-item`:
   - **Interface** — present → `status-ok` with the name + sub **port only**
@@ -864,7 +872,7 @@ Rules:
     `#mon-updated` and age `#mon-age` are not live (an identical entry is not
     re-announced).
   - **Counter note** `.mon-strip-note` full width: after a successful
-    counter — "Data is stale · Last successful poll: HH:MM:SS" (time —
+    counter — "Data is stale · Last successful sample: HH:MM:SS" (time —
     `TrafficStats.At`); before the first success — "Counters have not been polled yet".
     `generated_at` — page freshness, not counter
     time; it must not be substituted as "last poll"
@@ -1052,9 +1060,9 @@ rows off as "offline". The status column remains truthful ("No polling").
   non-zero with `CountersOK=false` — a stale snapshot (`state.stale`; the time —
   in `title`, past values are not rendered). It feeds the time-only `HH:MM` in the
   Dashboard status strip (full `HH:MM:SS` — in `title`) and the stale `title`
-  "Last successful poll: …"; there is no visible stale-note or "Data as of …"
+  "Last successful sample: …"; there is no visible stale-note or "Data as of …"
   label. In Monitoring `At` is substituted directly into the note:
-  "Data is stale · Last successful poll: HH:MM:SS"; `GeneratedAt` —
+  "Data is stale · Last successful sample: HH:MM:SS"; `GeneratedAt` —
   only the freshness of the current response and is not substituted for counter time.
 - **`ClientCounts.Online` / `ClientCounts.RuntimeOK`** — online counts fresh
   handshakes via `clients.List` (not the store); Dashboard shows
@@ -1108,8 +1116,8 @@ rows off as "offline". The status column remains truthful ("No polling").
   `.qr-thumb`, `.row-delivery .btn` (conf/vpn), `.row-delete`,
   `.flash-close`, `.ack-row`, `.hpk-risk > summary`, `.adv-summary`, the link
   inside `.server-chip`. Native checkboxes remain 13–14px and sit inside the
-  24px label; `.row-delivery .btn` in card mode — 24×24, `.row-delete` —
-  28×24 (≥24). This is measured in Chromium (`ui-measurements.md`), not
+  24px label; `.row-delivery .btn` in card mode — 38×24 / 32×24 (conf/vpn),
+  `.row-delete` — 28×24 (≥24). This is measured in Chromium (`ui-measurements.md`), not
   assumed from CSS.
 - **Forms:** a field is a control inside `label.field` with a visible
   label (`.field-label`); gating checkboxes — inside a visible `label.ack-row`;

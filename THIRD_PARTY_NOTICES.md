@@ -8,8 +8,8 @@ base image and its components retain their own licenses.
 
 The full GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt);
 the full GPL-2.0-only text is in [`LICENSES/GPL-2.0-only.txt`](LICENSES/GPL-2.0-only.txt).
-In the published image the same notices and license texts are installed under
-`/usr/share/licenses/amnezia-ui/`.
+In images built from this Dockerfile the same notices and license texts are
+installed under `/usr/share/licenses/amnezia-ui/`.
 
 ## Amnezia client (upstream)
 
@@ -46,7 +46,7 @@ Amnezia client at that commit and are licensed under GPL-3.0-only:
 
 ## Official AmneziaWG base image
 
-The published image carries the licenses described in this notice: the
+The image built from this Dockerfile carries the licenses described in this notice: the
 Amnezia client-derived Dockerfile block is GPL-3.0-only, the original code of
 this repository is MIT, and the official AmneziaWG base image adds GPL-2.0
 components. It is built
@@ -68,8 +68,8 @@ source repositories and license texts are:
 - the Alpine Linux base image and its packages — under their respective
   licenses.
 
-The distributed image contains the GPL-2.0-only and GPL-3.0-only texts under
-`/usr/share/licenses/amnezia-ui/` as `GPL-2.0-only.txt` and
+The image built from this Dockerfile contains the GPL-2.0-only and GPL-3.0-only
+texts under `/usr/share/licenses/amnezia-ui/` as `GPL-2.0-only.txt` and
 `GPL-3.0-only.txt`.
 
 The Amnezia client project that supplies the upstream scripts and the

@@ -3,7 +3,7 @@
 These are the current README screenshots: the Russian UI, captured from the real `internal/web` templates, bundled stylesheet, and JavaScript with synthetic demo data.
 
 - **Capture date:** 9 December 2026.
-- **Repository state:** `docs/public-readme` worktree based on `ec083aa94e467959f3ab7e79b817f7f0436018df` (`master`). The app/UI source is identical to that commit; this branch changes documentation and assets only.
+- **Repository state:** `docs/public-readme` worktree based on `ec083aa94e467959f3ab7e79b817f7f0436018df` (`master`). The app/UI source is identical to that commit; this branch does not change app/UI source code.
 - **Language:** Russian. Russian is the panel's default UI language; English is also supported.
 - **Screens:** Dashboard, Clients, Server, Monitoring, Settings.
 - **Desktop:** 1440 px wide, dark theme. Dashboard is a 1440×640 hero; the other four pages are 1440×900.

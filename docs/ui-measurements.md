@@ -811,16 +811,17 @@ the fixture, re-hashed during the revision):
 `cd5deafdac9c0494c5c6049294e518a0f490a84bb80d390d12d4efcfe65a0ab8`.
 This CSS is the state **before** the chips fix; the previous claim "`clients.html`,
 `monitoring-live.html` and `panel.css` are byte-for-byte identical to this worktree" for
-`panel.css` is now **stale**: for the current candidate (the same HEAD + later
-local edits) `internal/web/static/css/panel.css` — SHA256
+`panel.css` is now **stale**: for the then-current 8 December 2026 state (the same
+HEAD + later local edits) `internal/web/static/css/panel.css` — SHA256
 `97689b2ed459e096e236661d2c0e14244271ec066ffca5f818c743a6a247888f`. For templates
-the claim remains valid and is confirmed by byte comparison with copies
-embedded in the compact-768 fixture binary (it contains the same measured CSS):
+the claim held for that 8 December state and is confirmed by byte comparison with
+copies embedded in the compact-768 fixture binary (it contains the same measured CSS):
 `internal/web/templates/clients.html` — SHA256
 `5ea1f66122a40d7bcc2961ce90621c057474017952dab2a12d23ca454f56b9d9`,
 `internal/web/templates/partials/monitoring-live.html` — SHA256
 `1b3bae27af61c183a55cc7b7861913825094760010de07bb13e87978fbf9fcdc` (both hashes —
-current worktree files, computed 8 December 2026). compact-768 measured
+then-current worktree files, computed 8 December 2026; historical values, not the
+current screenshot-provenance hashes — §5). compact-768 measured
 rendered pages that the fixture did not save; its render sources
 are recorded by the fixture binary `/tmp/opencode/compact-768-harness/fixture` —
 SHA256 `b5cfe112e7e030b3c59f2365387bc0d70d513e3c844b3b6fefd080b8d3844356`.
@@ -995,6 +996,15 @@ Verified locally/from source:
   used as the counter time; before the first success — "Counters have not been
   polled yet" (`TestMonitoringJSStaleWordingTruthful`, the local
   Playwright probe of this package).
+- **Monitoring snapshots under a response race** (the frames do not show this
+  scenario): `monitoring.js` discards an out-of-order response (the request id
+  is not newer than the accepted one — including a newer `Ts` with an older
+  id — and any older `Ts`): a newer snapshot already shown is not rolled back
+  by an older response.
+- **Polling Monitoring and flash** (the frames do not show this scenario):
+  the `GET /monitoring/fragment` fragment no longer renders `Base` — polling
+  (including in another tab) no longer consumes a flash after a mutation
+  (pinned by `TestMonitoringFragmentDoesNotConsumeSessionFlash`).
 - **Server hints:** Basic fields are linked to the `sr-only` hint via
   `aria-describedby`; the error is added to the same list
   (`TestServerBasicHintsAccessible`). Endpoint has no visible `.field-hint`:
