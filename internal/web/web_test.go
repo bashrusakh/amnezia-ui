@@ -5293,14 +5293,16 @@ func TestPanelCSSServerSettings(t *testing.T) {
 }
 
 // TestPanelCSSFramedTextFormat — binding-правила пользователя 2026-12-08
-// (docs §4.1): единый формат рамки для .server-chip/.badge/.freshness —
-// 2px 8px / 1px / 999px / 24px / --type-xs — действует и у чипов (решение
-// владельца, вариант «Д»: без отступления 0 2px; бюджет полосы готовности
-// держат сокращённые подписи чипов в i18n), «рамка внутри рамки»
-// недопустима, и контейнер вокруг текста в рамке теряет свою рамку
-// (карточка «Рамка в рамке: оставшиеся случаи», вариант «Б»): у текста в
-// рамке ровно одна рамка — .server-chips/.ack-block и группа контейнеров
-// (.mon-strip, .auth-card, HPK-диалог, .diag-details, .server-basic,
+// (docs §4.1): два класса framed text, в каждом единый формат (карточка «Единый
+// формат рамок: область», выбор «1: два класса, единый формат в каждом»):
+// «пилюли» (.server-chip/.badge/.freshness) — 2px 8px / 1px / 999px / 24px /
+// --type-xs (решение «Д»: без отступления 0 2px; бюджет полосы готовности держат
+// сокращённые подписи чипов в i18n); «сообщения» (.form-error/.flash/.callout/
+// .empty-state) — 1px solid + 3px акцентная полоса слева, радиус --radius-sm,
+// отступ 7px 10px, акцент по семантике типа (info/нейтральное — --accent у
+// .empty-state). «Рамка внутри рамки» недопустима: у текста в рамке ровно одна
+// рамка — .server-chips/.ack-block и группа контейнеров
+// (.mon-strip, .auth-card, HPK-диалог, QR-диалог, .diag-details, .server-basic,
 // .adv-details, .create-client[open], .danger-zone/restore) без обрамления,
 // а create-форма держит композицию с списком фоном, а не рамкой.
 func TestPanelCSSFramedTextFormat(t *testing.T) {
@@ -5311,6 +5313,8 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 	css := string(raw)
 	mustContain(t, "framed-text-format", css, []string{
 		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+		".form-error, .flash, .callout, .empty-state {\n  border-width: 1px;\n  border-left-width: 3px;\n  border-style: solid;\n  border-radius: var(--radius-sm);\n  padding: 7px 10px;\n}",
+		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
 		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
 		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
 		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",

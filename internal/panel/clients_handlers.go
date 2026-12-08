@@ -281,7 +281,7 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 	case len(res.Failed) > 0:
 		level = "warning"
 	}
-	a.setFlash(r, level, tText(lang, "flash.clients_bulk", len(res.Succeeded), res.Requested))
+	a.setFlash(r, level, tText(lang, bulkFlashKey(res), len(res.Succeeded), res.Requested))
 	http.Redirect(w, r, "/clients", http.StatusSeeOther)
 }
 
@@ -470,4 +470,38 @@ func clientCreateFormErrors(lang string, err error) map[string]string {
 		return map[string]string{"_form": i18n.T(lang, "err.apply_failed_interface_unavailable_create")}
 	}
 	return clientFormErrors(lang, err)
+}
+
+// bulkFlashKey — ключ flash массовой операции (контракт §11.2). По умолчанию —
+// честные счётчики flash.clients_bulk; когда причины ВСЕХ сбоев принадлежат
+// распознанному классу «интерфейс недоступен», сообщение называет класс
+// причины и исход (та же причинная форма, что у
+// err.apply_failed_interface_unavailable*), а счётчики сохраняются. При
+// частичном успехе «Изменения не применены» не утверждается — ложный исход не
+// заявляется. Смешанные/нераспознанные причины → прежние счётчики без имени
+// причины (ложный класс не утверждается).
+func bulkFlashKey(res clients.BulkResult) string {
+	if !bulkIfaceCauseOnly(res) {
+		return "flash.clients_bulk"
+	}
+	if len(res.Succeeded) > 0 {
+		return "flash.clients_bulk_interface_unavailable_partial"
+	}
+	return "flash.clients_bulk_interface_unavailable"
+}
+
+// bulkIfaceCauseOnly — каждый сбой массовой операции несёт распознанный класс
+// причины «интерфейс недоступен» (clients.ErrInterfaceUnavailable). Пустой
+// набор сбоев, смешанные/нераспознанные причины и несогласованный результат →
+// false (консервативно, без ложных причин в UI).
+func bulkIfaceCauseOnly(res clients.BulkResult) bool {
+	if len(res.Failed) == 0 || len(res.FailedErrs) != len(res.Failed) {
+		return false
+	}
+	for _, ferr := range res.FailedErrs {
+		if !errors.Is(ferr, clients.ErrInterfaceUnavailable) {
+			return false
+		}
+	}
+	return true
 }

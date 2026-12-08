@@ -470,6 +470,10 @@ type BulkResult struct {
 	Requested int
 	Succeeded []string
 	Failed    []string
+	// FailedErrs — причины сбоев, параллельно Failed (FailedErrs[i] — ошибка
+	// Failed[i]): слой представления называет только распознанный класс причины
+	// (например ErrInterfaceUnavailable), сырые детали остаются в логе (ТЗ §13).
+	FailedErrs []error
 }
 
 // Bulk — массовые включение/отключение/удаление (§4.2): цикл по единичным
@@ -498,6 +502,7 @@ func (s *Service) Bulk(ctx context.Context, action string, ids []string) (BulkRe
 		}
 		if err != nil {
 			res.Failed = append(res.Failed, id)
+			res.FailedErrs = append(res.FailedErrs, err)
 			s.log.Warn("bulk item failed",
 				"component", "clients", "operation", "bulk", "result", "error",
 				"action", action, "id", id, "error", err.Error())

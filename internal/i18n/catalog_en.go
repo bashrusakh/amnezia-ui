@@ -78,6 +78,13 @@ var catalogEN = map[string]string{
 	"flash.client_disabled":   "Client disabled.",
 	"flash.client_deleted":    "Client deleted.",
 	"flash.clients_bulk":      "Bulk operation: %d of %d done.",
+	// Bulk operation when EVERY failure carries the recognized cause class
+	// "interface unavailable" (user decision): the message names the cause
+	// class and the outcome, counts are kept; mixed/unrecognized causes stay
+	// on flash.clients_bulk (no false cause is claimed). _partial — partial
+	// success: "The changes were not applied" is not claimed.
+	"flash.clients_bulk_interface_unavailable":         "Failed to apply configuration: interface awg0 is unavailable. The changes were not applied. Bulk operation: %d of %d done.",
+	"flash.clients_bulk_interface_unavailable_partial": "Failed to apply configuration: interface awg0 is unavailable. Bulk operation: %d of %d done.",
 	"flash.clients_reconcile": "Reconciliation complete.",
 	"flash.server_applied":    "Server settings applied.",
 	"flash.server_restarted":  "Settings applied; the awg0 interface was restarted.",

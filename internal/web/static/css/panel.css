@@ -563,7 +563,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  padding: 11px 13px;
+  padding: 7px 10px;
   font-size: 0.8125rem;
 }
 .flash::before {
@@ -664,10 +664,11 @@ dialog.modal .field { margin-top: 8px; }
 
 /* ---------- Пустое состояние ---------- */
 .empty-state {
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface) 55%, transparent);
-  padding: 18px 14px;
+  padding: 7px 10px;
   text-align: center;
   color: var(--text-2);
   font-size: 11px;
@@ -1862,7 +1863,7 @@ summary.btn::-webkit-details-marker { display: none; }
   border: 0; border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
-.ack-block .callout { padding: 5px 7px; font-size: 10px; }
+.ack-block .callout { font-size: 10px; }
 .ack-row { min-height: 24px; padding-block: 2px; font-size: 11px; gap: 6px; }
 .adv-details { padding: 10px 12px; }
 .adv-details > .adv-summary { min-height: 24px; padding-block: 3px; font-size: 13px; }
@@ -2186,4 +2187,20 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .create-client[open], .danger-zone,
 .settings-page .settings-restore {
   border: 0;
+}
+/* ---------- Framed text: два класса, единый формат в каждом (правило
+   пользователя 2026-12-08, карточка «Единый формат рамок: область», выбор
+   «1: два класса, единый формат в каждом») ----------
+   Класс «пилюли» (.server-chip, .badge, .freshness) — формат выше.
+   Класс «сообщения» (.form-error, .flash, .callout, .empty-state) — свой
+   единый формат: граница 1px solid, радиус --radius-sm, отступ 7px 10px,
+   слева 3px акцентная полоса по семантике типа (error — --err,
+   warn — --warn, success — --ok, info/нейтральное — --accent). Фон типа
+   сохраняется; пилюли-сообщений и сообщения-пилюли нет. */
+.form-error, .flash, .callout, .empty-state {
+  border-width: 1px;
+  border-left-width: 3px;
+  border-style: solid;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
 }

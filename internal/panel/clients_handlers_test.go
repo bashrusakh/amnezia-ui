@@ -647,6 +647,67 @@ func TestRowMutationIfaceUnavailableNamesCauseClass(t *testing.T) {
 	}
 }
 
+// TestBulkIfaceUnavailableNamesCauseClass — причинное сообщение массовых
+// операций (решение пользователя): когда ВСЕ сбои bulk несут распознанный класс
+// «интерфейс недоступен», flash называет причину и исход и сохраняет счётчики
+// (RU/EN); частичный успех НЕ утверждает «Изменения не применены» (ключ
+// _partial); смешанные/нераспознанные причины остаются прежними счётчиками без
+// имени причины (ложный класс не утверждается).
+func TestBulkIfaceUnavailableNamesCauseClass(t *testing.T) {
+	e := newEnv(t)
+	sess := e.completeSetup(testUser, testPass)
+	alice, _ := e.createClient(t, sess, url.Values{"name": {"alice"}})
+	bob, _ := e.createClient(t, sess, url.Values{"name": {"bob"}})
+	e.fakeAWG.Fail[e.syncConfFailKey()] = errors.New("Unable to retrieve current interface configuration")
+
+	for _, tc := range []struct {
+		name, lang, action, want, refuse string
+		ids                              []string
+	}{
+		{name: "uniform interface-unavailable RU", lang: i18n.LangRU, action: "disable", ids: []string{alice, bob},
+			want: "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Изменения не применены. Массовая операция: выполнено 0 из 2."},
+		{name: "uniform interface-unavailable EN", lang: i18n.LangEN, action: "disable", ids: []string{alice, bob},
+			want: "Failed to apply configuration: interface awg0 is unavailable. The changes were not applied. Bulk operation: 0 of 2 done."},
+		{name: "mixed causes stay counts-only", lang: i18n.LangRU, action: "delete", ids: []string{alice, "ffffffffffffffff"},
+			want: "Массовая операция: выполнено 0 из 2.", refuse: "интерфейс awg0 недоступен"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lang := &http.Cookie{Name: CookieLang, Value: tc.lang}
+			rec := e.do("POST", "/clients/bulk", url.Values{"action": {tc.action}, "id": tc.ids}, sess, lang)
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("bulk = %d", rec.Code)
+			}
+			page := e.do("GET", "/clients", nil, append(rec.Result().Cookies(), lang)...)
+			body := page.Body.String()
+			if !strings.Contains(body, tc.want) {
+				t.Errorf("flash lacks %q", tc.want)
+			}
+			if tc.refuse != "" && strings.Contains(body, tc.refuse) {
+				t.Errorf("flash must not claim %q", tc.refuse)
+			}
+		})
+	}
+
+	// Политика ключа flash: частичный успех и смешанные причины (синтетический
+	// BulkResult — HTTP-частичность с однородной причиной FakeRunner-швом не
+	// воспроизводима: сбои команды детерминированы ключом).
+	iface := errors.Join(clients.ErrInterfaceUnavailable, errors.New("wg syncconf failed"))
+	partial := clients.BulkResult{Requested: 3, Succeeded: []string{"a"},
+		Failed: []string{"b", "c"}, FailedErrs: []error{iface, iface}}
+	if key := bulkFlashKey(partial); key != "flash.clients_bulk_interface_unavailable_partial" {
+		t.Errorf("partial key = %q", key)
+	}
+	if msg := i18n.T(i18n.LangRU, bulkFlashKey(partial), 1, 3); !strings.Contains(msg, "интерфейс awg0 недоступен") ||
+		strings.Contains(msg, "Изменения не применены") || !strings.Contains(msg, "выполнено 1 из 3") {
+		t.Errorf("partial flash = %q", msg)
+	}
+	mixed := clients.BulkResult{Requested: 2, Failed: []string{"b", "c"},
+		FailedErrs: []error{iface, errors.New("boom")}}
+	if key := bulkFlashKey(mixed); key != "flash.clients_bulk" {
+		t.Errorf("mixed/unrecognized key = %q", key)
+	}
+}
+
 // TestCorruptConfRendersFormError — классифицированный битый awg0.conf
 // (awg.ErrConfFormat, environment-класс пакета 6.1d): 200 с _form =
 // err.conf_format вместо прежнего 500; «применение не удалось» не показывается
