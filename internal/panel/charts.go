@@ -81,16 +81,6 @@ func normalizedBuckets(acc [dashboardChartBuckets]bucketAccumulator, scale uint6
 	return out
 }
 
-// historyMeta собирает подпись окна: интервал, номинальный охват сетки и
-// фактическое число точек.
-func historyMeta(interval time.Duration, slots, points int, lastAt time.Time) web.HistoryMeta {
-	meta := web.HistoryMeta{Interval: interval, Points: points, LastAt: lastAt}
-	if interval > 0 && slots > 0 {
-		meta.Window = interval * time.Duration(slots)
-	}
-	return meta
-}
-
 // averageUint64 — округлённое среднее; n=0 даёт 0.
 func averageUint64(sum uint64, n int) uint64 {
 	if n <= 0 {

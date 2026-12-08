@@ -13,7 +13,6 @@ import (
 type SystemSampler interface {
 	Snapshot() sysinfo.Snapshot
 	History() []sysinfo.Sample
-	Interval() time.Duration
 }
 
 // systemStats возвращает снимок и историю для Dashboard; nil-сэмплер — пустые
@@ -25,13 +24,14 @@ func (a *App) systemStats() web.SystemStats {
 			RAM: web.RAMStats{Buckets: make([]web.ChartBucket, dashboardChartBuckets)},
 		}
 	}
-	return systemStatsFrom(a.system.Snapshot(), a.system.History(), a.system.Interval())
+	return systemStatsFrom(a.system.Snapshot(), a.system.History())
 }
 
 // systemStatsFrom — маппинг доменного снимка и истории в модель представления.
 // Текущие значения уже ограничены сэмплером 0–100; история агрегирует только
-// доступные точки, а недоступные оставляет пустыми столбцами.
-func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval time.Duration) web.SystemStats {
+// доступные точки, а недоступные оставляет пустыми столбцами. LastAt карточки —
+// самая новая доступная точка истории, а не общее время снимка.
+func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample) web.SystemStats {
 	out := web.SystemStats{
 		CPU: web.CPUStats{
 			Available: snap.CPU.Available,
@@ -55,7 +55,6 @@ func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval t
 	if len(history) > sysinfo.HistorySize {
 		history = history[len(history)-sysinfo.HistorySize:]
 	}
-	out.History = historyMeta(interval, sysinfo.HistorySize, len(history), lastSampleAt(history))
 
 	var (
 		cpuAcc, ramAcc       [dashboardChartBuckets]bucketAccumulator
@@ -64,6 +63,7 @@ func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval t
 		ramPeakBytes         uint64
 		cpuPeak              int
 		cpuPoints, ramPoints int
+		cpuLastAt, ramLastAt time.Time
 	)
 	n := len(history)
 	for i, sample := range history {
@@ -74,6 +74,7 @@ func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval t
 			cpuAcc[bucket].add(uint64(p))
 			cpuSum += uint64(p)
 			cpuPoints++
+			cpuLastAt = sample.At
 			if p > cpuPeak {
 				cpuPeak = p
 			}
@@ -83,6 +84,7 @@ func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval t
 			ramAcc[bucket].add(uint64(p))
 			ramBytesSum += sample.RAM.UsedBytes
 			ramPoints++
+			ramLastAt = sample.At
 			if sample.RAM.UsedBytes > ramPeakBytes {
 				ramPeakBytes = sample.RAM.UsedBytes
 			}
@@ -92,19 +94,14 @@ func systemStatsFrom(snap sysinfo.Snapshot, history []sysinfo.Sample, interval t
 	out.CPU.HistoryPoints = cpuPoints
 	out.CPU.AveragePercent = int(averageUint64(cpuSum, cpuPoints))
 	out.CPU.PeakPercent = cpuPeak
+	out.CPU.LastAt = cpuLastAt
 	out.CPU.Buckets = normalizedBuckets(cpuAcc, uint64(cpuPeak+1))
 
 	out.RAM.HistoryPoints = ramPoints
 	out.RAM.AverageBytes = averageUint64(ramBytesSum, ramPoints)
 	out.RAM.PeakBytes = ramPeakBytes
+	out.RAM.LastAt = ramLastAt
 	out.RAM.Buckets = normalizedBuckets(ramAcc, 100)
 
 	return out
-}
-
-func lastSampleAt(history []sysinfo.Sample) time.Time {
-	if len(history) == 0 {
-		return time.Time{}
-	}
-	return history[len(history)-1].At
 }

@@ -1502,6 +1502,7 @@ summary.btn::-webkit-details-marker { display: none; }
   min-width: 0; padding: 10px 12px 12px;
   background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md);
+  container-type: inline-size;
 }
 .dash-metric-head {
   display: flex; flex-wrap: wrap; align-items: center;
@@ -1543,12 +1544,13 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .dash-net-avg { display: flex; flex-direction: column; gap: 1px; }
 .dash-chart {
-  display: flex; align-items: flex-end; gap: 2px;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 2px;
   height: 28px; margin-top: auto; padding-top: 2px;
   min-width: 0;
 }
+.dash-chart--coarse { display: none; }
 .dash-chart-bar {
-  flex: 1 1 0; min-width: 0; height: 1px;
+  flex: 1 1 0; min-width: 0; max-width: 6px; height: 1px;
   background: transparent; border-radius: 1px 1px 0 0;
 }
 .dash-chart-bar.is-zero { height: 1px; }
@@ -1563,8 +1565,12 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .dash-chart-dir { flex: none; color: var(--text-2); font-size: 12px; line-height: 1; }
 .dash-chart-bars {
-  display: flex; align-items: flex-end; gap: 2px;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 2px;
   flex: 1 1 auto; min-width: 0; height: 100%;
+}
+@container (max-width: 248px) {
+  .dash-chart--dense { display: none; }
+  .dash-chart--coarse { display: flex; }
 }
 @media (max-width: 999px) {
   .dash-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

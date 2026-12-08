@@ -42,12 +42,15 @@
         </div>
 {{if .System.CPU.Available}}        <div class="dash-metric-value">{{.System.CPU.Percent}}%</div>
 {{else}}        <div class="dash-metric-value dash-metric-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg"{{if .System.CPU.HistoryPoints}} title="{{t "dash.resources.samples" .System.CPU.HistoryPoints}}{{if not .System.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.History.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg"{{if .System.CPU.HistoryPoints}} title="{{t "dash.resources.samples" .System.CPU.HistoryPoints}}{{if not .System.CPU.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.CPU.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
 {{if .System.CPU.HistoryPoints}}          <span>{{t "dash.resources.avg"}} {{.System.CPU.AveragePercent}}% · {{t "dash.resources.peak"}} {{.System.CPU.PeakPercent}}%</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
 {{end}}        </div>
-        <div class="dash-chart" aria-hidden="true">
+        <div class="dash-chart dash-chart--dense" aria-hidden="true">
 {{range .System.CPU.Buckets}}          <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
+{{end}}        </div>
+        <div class="dash-chart dash-chart--coarse" aria-hidden="true">
+{{range coarseBuckets .System.CPU.Buckets}}          <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
 {{end}}        </div>
       </article>
       <article class="dash-metric-card dash-metric-card--ram" aria-labelledby="dash-metric-ram">
@@ -58,12 +61,15 @@
 {{end}}        </div>
 {{if .System.RAM.Available}}        <div class="dash-metric-value">{{.System.RAM.Percent}}%</div>
 {{else}}        <div class="dash-metric-value dash-metric-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg"{{if .System.RAM.HistoryPoints}} title="{{t "dash.resources.samples" .System.RAM.HistoryPoints}}{{if not .System.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.History.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg"{{if .System.RAM.HistoryPoints}} title="{{t "dash.resources.samples" .System.RAM.HistoryPoints}}{{if not .System.RAM.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.RAM.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
 {{if .System.RAM.HistoryPoints}}          <span>{{t "dash.resources.avg"}} {{bytes .System.RAM.AverageBytes}} · {{t "dash.resources.peak"}} {{bytes .System.RAM.PeakBytes}}</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
 {{end}}        </div>
-        <div class="dash-chart" aria-hidden="true">
+        <div class="dash-chart dash-chart--dense" aria-hidden="true">
 {{range .System.RAM.Buckets}}          <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
+{{end}}        </div>
+        <div class="dash-chart dash-chart--coarse" aria-hidden="true">
+{{range coarseBuckets .System.RAM.Buckets}}          <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
 {{end}}        </div>
       </article>
       <article class="dash-metric-card dash-metric-card--network" aria-labelledby="dash-metric-network">
@@ -75,12 +81,12 @@
 {{if .Network.RateAvailable}}        <div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{speed .Network.RxBps}}</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{speed .Network.TxBps}}</span></div>
 {{else if and (not .Network.CountersOK) (not .Network.At.IsZero)}}        <div class="dash-metric-value dash-metric-value-state"><span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Network.At.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span></div>
 {{else}}        <div class="dash-metric-value dash-metric-value-state"><span class="dash-metric-na"{{if not .Network.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg dash-net-avg"{{if .Network.History.Points}} title="{{t "dash.resources.samples" .Network.History.Points}}{{if not .Network.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (.Network.History.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg dash-net-avg"{{if .Network.History.Points}} title="{{t "dash.resources.stored_samples" .Network.History.Points}}{{if not .Network.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (.Network.History.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
 {{if .Network.History.Points}}          <span><span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{t "dash.resources.avg"}} {{speed .Network.History.AverageRxBps}} · {{t "dash.resources.peak"}} {{speed .Network.History.PeakRxBps}}</span>
           <span><span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{t "dash.resources.avg"}} {{speed .Network.History.AverageTxBps}} · {{t "dash.resources.peak"}} {{speed .Network.History.PeakTxBps}}</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
 {{end}}        </div>
-        <div class="dash-chart dash-chart-net" aria-hidden="true">
+        <div class="dash-chart dash-chart-net dash-chart--dense" aria-hidden="true">
           <div class="dash-chart-row dash-chart-row-rx">
             <span class="dash-chart-dir">↑</span>
             <span class="dash-chart-bars">
@@ -91,6 +97,20 @@
             <span class="dash-chart-dir">↓</span>
             <span class="dash-chart-bars">
 {{range .Network.History.TxBuckets}}              <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
+{{end}}            </span>
+          </div>
+        </div>
+        <div class="dash-chart dash-chart-net dash-chart--coarse" aria-hidden="true">
+          <div class="dash-chart-row dash-chart-row-rx">
+            <span class="dash-chart-dir">↑</span>
+            <span class="dash-chart-bars">
+{{range coarseBuckets .Network.History.RxBuckets}}              <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
+{{end}}            </span>
+          </div>
+          <div class="dash-chart-row dash-chart-row-tx">
+            <span class="dash-chart-dir">↓</span>
+            <span class="dash-chart-bars">
+{{range coarseBuckets .Network.History.TxBuckets}}              <span class="dash-chart-bar{{if .Available}}{{if gt .Height 0}} is-on{{else}} is-on is-zero{{end}}{{end}}"{{if and .Available (gt .Height 0)}} style="height:{{.Height}}%"{{end}}></span>
 {{end}}            </span>
           </div>
         </div>

@@ -515,7 +515,8 @@ create-формы как не-рамочная связь композиции +
   `dash.traffic_unavailable` с `At`, без выдачи истории за текущее.
   Ниже — `avg … · pk …` (12px) только по доступной истории
   (CPU/RAM — собственный `HistoryPoints` карточки; сеть —
-  `Network.History.Points`), иначе «—» + sr-only `dash.resources.no_history`;
+  `Network.History.Points` сохранённых точек), иначе «—» + sr-only
+  `dash.resources.no_history`;
   у сети две строки по направлениям (↑ RX/Upload, ↓ TX/Download) с sr-only
   подписями. RAM capacity — `quotaPair` без ellipsis (перенос длинных
   значений), сеть при `TotalsKnown` — суммы RX/TX в `title`.
@@ -523,15 +524,32 @@ create-формы как не-рамочная связь композиции +
   icon/RX `--accent`, TX `--ok`; подписи, capacity и avg/pk остаются
   нейтральными `--text-2`/`--text`. Без новых цветов, shadows и снижения
   контраста текста.
-- **Графики:** server-rendered 50 столбцов (`Buckets`, старые → новые),
-  `aria-hidden`, без JS; `.dash-chart` — 28px, gap 2px; missing bucket —
-  невидимый placeholder, измеренный ноль — видимый 1px (`is-zero`); CPU
-  авто-масштаб к наблюдаемому пику, RAM — к 0–100%; сеть — две серии Rx/Tx
-  с общим пиком, отдельные строки и стрелки (различие не только цветом).
-  Title у avg/pk — `dash.resources.samples` (число доступных точек) +
-  `dash.resources.last_point` (`LastAt`); номинальное окно не выводится,
-  `Window` не рендерится как `Duration.String()`, полные 5 минут не
-  заявляются при короткой серии.
+- **Графики:** server-rendered, no-JS, `aria-hidden`; Dozzle-геометрия:
+  dense-сетка — 50 столбцов (`Buckets`, старые → новые) для карточки с
+  content width ≥248px (50×3px + 49×2px); базовая ширина столбца 3px,
+  `gap: 2px`, cap `max-width: 6px`, `flex: 1 1 0; min-width: 0;`, контейнер
+  `justify-content: space-between` — на широкой карточке столбцы растут до
+  6px, остаток уходит в промежутки. При content width <248px CSS container
+  query `@container (max-width: 248px)` на `.dash-metric-card`
+  (`container-type: inline-size`) скрывает dense и показывает coarse:
+  25 столбцов, попарно усреднённых из 50 (available+available — округлённое
+  среднее, available+missing — available, missing+missing — missing;
+  измеренный ноль остаётся `is-zero`); обе сетки в DOM, видима одна.
+  `.dash-chart` — 28px; missing bucket — невидимый placeholder, измеренный
+  ноль — видимый 1px; CPU авто-масштаб к наблюдаемому пику, RAM — к 0–100%;
+  сеть — две серии Rx/Tx с общим пиком, отдельные строки и стрелки (различие
+  не только цветом).
+  Title у avg/pk: CPU/RAM — `dash.resources.samples` («Доступных точек», свой
+  `HistoryPoints`) + `dash.resources.last_point` (свой `LastAt`); сеть —
+  `dash.resources.stored_samples` («Сохранённых точек»,
+  `Network.History.Points`) + `dash.resources.last_point`
+  (`Network.History.LastAt`). Сеть — legacy numeric projection успешно
+  опрошенных тиков без per-point validity: текущие значения и их пригодность
+  определяют `RateAvailable`/`CountersOK`/`At`, а не история. Сбой чтения
+  истории сети не подменяет текущие значения: история остаётся пустой, факты и
+  флаги сохраняются. Номинальное окно/интервал не выводятся
+  (`Window`/`Interval` в модели отсутствуют), полные 5 минут не заявляются
+  при короткой серии.
 - **A11y и типографика:** group + labelled cards; charts/icons `aria-hidden`;
   disk `<progress>` non-focusable с accessible label; `aria-live` и новые tab
   stops отсутствуют; видимый текст ≥12px; `.dash-metrics-title` и текст
@@ -1166,14 +1184,18 @@ Advanced — при ошибках своих полей, управление �
     `TestDashboardStatusStripCompact` (только interface/online/rates/time),
     `TestDashboardStatusStripNotFactBand` (compact strip вместо band),
     `TestDashboardMetricsStructure` (вариант A: strip → header с диском →
-    три карточки CPU/RAM/Network → события; 50 бакетов, RU/EN, fragment,
-    отсутствие новых tab stops),
+    три карточки CPU/RAM/Network → события; dense 50 + coarse 25 на серию,
+    RU/EN, fragment, отсутствие новых tab stops),
     `TestDashboardMetricsStates` (измеренный ноль ≠ missing, unavailable
     CPU/RAM/Disk, network stale/unpolled/baseline, no history),
-    `TestDashboardHistoryTitlesHonest` (per-card sample count, no total
-    snapshot count, no raw `5m0s`/nominal window claim, RU/EN),
+    `TestCoarseBuckets` (попарное усреднение: available+available,
+    available+missing, missing+missing, нечётный хвост),
+    `TestDashboardHistoryTitlesHonest` (per-card sample count and LastAt,
+    network stored-samples key, no total snapshot count, no raw
+    `5m0s`/nominal window claim, RU/EN),
     `TestDashboardMetricsLongValuesRemainInRenderedText`,
-    `TestPanelCSSDashboardMetrics` (3/2/1 колонки, 28px chart, 1px zero bar,
+    `TestPanelCSSDashboardMetrics` (3/2/1 колонки, 28px chart, 3px base /
+    6px cap / 2px gap, container-query coarse <248px, 1px zero bar,
     40×6 disk meter, ≥12px, перенос без ellipsis),
     `TestHumanSpeedMbpsOnly` / `TestMonitoringSpeedFormattingMbps`
     (Mbps-only max-2 и `<0.01 Mbps`), `TestClientMB` (unitless MB-ячейки),

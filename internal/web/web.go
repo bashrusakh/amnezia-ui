@@ -111,16 +111,17 @@ func parseSet(lang string, patterns ...string) (*template.Template, error) {
 // технических значений для контента Этапов 3–6.
 func funcs(lang string) template.FuncMap {
 	return template.FuncMap{
-		"t":           i18n.TemplateFunc(lang),
-		"bytes":       humanBytes,
-		"speed":       humanSpeed,
-		"uptime":      humanUptime,
-		"fieldError":  fieldError,
-		"gbnum":       quotaGBValue,
-		"quotaPair":   quotaPair,
-		"clientMB":    clientMB,
-		"clientIP":    clientIP,
-		"onlineCount": onlineCountRows,
+		"t":             i18n.TemplateFunc(lang),
+		"bytes":         humanBytes,
+		"speed":         humanSpeed,
+		"uptime":        humanUptime,
+		"fieldError":    fieldError,
+		"gbnum":         quotaGBValue,
+		"quotaPair":     quotaPair,
+		"clientMB":      clientMB,
+		"clientIP":      clientIP,
+		"onlineCount":   onlineCountRows,
+		"coarseBuckets": coarseBuckets,
 	}
 }
 
@@ -160,6 +161,37 @@ func (s *Site) RenderFragment(w io.Writer, name, lang string, data any) error {
 // Static — хендлер статики; монтируется пакетом 2.3 как
 // mux.Handle("GET /static/", http.StripPrefix("/static/", site.Static())).
 func (s *Site) Static() http.Handler { return s.static }
+
+// coarseBuckets — presentation-only pairwise downsample of a 50-bucket chart
+// series to 25 coarse bars, mirroring Dozzle's downsampling when the dense
+// grid does not fit. Missing+missing stays missing; missing+available keeps
+// the available bar; two available bars take the rounded average height.
+// Measured zero remains an available zero-height bar.
+func coarseBuckets(buckets []ChartBucket) []ChartBucket {
+	out := make([]ChartBucket, 0, (len(buckets)+1)/2)
+	for i := 0; i < len(buckets); i += 2 {
+		left := buckets[i]
+		if i+1 == len(buckets) {
+			out = append(out, left)
+			continue
+		}
+		right := buckets[i+1]
+		switch {
+		case left.Available && right.Available:
+			out = append(out, ChartBucket{
+				Available: true,
+				Height:    (left.Height + right.Height + 1) / 2,
+			})
+		case left.Available:
+			out = append(out, left)
+		case right.Available:
+			out = append(out, right)
+		default:
+			out = append(out, ChartBucket{})
+		}
+	}
+	return out
+}
 
 // humanBytes — объём трафика в десятичных MB/GB (GB = 10^9, как квота):
 // "1.05 MB", "950 MB", "5 GB"; ненулевое < 0.01 MB → "<0.01 MB", ноль → "0 MB".

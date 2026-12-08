@@ -68,8 +68,10 @@ var markupTagRe = regexp.MustCompile(`<[^>]*>`)
 func visibleText(s string) string { return markupTagRe.ReplaceAllString(s, "") }
 
 // sampleDashboard — репрезентативные данные: интерфейс поднят, факты заполнены.
-// Метрики несут 50 бакетов: первые 13 — отсутствие истории (пустые столбцы),
-// далее — 37 доступных точек с ненулевой высотой (совпадает с Points).
+// Каждая серия — 50 бакетов. 37 доступных точек системы раскладываются по
+// номинальным 150 слотам в 13 правых столбцов (37–49), 37 сохранённых точек
+// сети — по номинальным 60 слотам в 31 правый столбец (19–49); остальные
+// столбцы — пустые (истории не было).
 func sampleDashboard(lang string) DashboardData {
 	b := NewBase(PageDashboard, lang, ThemeDark)
 	b.Username = "admin"
@@ -79,24 +81,22 @@ func sampleDashboard(lang string) DashboardData {
 	rxBuckets := make([]ChartBucket, 50)
 	txBuckets := make([]ChartBucket, 50)
 	for i := range cpuBuckets {
-		if i < 13 {
-			continue
+		if i >= 37 {
+			cpuBuckets[i] = ChartBucket{Available: true, Height: 8 + (i*13)%85}
+			ramBuckets[i] = ChartBucket{Available: true, Height: 25 + (i*7)%70}
 		}
-		cpuBuckets[i] = ChartBucket{Available: true, Height: 8 + (i*13)%85}
-		ramBuckets[i] = ChartBucket{Available: true, Height: 25 + (i*7)%70}
-		rxBuckets[i] = ChartBucket{Available: true, Height: 12 + (i*19)%80}
-		txBuckets[i] = ChartBucket{Available: true, Height: 18 + (i*11)%78}
+		if i >= 19 {
+			rxBuckets[i] = ChartBucket{Available: true, Height: 12 + (i*19)%80}
+			txBuckets[i] = ChartBucket{Available: true, Height: 18 + (i*11)%78}
+		}
 	}
 	traffic := TrafficStats{
-		RXBytes: 1_050_000, TXBytes: 2_400_000, RxBps: 1_240_000, TxBps: 760,
+		RXBytes: 1_050_000, TXBytes: 2_400_000, RxBps: 1_240_000, TxBps: 760_000,
 		CountersOK: true, TotalsKnown: true, RateAvailable: true,
 		At:     time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
 		RateAt: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
 	}
-	systemHistory := HistoryMeta{
-		Interval: 2 * time.Second, Window: 5 * time.Minute, Points: 37,
-		LastAt: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
-	}
+	lastAt := time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC)
 	return DashboardData{
 		Base: b,
 		Server: ServerState{
@@ -113,8 +113,8 @@ func sampleDashboard(lang string) DashboardData {
 			TrafficStats: traffic,
 			History: NetworkHistory{
 				HistoryMeta: HistoryMeta{
-					Interval: 5 * time.Second, Window: 5 * time.Minute, Points: 37,
-					LastAt: time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC),
+					Points: 37,
+					LastAt: lastAt,
 				},
 				AverageRxBps: 980_000, PeakRxBps: 1_240_000,
 				AverageTxBps: 610_000, PeakTxBps: 760_000,
@@ -132,15 +132,16 @@ func sampleDashboard(lang string) DashboardData {
 			CPU: CPUStats{
 				Available: true, Percent: 12, Cores: 8,
 				AveragePercent: 14, PeakPercent: 31, HistoryPoints: 37,
+				LastAt:  lastAt,
 				Buckets: cpuBuckets,
 			},
 			RAM: RAMStats{
 				Available: true, UsedBytes: 1_300_000_000, TotalBytes: 3_200_000_000, Percent: 41,
 				AverageBytes: 1_250_000_000, PeakBytes: 1_600_000_000, HistoryPoints: 37,
+				LastAt:  lastAt,
 				Buckets: ramBuckets,
 			},
-			Disk:    DiskStats{Available: true, UsedBytes: 18_400_000_000, TotalBytes: 29_800_000_000, Percent: 62},
-			History: systemHistory,
+			Disk: DiskStats{Available: true, UsedBytes: 18_400_000_000, TotalBytes: 29_800_000_000, Percent: 62},
 		},
 	}
 }
@@ -349,7 +350,7 @@ func TestPagesRender(t *testing.T) {
 		{PageDashboard, func(lang string) any { return sampleDashboard(lang) }, []string{
 			`id="dash-status"`, `hx-get="/dashboard/status"`, `hx-trigger="every 10s"`,
 			"/static/vendor/htmx.min.js", "vpn.example.org", "55424",
-			"1d 02h 03m", "1.24 Mbps", "&lt;0.01 Mbps",
+			"1d 02h 03m", "1.24 Mbps", "0.76 Mbps",
 			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
@@ -680,7 +681,7 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	visible := visibleText(strip)
 
 	mustContain(t, "dashboard/strip/visible", visible, []string{
-		"awg0 обнаружен", "ОНЛАЙН", "3 / 5", "21:05", "1.24 Mbps", "&lt;0.01 Mbps",
+		"awg0 обнаружен", "ОНЛАЙН", "3 / 5", "21:05", "1.24 Mbps", "0.76 Mbps",
 	})
 	for _, gone := range []string{
 		"Всего", "включено", "ПОРТ", "ENDPOINT", "55424", "vpn.example.org", "Данные на",
@@ -753,7 +754,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
 		html := render(sampleDashboard(i18n.LangEN))
 		mustContain(t, "dashboard/fresh", html, []string{
-			`title="21:05:00"`, ">21:05</time>", "1.24 Mbps", "&lt;0.01 Mbps",
+			`title="21:05:00"`, ">21:05</time>", "1.24 Mbps", "0.76 Mbps",
 		})
 		if strings.Contains(html, "Data at 21:05:00") {
 			t.Error("dashboard strip must show time only, not a data-at lede")
@@ -878,14 +879,14 @@ func TestDashboardDirectionFrame(t *testing.T) {
 	mustContain(t, "dashboard/strip-rates", html, []string{
 		`class="dash-status-strip"`,
 		`title="Upload (RX) / Download (TX)"`,
-		"↑ 1.24 Mbps · ↓ &lt;0.01 Mbps",
+		"↑ 1.24 Mbps · ↓ 0.76 Mbps",
 	})
 	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общий Upload (RX)", "Общий Download (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
 		if strings.Contains(html, gone) {
 			t.Errorf("dashboard must not retain removed traffic card content %q", gone)
 		}
 	}
-	if strings.Contains(html, "1.24 Mbps ↓") || strings.Contains(html, "&lt;0.01 Mbps ↑") {
+	if strings.Contains(html, "1.24 Mbps ↓") || strings.Contains(html, "0.76 Mbps ↑") {
 		t.Error("interface frame (Receive ↓ / Send ↑) must not reappear on the dashboard")
 	}
 }
@@ -922,8 +923,9 @@ func dashboardMetricCard(t *testing.T, block, id string) string {
 
 // TestDashboardMetricsStructure — variant A (user decision 2026-12-09):
 // status strip → one metrics group with the visible dash.resources label and a
-// disk chip → three cards CPU/RAM/Network → events → system details. Charts are
-// server-rendered 50-bucket bars with no JS and no new tab stops.
+// disk line → three cards CPU/RAM/Network → events → system details. Charts are
+// server-rendered dense 50-bucket + coarse 25-bucket bars with no JS and no new
+// tab stops.
 func TestDashboardMetricsStructure(t *testing.T) {
 	html := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
 	block := dashboardMetrics(t, html)
@@ -947,10 +949,11 @@ func TestDashboardMetricsStructure(t *testing.T) {
 		`<article class="dash-metric-card dash-metric-card--network" aria-labelledby="dash-metric-network">`,
 		`<h3 class="dash-metric-label" id="dash-metric-network">Сеть</h3>`,
 		`<span class="dash-metric-cap" title="Upload (RX): 1.05 MB · Download (TX): 2.4 MB">awg0</span>`,
-		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> &lt;0.01 Mbps</span></div>`,
+		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
 		`<span><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
 		`<span><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
 		`title="Доступных точек: 37 · последняя точка: 21:05:00"`,
+		`title="Сохранённых точек: 37 · последняя точка: 21:05:00"`,
 	})
 
 	// Structure/order: strip stays first, then metrics, events, system details.
@@ -972,18 +975,27 @@ func TestDashboardMetricsStructure(t *testing.T) {
 	if got := strings.Count(block, `<article class="dash-metric-card`); got != 3 {
 		t.Errorf("metrics must contain exactly three cards, got %d", got)
 	}
-	if got := strings.Count(block, `<div class="dash-chart"`); got != 2 {
-		t.Errorf("CPU and RAM must each contain one chart, got %d", got)
+	if got := strings.Count(block, `dash-chart--dense`); got != 3 {
+		t.Errorf("CPU, RAM and Network must each contain one dense chart, got %d", got)
 	}
-	if got := strings.Count(block, `<div class="dash-chart dash-chart-net" aria-hidden="true">`); got != 1 {
-		t.Errorf("network must contain one two-row chart, got %d", got)
+	if got := strings.Count(block, `dash-chart--coarse`); got != 3 {
+		t.Errorf("CPU, RAM and Network must each contain one coarse chart, got %d", got)
+	}
+	if got := strings.Count(block, `class="dash-chart dash-chart-net`); got != 2 {
+		t.Errorf("network must contain dense and coarse two-row charts, got %d", got)
 	}
 	bars := strings.Count(block, `class="dash-chart-bar"`) + strings.Count(block, `class="dash-chart-bar `)
-	if bars != 200 {
-		t.Errorf("charts must render 50 CPU + 50 RAM + 2×50 network buckets, got %d", bars)
+	if bars != 300 {
+		t.Errorf("charts must render 50+25 CPU, 50+25 RAM and 2×(50+25) network bars, got %d", bars)
+	}
+	if got := strings.Count(block, `title="Доступных точек: 37 · последняя точка: 21:05:00"`); got != 2 {
+		t.Errorf("CPU/RAM available-sample titles = %d, want 2", got)
+	}
+	if got := strings.Count(block, `title="Сохранённых точек: 37 · последняя точка: 21:05:00"`); got != 1 {
+		t.Errorf("network stored-sample titles = %d, want 1", got)
 	}
 	if got := strings.Count(block, "<progress"); got != 1 {
-		t.Errorf("only the disk chip carries a progress meter, got %d", got)
+		t.Errorf("only the disk line carries a progress meter, got %d", got)
 	}
 	for _, forbidden := range []string{"dash-resources", "dash-resource", "aria-live", "tabindex", "<a ", "<button", "<input", "<select", "<textarea", "box-shadow"} {
 		if strings.Contains(block, forbidden) {
@@ -1058,7 +1070,7 @@ func TestDashboardMetricsStates(t *testing.T) {
 			},
 			want:     []string{`<div class="dash-metric-value">0%</div>`, `<span>сред. 0% · пик 0%</span>`},
 			gone:     []string{"Метрика недоступна"},
-			zeroBars: 50,
+			zeroBars: 75,
 		},
 		{
 			name: "cpu-unavailable", lang: i18n.LangRU, card: "dash-metric-cpu",
@@ -1090,7 +1102,7 @@ func TestDashboardMetricsStates(t *testing.T) {
 				`<span>сред. 0 MB · пик 0 MB</span>`,
 			},
 			gone:     []string{"Метрика недоступна"},
-			zeroBars: 50,
+			zeroBars: 75,
 		},
 		{
 			name: "ram-unavailable", lang: i18n.LangRU, card: "dash-metric-ram",
@@ -1110,7 +1122,7 @@ func TestDashboardMetricsStates(t *testing.T) {
 			name: "disk-unavailable", lang: i18n.LangRU,
 			mutate: func(d *DashboardData) { d.System.Disk.Available, d.System.Disk.Percent = false, 0 },
 			want:   []string{`<span class="dash-disk-na" title="Метрика недоступна">—<span class="sr-only"> Метрика недоступна</span></span>`},
-			gone:   []string{"dash-disk-meter", "dash-disk-total", "62%", "18.4 / 29.8 GB"},
+			gone:   []string{"dash-disk-meter", "dash-disk-total", `<span class="dash-disk-value">62%</span>`, "18.4 / 29.8 GB"},
 		},
 		{
 			name: "disk-zero", lang: i18n.LangRU,
@@ -1178,11 +1190,14 @@ func TestDashboardMetricsStates(t *testing.T) {
 			`<span class="dash-chart-bar is-on is-zero"></span>`,
 			`<span class="dash-chart-bar is-on" style="height:100%"></span>`,
 		})
-		if got := strings.Count(card, `<span class="dash-chart-bar"></span>`); got != 48 {
-			t.Errorf("missing buckets must render 48 invisible placeholders, got %d", got)
+		if got := strings.Count(card, `<span class="dash-chart-bar"></span>`); got != 71 {
+			t.Errorf("missing buckets must render 71 invisible placeholders (48 dense + 23 coarse), got %d", got)
 		}
-		if got := strings.Count(card, "is-on is-zero"); got != 1 {
-			t.Errorf("measured zero must render exactly one minimal bar, got %d", got)
+		if got := strings.Count(card, "is-on is-zero"); got != 2 {
+			t.Errorf("measured zero must render one minimal bar in each chart (2), got %d", got)
+		}
+		if got := strings.Count(card, `<span class="dash-chart-bar is-on" style="height:100%"></span>`); got != 2 {
+			t.Errorf("full-height bucket must render in dense and coarse charts (2), got %d", got)
 		}
 	})
 
@@ -1200,8 +1215,8 @@ func TestDashboardMetricsStates(t *testing.T) {
 			`<span aria-hidden="true">↑</span> 0 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> 0 Mbps</span>`,
 			`avg 0 Mbps · pk 0 Mbps`,
 		})
-		if got := strings.Count(card, "is-on is-zero"); got != 100 {
-			t.Errorf("measured-zero network buckets must keep 100 minimal bars, got %d", got)
+		if got := strings.Count(card, "is-on is-zero"); got != 150 {
+			t.Errorf("measured-zero network buckets must keep 150 minimal bars (dense+coarse), got %d", got)
 		}
 	})
 
@@ -1226,6 +1241,44 @@ func TestDashboardMetricsStates(t *testing.T) {
 	})
 }
 
+// TestCoarseBuckets — presentation-only downsample keeps missing/available
+// semantics: two available bars take the rounded average height, one available
+// bar survives alone, two missing bars stay missing, and an odd tail remains.
+func TestCoarseBuckets(t *testing.T) {
+	got := coarseBuckets([]ChartBucket{
+		{},
+		{Available: true, Height: 10},
+		{},
+		{},
+		{Available: true},
+		{Available: true},
+		{Available: true, Height: 10},
+		{Available: true, Height: 21},
+		{Available: true, Height: 100},
+		{},
+		{Available: true, Height: 7},
+	})
+	want := []ChartBucket{
+		{Available: true, Height: 10},
+		{},
+		{Available: true},
+		{Available: true, Height: 16},
+		{Available: true, Height: 100},
+		{Available: true, Height: 7},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("coarse buckets = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("coarse bucket %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if got := coarseBuckets(make([]ChartBucket, 50)); len(got) != 25 {
+		t.Errorf("50 dense buckets must downsample to 25 coarse, got %d", len(got))
+	}
+}
+
 // TestDashboardMetricsLongValuesRemainInRenderedText — long RAM/disk values
 // stay fully in the rendered text (wrap, no ellipsis, no clipping).
 func TestDashboardMetricsLongValuesRemainInRenderedText(t *testing.T) {
@@ -1242,20 +1295,54 @@ func TestDashboardMetricsLongValuesRemainInRenderedText(t *testing.T) {
 }
 
 // TestDashboardHistoryTitlesHonest — the avg/pk title names the card's own
-// available sample count, never the total snapshot count or a nominal window.
+// sample count and its own last available point, never a total snapshot count
+// or a nominal window; the network card says its samples are stored history.
 func TestDashboardHistoryTitlesHonest(t *testing.T) {
-	for _, tc := range []struct{ lang, samples, last string }{
-		{i18n.LangRU, "Доступных точек: 37", "последняя точка: 21:05:00"},
-		{i18n.LangEN, "Available samples: 37", "last point: 21:05:00"},
+	for _, tc := range []struct {
+		lang              string
+		cpu, ram, network string
+	}{
+		{
+			i18n.LangRU,
+			`title="Доступных точек: 12 · последняя точка: 21:03:07"`,
+			`title="Доступных точек: 34 · последняя точка: 21:04:09"`,
+			`title="Сохранённых точек: 56 · последняя точка: 21:06:11"`,
+		},
+		{
+			i18n.LangEN,
+			`title="Available samples: 12 · last point: 21:03:07"`,
+			`title="Available samples: 34 · last point: 21:04:09"`,
+			`title="Stored samples: 56 · last point: 21:06:11"`,
+		},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			data := sampleDashboard(tc.lang)
-			data.System.History.Points = 150
-			data.System.History.Window = 5 * time.Minute
+			data.System.CPU.HistoryPoints = 12
+			data.System.CPU.LastAt = time.Date(2026, 11, 23, 21, 3, 7, 0, time.UTC)
+			data.System.RAM.HistoryPoints = 34
+			data.System.RAM.LastAt = time.Date(2026, 11, 23, 21, 4, 9, 0, time.UTC)
+			data.Network.History.Points = 56
+			data.Network.History.LastAt = time.Date(2026, 11, 23, 21, 6, 11, 0, time.UTC)
 			block := dashboardMetrics(t, renderDashboardPage(t, data))
-			want := fmt.Sprintf(`title="%s · %s"`, tc.samples, tc.last)
-			if got := strings.Count(block, want); got != 3 {
-				t.Errorf("%s: honest history titles = %d, want 3 (%q)", tc.lang, got, want)
+
+			cpu := dashboardMetricCard(t, block, "dash-metric-cpu")
+			ram := dashboardMetricCard(t, block, "dash-metric-ram")
+			network := dashboardMetricCard(t, block, "dash-metric-network")
+			for name, card := range map[string]struct{ html, title string }{
+				"cpu":     {cpu, tc.cpu},
+				"ram":     {ram, tc.ram},
+				"network": {network, tc.network},
+			} {
+				if !strings.Contains(card.html, card.title) {
+					t.Errorf("%s: %s card lacks title %q", tc.lang, name, card.title)
+				}
+			}
+			if strings.Contains(network, i18n.T(tc.lang, "dash.resources.samples", 56)) {
+				t.Errorf("%s: network card must use the stored-samples key", tc.lang)
+			}
+			if strings.Contains(cpu, i18n.T(tc.lang, "dash.resources.stored_samples", 12)) ||
+				strings.Contains(ram, i18n.T(tc.lang, "dash.resources.stored_samples", 34)) {
+				t.Errorf("%s: CPU/RAM cards must use the available-samples key", tc.lang)
 			}
 			for _, gone := range []string{"150", "5m0s", "Сетка", "Grid", "5 min", "5 мин"} {
 				if strings.Contains(block, gone) {
@@ -5375,7 +5462,8 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 
 // TestPanelCSSDashboardMetrics — variant A: 3 cards at wide desktop, 2 columns
 // with a full-width Network card at 640–999, one column <640; Dozzle-like
-// 28px charts with 2px gaps; measured zero keeps a visible 1px bar; the disk
+// 28px charts with 3px base bar, 2px gap, 6px cap and a 25-bar container-query
+// downsample below 248px; measured zero keeps a visible 1px bar; the disk
 // meter is 40×6; every visible metric size is ≥12px; long values wrap without
 // ellipsis; cards use project tokens and no shadows.
 func TestPanelCSSDashboardMetrics(t *testing.T) {
@@ -5423,6 +5511,7 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 		"background: var(--surface);",
 		"border: 1px solid var(--border); border-radius: var(--radius-md);",
 		"min-width: 0;",
+		"container-type: inline-size;",
 	} {
 		if !strings.Contains(card, want) {
 			t.Errorf("metric card lacks %q", want)
@@ -5456,9 +5545,28 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 	}
 
 	chart := ruleFor(".dash-chart")
-	for _, want := range []string{"gap: 2px;", "height: 28px;"} {
+	for _, want := range []string{"gap: 2px;", "height: 28px;", "justify-content: space-between;"} {
 		if !strings.Contains(chart, want) {
 			t.Errorf("mini chart lacks %q", want)
+		}
+	}
+	bar := ruleFor(".dash-chart-bar")
+	for _, want := range []string{"flex: 1 1 0;", "min-width: 0;", "max-width: 6px;"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("chart bar lacks %q", want)
+		}
+	}
+	if !strings.Contains(ruleFor(".dash-chart-bars"), "justify-content: space-between;") {
+		t.Error("network bar rows must distribute extra width between bars")
+	}
+	for _, want := range []string{
+		".dash-chart--coarse { display: none; }",
+		"@container (max-width: 248px) {",
+		".dash-chart--dense { display: none; }",
+		".dash-chart--coarse { display: flex; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks container-query downsample rule %q", want)
 		}
 	}
 	for _, cap := range []string{".dash-metric-cap", ".dash-disk-total"} {

@@ -601,16 +601,19 @@ Popover позиционируется относительно правого �
 ### 2.7 Dashboard metrics (вариант A)
 
 Состояние источника: ветка `feat/dashboard-metrics`, HEAD
-`bc20421cce17f738a430ecdf0a431d117f9033ce`; в worktree — незакоммиченный
-backend-фич (7 modified + 4 новых backend-файла) и UI-правки метрик. Замеры
+`33e1c15378a2a87729404b32abd62c06dbc011a4`; в worktree — незакоммиченные
+backend-правки контракта метрик и UI/docs/test-правки (без коммита). Замеры
 сняты с копии этого worktree после реализации варианта A (решение пользователя
 2026-12-09: диск — unframed-строка в заголовке секции, ниже три карточки
-CPU/RAM/Network). `panel.css` SHA256
-`7ef671494dbc1883f87bdcc8e1b95a71d9a4450973405578ce4cabbbd5320bd0`;
+CPU/RAM/Network) и повторены на финальных шаблонах/CSS. `panel.css` SHA256
+`a4ebddaa651deeb179300ebaed13878643aa485a9c51a33833df4960f4190870`;
+`templates/fragments/dashboard-status.html` SHA256
+`235af4304751e8aa230a84b746cae13043215e63044404d35b0e3d64ed5f1fb7`;
 отчёт `measure.json` SHA256
-`c6c9692d14700768a7f795123af31dcca24cd859ffaf4894aaea06b6d575d210`
+`d53abe12affc6df38d2236c971bbdb5afb63e4bd79904e54c80e08c5d3d82d43`
 (JS enabled, scripts stripped; true JS-disabled flash numbers — separate
-evidence below).
+evidence below). Повторный прогон дал те же геометрические числа, что в
+таблице ниже.
 
 **Метод и команда.** Полная страница `/dashboard` рендерилась настоящими
 `web.New` / `web.Render` из копии worktree; временный harness лежал вне
@@ -626,9 +629,11 @@ python3 /tmp/opencode/an-ui-metrics-measure/measure.py
 ```
 
 **Фикстура.** `sampleDashboard`: 5 клиентов, 3 online, скорости
-`1.24 Mbps` / `<0.01 Mbps`, 37 точек истории, по 50 бакетов CPU/RAM/Rx/Tx;
+`1.24 Mbps` / `0.76 Mbps`, 37 доступных точек системы (13 правых бакетов
+CPU/RAM) и 37 сохранённых точек сети (31 правый бакет Rx/Tx), по 50 бакетов
+на серию; coarse-сетки — попарное усреднение тех же 50 бакетов в 25.
 RU и EN, dark на 1440×900 / 1024×900 / 861×900 / 800×900 / 768×900 /
-390×844. Light проверен на 1440/390; long-values (RAM
+639×900 / 390×844. Light проверен на 1440/390; long-values (RAM
 `1234.56 / 2199.02 GB`, диск `1850 / 2000 GB`, 92%) — на 1440/390 RU и
 390 EN. В measurement fixture `Flashes` **очищается** (`data.Flashes=nil`),
 потому что сам `sampleDashboard` несёт flash: все числа ниже — flash-free.
@@ -652,6 +657,7 @@ flashed `sampleDashboard` без этой поправки.
 | 861 | 745×284.95 | 2×366.5 + Network 745 | 118.19 / 118.19 / 130.17 | 15.59 | 416.95 | 0 |
 | 800 | 684×284.95 | 2×336 + Network 684 | 118.19 / 118.19 / 130.17 | 15.59 | 440.95 | 0 |
 | 768 | 652×284.95 | 2×320 + Network 652 | 118.19 / 118.19 / 130.17 | 15.59 | 440.95 | 0 |
+| 639 | 611×415.14 | 1×611 | 118.19 / 118.19 / 130.17 | 15.59 | 654.03 | 0 |
 | 390 | 362×415.14 | 1×362 | 118.19 / 118.19 / 130.17 | 15.59 | 660.33 | 0 |
 
 Снятие рамки/фона/паддинга у disk-строки уменьшило header с 23.59 до
@@ -663,9 +669,9 @@ Long-values на 390 больше не переносят disk-строку: hea
   из измеренных), поэтому сеть использует 14px и держит обе скорости в одной
   строке. 640–999 — две колонки, Network на всю ширину (861 — 745px,
   800 — 684px, 768 — 652px); <640 — одна колонка. Events top —
-  288.77/284.47/416.95/440.95/440.95/660.33px на
-  1440/1024/861/800/768/390; все начинаются above the fold на
-  900/900/900/900/900/844. Страница на 390 — 930px, карточка событий
+  288.77/284.47/416.95/440.95/440.95/654.03/660.33px на
+  1440/1024/861/800/768/639/390; все начинаются above the fold на
+  900/900/900/900/900/900/844. Страница на 390 — 930px, карточка событий
   начинается выше fold и доступна скроллом.
 - **Строка диска:** header 15.59px; `.dash-disk` — **unframed** (без
   border/background/padding/radius), 200×15.59px RU / 195×15.59px EN,
@@ -677,24 +683,30 @@ Long-values на 390 больше не переносят disk-строку: hea
   видимый текст — 12px (chart arrows/подписи), значения CPU/RAM — 20px, сеть
   — 16px (14px на 1024), avg/pk — 12px. Tabular-nums; header/labels uppercase
   12px. Light-тема даёт те же размеры.
-- **Графики:** 200 серверных столбцов (50 CPU + 50 RAM + 2×50 сеть),
-  `.dash-chart` — 28px, gap 2px, `aria-hidden`. Ширина столбца гибкая:
-  4.84px (1440), 2.28px (1024), 3.91px (768), 4.75px (390) — фиксированные
-  3px × 50 + 2px gaps не помещаются в карточку 1024, поэтому 50 бакетов
-  сохраняются, а столбцы сжимаются. Измеренный ноль (`is-zero`, 1px) и
+- **Графики:** в DOM 300 серверных столбцов: dense 200 (50 CPU +
+  50 RAM + 2×50 сеть) и coarse 100 (25 + 25 + 2×25), видима одна сетка.
+  `.dash-chart` — 28px, `gap: 2px`, `aria-hidden`; база 3px, cap
+  `max-width: 6px`; на широкой карточке столбцы растут, остаток уходит в
+  промежутки. Измерено: dense 4.86px (1440/861), 4.23px (800), 3.92px (768),
+  6px с промежутками ~5.82px (639), 4.77px (390). На 1024 content width
+  карточки 212.66px <248px, поэтому видима coarse-сетка: 25 столбцов,
+  6px, промежутки ~2.69px; dense скрыта. Измеренный ноль (`is-zero`, 1px) и
   невидимый missing-bucket проверены render/CSS-тестами
-  (`TestDashboardMetricsStates`, `TestPanelCSSDashboardMetrics`), не этой
-  браузерной фикстурой.
+  (`TestDashboardMetricsStates`, `TestPanelCSSDashboardMetrics`,
+  `TestCoarseBuckets`), не этой браузерной фикстурой.
 - **Длинные значения:** RAM capacity `1234.56 / 2199.02 GB` — 129×15.59px,
   disk total `1850 / 2000 GB` — 93×15.59px; `scrollWidth == clientWidth`,
   `text-overflow: clip`, `white-space: normal`, `overflow-wrap: anywhere`,
   значения внутри карточек/строки, без ellipsis; hscroll 0 на 390/1440.
-- **История:** title у всех трёх avg/pk — `Доступных точек: 37 · последняя
-  точка: 21:05:00` (EN `Available samples: 37 · last point: 21:05:00`) на
-  всех измеренных ширинах и в light; CPU/RAM используют собственные
-  `HistoryPoints`, сеть — `Network.History.Points`; общий
-  `System.History.Points` и номинальное окно в title не попадают
-  (`TestDashboardHistoryTitlesHonest`: 150 vs 37, без `5m0s`).
+- **История:** title у CPU/RAM — `Доступных точек: 37 · последняя точка:
+  21:05:00`, у сети — `Сохранённых точек: 37 · последняя точка: 21:05:00`
+  (EN `Available samples: 37 · last point: 21:05:00` /
+  `Stored samples: 37 · last point: 21:05:00`) на всех измеренных
+  ширинах и в light; CPU/RAM используют собственные `HistoryPoints`/`LastAt`,
+  сеть — `Network.History.Points`/`Network.History.LastAt`. Общий
+  `System.History` и номинальное окно/`Window`/`Interval` в title не попадают
+  (`TestDashboardHistoryTitlesHonest` различает per-card counts 12/34/56,
+  сетевой stored-samples key и отсутствие `5m0s`).
 - **A11y/цвета:** в metrics 0 focusable, 0 `aria-live`, 1 `<progress>`
   (tabIndex −1); графики/иконки `aria-hidden`. `.dash-metrics-title` и текст
   disk-строки — `--text` на `--bg`: **16.54:1 light / 11.88:1 dark** (не
@@ -1177,13 +1189,13 @@ SHA-256 актуальных gallery-файлов (сверены после cap
   `.dash-metrics` 154.77/152.47/284.95/284.95/284.95/415.14px, сетка
   3/3/2/2/2/1 колонки, disk meter 40×6, chart 28px с gap 2px; disk-строка
   unframed, title и её текст — `--text`; иконки и столбцы CPU/RX — accent,
-  RAM/TX — ok; avg/pk title — число доступных точек и последняя точка без
-  номинального окна; события начинаются на
-  288.77/284.47/416.95/440.95/440.95/660.33px; hscroll 0; long values
+  RAM/TX — ok; avg/pk title — число доступных/сохранённых точек и последняя
+  точка без номинального окна; события начинаются на
+  288.77/284.47/416.95/440.95/440.95/654.03/660.33px; hscroll 0; long values
   `1234.56 / 2199.02 GB` и `1850 / 2000 GB` видимы целиком, на 390
   disk-строка остаётся в одну строку (§2.7; `TestDashboardMetricsStructure`,
   `TestDashboardMetricsStates`, `TestDashboardHistoryTitlesHonest`,
-  `TestPanelCSSDashboardMetrics`).
+  `TestCoarseBuckets`, `TestPanelCSSDashboardMetrics`).
 - **Quota tone:** alice — `quota-bar-warn` 84, carol — `quota-bar-err` (процент
   актуального usage, max 100; rollover/0 остаётся value 0 с красной обводкой),
   normal — `quota-bar`; видимого флага нет; процент — обычный текст,

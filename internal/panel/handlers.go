@@ -119,16 +119,22 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	trafficView := a.trafficStats(rates)
 	interval := a.traffic.Interval()
 	slots := trafficHistorySlots(interval)
+	// История сети — необязательное обогащение: её сбой не делает весь
+	// Dashboard недоступным. Текущие факты и флаги остаются честными, история
+	// отсутствует (recent=nil), а не подменяется выдуманными значениями.
 	recent, err := a.traffic.RecentHistory(slots)
 	if err != nil {
-		return web.DashboardData{}, err
+		a.log.Warn("dashboard network history unavailable",
+			"component", "panel", "operation", "dashboard", "result", "degraded",
+			"error", err.Error())
+		recent = nil
 	}
 
 	return web.DashboardData{
 		Base:    a.baseFor(r, web.PageDashboard),
 		Server:  server,
 		Traffic: trafficView,
-		Network: networkStatsFrom(trafficView, recent, slots, interval),
+		Network: networkStatsFrom(trafficView, recent, slots),
 		Clients: counts,
 		Events:  items,
 		System:  a.systemStats(),

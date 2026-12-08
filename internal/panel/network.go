@@ -30,7 +30,7 @@ func trafficHistorySlots(interval time.Duration) int {
 // RX/TX остаются раздельными; высоты нормируются к общему пику обоих
 // направлений, чтобы серии были сравнимы. Текущий флаг RateAvailable не
 // подменяется историей: устаревшая серия остаётся историей.
-func networkStatsFrom(current web.TrafficStats, metrics []store.Metric, slots int, interval time.Duration) web.NetworkStats {
+func networkStatsFrom(current web.TrafficStats, metrics []store.Metric, slots int) web.NetworkStats {
 	if slots < 1 {
 		slots = 1
 	}
@@ -41,7 +41,7 @@ func networkStatsFrom(current web.TrafficStats, metrics []store.Metric, slots in
 	}
 
 	out := web.NetworkStats{TrafficStats: current}
-	out.History.HistoryMeta = historyMeta(interval, slots, n, lastMetricAt(metrics))
+	out.History.HistoryMeta = web.HistoryMeta{Points: n, LastAt: lastMetricAt(metrics)}
 
 	var (
 		rxAcc, txAcc   [dashboardChartBuckets]bucketAccumulator
