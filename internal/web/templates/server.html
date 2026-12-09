@@ -41,7 +41,7 @@
         <label class="field">
           <span class="field-label">{{t "server.field.listen_port"}}</span>
           <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}} title="{{t "server.hint.listen_port"}}">
-          <span class="sr-only" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
+          <span class="field-hint" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
           {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
         </label>
         <label class="field">
@@ -257,6 +257,11 @@
       </div>
     </fieldset>
 
+    <label class="ack-row">
+      <input type="checkbox" name="compatibility_ack" value="1"{{if fieldError .Advanced.Errors "compatibility_ack"}} aria-invalid="true" aria-describedby="err-adv-compatibility_ack"{{end}}>
+      <span>{{t "server.advanced.compatibility_ack"}}</span>
+    </label>
+    {{with fieldError .Advanced.Errors "compatibility_ack"}}<span class="field-error" id="err-adv-compatibility_ack">{{.}}</span>{{end}}
     <button class="btn btn-primary btn-sm" type="submit">{{t "action.apply"}}</button>
   </form>
 </details>
