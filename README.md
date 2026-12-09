@@ -37,7 +37,7 @@ This panel puts that work in one place. It runs the official AmneziaWG runtime i
 - **One container.** Panel and VPN runtime together; client data, settings, and configs survive container recreation through `./amnezia-data`.
 - **Full lifecycle.** Create a client → export a config → set rate/quota limits → watch live traffic → restore from a backup.
 - **Safer server changes.** Basic and advanced AWG parameters are validated before they are applied; failed applies are rolled back.
-- **Small pull.** The registry download is about 17.5 MB compressed; the image occupies 57.6 MB on disk after extraction.
+- **Small pull.** The registry download is about 17.5 MB compressed; the image occupies about 57.7 MB on disk after extraction.
 
 ## Features
 
@@ -119,12 +119,12 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 | **Registry** | `ghcr.io/bashrusakh/amnezia-ui` |
 | **Tags** | `latest`, `0.2.0`, `sha-<short-commit>` |
 | **Pull size** | **~17.5 MB compressed** (registry layers) |
-| **On disk** | **57.6 MB** uncompressed |
+| **On disk** | **~57.7 MB** uncompressed |
 | **Platform** | `linux/amd64` |
 
 The compressed pull is what Docker downloads from GHCR; the on-disk figure is what `docker images` reports after extraction. The panel binary is about 11.7 MB (with embedded web assets); the remainder is the official AmneziaWG base/runtime and Alpine/tools.
 
-The sizes are approximate and describe the image published from `ec083aa94e467959f3ab7e79b817f7f0436018df`. The license build adds Dockerfile notice copies and may change the on-disk size slightly (tens of kilobytes); the approximate figures remain valid.
+The sizes are approximate and describe the current published image. The license notices and font texts add about 0.1 MB on disk.
 
 The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
 
