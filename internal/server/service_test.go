@@ -245,6 +245,32 @@ func (h *harness) basicInput(t *testing.T) BasicInput {
 	return BasicInput{Basic: b}
 }
 
+func TestApplyAdvancedRequiresCompatibilityAck(t *testing.T) {
+	h := newHarness(t, nil)
+	before := h.conf()
+	in := AdvancedInput{Advanced: advancedFrom(h.params())}
+	in.H1 = "123456789"
+
+	_, err := h.svc.ApplyAdvanced(context.Background(), in)
+	var verrs ValidationErrors
+	if !errors.As(err, &verrs) {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+	if code, ok := verrs.Get(FieldCompatibilityAck); !ok || code != CodeCompatibilityAck {
+		t.Fatalf("missing compatibility acknowledgement error: %v", verrs)
+	}
+	if h.conf() != before || h.syncConfCalls() != 0 {
+		t.Fatal("unconfirmed change touched configuration or runtime")
+	}
+	in.CompatibilityAck = true
+	if _, err := h.svc.ApplyAdvanced(context.Background(), in); err != nil {
+		t.Fatalf("confirmed change: %v", err)
+	}
+	if h.params()["H1"] != in.H1 || h.syncConfCalls() != 1 {
+		t.Fatal("confirmed change did not apply")
+	}
+}
+
 // TestApplyAdvancedAppliesLiveViaSyncConf — класс (а): device-level параметры
 // применяются syncconf, перезапуска нет, [Peer]-секция не тронута, событие
 // server_settings_applied фиксирует изменённые параметры.
