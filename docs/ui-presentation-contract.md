@@ -711,9 +711,9 @@ Rules:
     152px); `.conf` (a link with
     `download`), a QR thumbnail (without JS — navigation to the image), `vpn://` and
     **per-row delete** `.row-delete-form` (POST `/clients/{id}/delete`):
-    the `.row-delete` button 24×24 ≥768px / 28×24 in the card (≥24), the `.ic-trash` icon
+    the `.row-delete` button 24×24 ≥768px / minimum 44×44 in the mobile card, the `.ic-trash` icon
     (SVG via mask), `aria-label`/`title` "Delete <name>",
-    `data-confirm` on the form. Visible `conf`/`vpn` are decorative, accessible
+    `data-confirm` on the form. With JS, selecting the trash icon submits through the single confirmation; without JS, the disclosure exposes the named delete button. Visible `conf`/`vpn` are decorative, accessible
     names include the client name. RX/TX labels are explained by the traffic header
     `title` (`clients.rx_note`), not by a bottom footnote.
   - Data for JS: `data-search/data-name/data-ip/data-enabled/data-online/
@@ -1017,7 +1017,7 @@ remains only for the group legend and the versions' `.kv dt`. Document height �
 
 - instant theme without a reload and flash closing (`panel.js`); Dashboard HTMX polling;
   search/filter/sorting/counters/indeterminate/bulk button blocking,
-  per-row delete and `window.confirm` (`clients.js`); readable export
+  per-row delete with a single `window.confirm` (`clients.js`); readable export
   errors, the QR dialog, the `vpn://` dialog with copying (clipboard + `execCommand`
   fallback for HTTP outside a secure context); the HPK confirmation dialog and dirty
   Address/MTU highlighting (`server.js`); polling and the SVG chart + freshness age
@@ -1099,13 +1099,13 @@ rows off as "offline". The status column remains truthful ("No polling").
 - **Skip link** first in the tree → `#main` (`tabindex="-1"`); focus
   `:focus-visible` — a 2px `--accent` outline, on the primary/active segment —
   a light outline with an accent ring.
-- **Touch targets:** the minimum hit area is **24×24px** (WCAG 2.2 AA):
+- **Touch targets:** the minimum hit area is **24×24px** (WCAG 2.2 AA); mobile client delivery actions target 44×44px:
   `.btn-sm`, the `.row-check` label, `.bulk-check`, `.bulk-danger > summary`,
   `.qr-thumb`, `.row-delivery .btn` (conf/vpn), `.row-delete`,
   `.flash-close`, `.ack-row`, `.hpk-risk > summary`, `.adv-summary`, the link
   inside `.server-chip`. Native checkboxes remain 13–14px and sit inside the
   24px label; `.row-delivery .btn` in card mode — 38×24 / 32×24 (conf/vpn),
-  `.row-delete` — 28×24 (≥24). This is measured in Chromium (`ui-measurements.md`), not
+  `.row-delete` and delivery buttons now target 44×44 in mobile cards. Prior measurements are historical (`ui-measurements.md`), not
   assumed from CSS.
 - **Forms:** a field is a control inside `label.field` with a visible
   label (`.field-label`); gating checkboxes — inside a visible `label.ack-row`;
