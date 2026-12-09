@@ -104,7 +104,8 @@ COPY --from=builder /out/awg-panel /opt/amnezia/bin/awg-panel
 
 # PROJECT: лицензии и сторонние уведомления в составе распространяемого образа
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/amnezia-ui/
-COPY LICENSES/ /usr/share/licenses/amnezia-ui/
+COPY LICENSES/ /usr/share/licenses/amnezia-ui/LICENSES/
+COPY internal/web/static/fonts/LICENSE-Inter.txt internal/web/static/fonts/LICENSE-JetBrainsMono.txt /usr/share/licenses/amnezia-ui/fonts/
 
 # PROJECT: слушатель контейнера — все интерфейсы: публикация docker -p ходит
 # через docker-proxy на eth0, loopback-дефолт (config.DefaultAddr) вне

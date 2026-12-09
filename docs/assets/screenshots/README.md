@@ -12,7 +12,7 @@ These are the current README screenshots: the Russian UI, captured from the real
 
 ## Source hashes
 
-SHA-256 of the rendering sources used for the captures:
+SHA-256 of the template, CSS, and JavaScript sources used for the captures:
 
 | Path | SHA-256 |
 |---|---|

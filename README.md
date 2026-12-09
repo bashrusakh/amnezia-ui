@@ -48,7 +48,7 @@ This panel puts that work in one place. It runs the official AmneziaWG runtime i
 | **Limits and quotas** | Independent download/upload limits in Mbit/s; daily or monthly quota with automatic disable. |
 | **Server** | Basic and advanced AWG 3.x parameters, DNS and endpoint, validation, and rollback on failed apply. |
 | **Monitoring** | Current speeds, total RX/TX, and a short history chart with real timestamps. |
-| **Overview** | CPU, RAM, and network cards; disk usage; CPU/RAM/network history; server-rendered dashboard charts that do not need JavaScript. |
+| **Dashboard** | CPU, RAM, and network cards; disk usage; CPU/RAM/network history; server-rendered dashboard charts that do not need JavaScript. |
 | **Backup / restore** | Download a state archive and restore it on a clean container without copying files by hand. |
 | **Interface** | Russian and English; light, dark, and system themes; Argon2id password hashes and login rate limiting. |
 
@@ -58,11 +58,11 @@ Russian is the panel's default language, so the screenshots below show the RU UI
 
 The captures come from the current templates and stylesheet with synthetic demo data — four clients, one client at 85% of its quota, a healthy server, and 72 monitoring points. They are not production data, not a live AWG/E2E run, and not a substitute for testing on your host; QR payloads are synthetic. Full capture details and hashes are in [`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md).
 
-**Overview — desktop hero, 1440 px, dark**
+**Dashboard — desktop hero, 1440 px, dark**
 
 <p align="center">
-  <a href="docs/assets/screenshots/dashboard-1440-dark.jpg"><img src="docs/assets/screenshots/dashboard-1440-dark.jpg" alt="Overview — Russian UI, 1440 px, dark" width="100%"></a>
-  <br><sub>Overview · 1440 px · dark · <a href="docs/assets/screenshots/dashboard-1440-dark.jpg">open full size</a></sub>
+  <a href="docs/assets/screenshots/dashboard-1440-dark.jpg"><img src="docs/assets/screenshots/dashboard-1440-dark.jpg" alt="Dashboard — Russian UI, 1440 px, dark" width="100%"></a>
+  <br><sub>Dashboard · 1440 px · dark · <a href="docs/assets/screenshots/dashboard-1440-dark.jpg">open full size</a></sub>
 </p>
 
 <table>
@@ -91,12 +91,12 @@ The captures come from the current templates and stylesheet with synthetic demo 
 **Mobile — 390 px, light**
 
 <p align="center">
-  <a href="docs/assets/screenshots/dashboard-390-light.jpg"><img src="docs/assets/screenshots/dashboard-390-light.jpg" alt="Overview — Russian UI, 390 px, light" width="18%"></a>
+  <a href="docs/assets/screenshots/dashboard-390-light.jpg"><img src="docs/assets/screenshots/dashboard-390-light.jpg" alt="Dashboard — Russian UI, 390 px, light" width="18%"></a>
   <a href="docs/assets/screenshots/clients-390-light.jpg"><img src="docs/assets/screenshots/clients-390-light.jpg" alt="Clients — Russian UI, 390 px, light" width="18%"></a>
   <a href="docs/assets/screenshots/server-390-light.jpg"><img src="docs/assets/screenshots/server-390-light.jpg" alt="Server — Russian UI, 390 px, light" width="18%"></a>
   <a href="docs/assets/screenshots/monitoring-390-light.jpg"><img src="docs/assets/screenshots/monitoring-390-light.jpg" alt="Monitoring — Russian UI, 390 px, light" width="18%"></a>
   <a href="docs/assets/screenshots/settings-390-light.jpg"><img src="docs/assets/screenshots/settings-390-light.jpg" alt="Settings — Russian UI, 390 px, light" width="18%"></a>
-  <br><sub>Overview · Clients · Server · Monitoring · Settings — tap any frame for full size</sub>
+  <br><sub>Dashboard · Clients · Server · Monitoring · Settings — tap any frame for full size</sub>
 </p>
 
 ## Quick start
@@ -256,7 +256,7 @@ The UI is rendered server-side from `internal/web/templates` and `internal/web/s
 
 Original repository code is licensed under the [MIT License](LICENSE), Copyright (c) 2026 bashrusakh.
 
-The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
+The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, the adapted `scripts/run-container.sh`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
 
 The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0; Alpine and other bundled tools carry their own notices.
 

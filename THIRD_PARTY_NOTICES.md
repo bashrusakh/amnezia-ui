@@ -8,8 +8,11 @@ base image and its components retain their own licenses.
 
 The full GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt);
 the full GPL-2.0-only text is in [`LICENSES/GPL-2.0-only.txt`](LICENSES/GPL-2.0-only.txt).
-In images built from this Dockerfile the same notices and license texts are
-installed under `/usr/share/licenses/amnezia-ui/`.
+In images built from this Dockerfile, `LICENSE` and `THIRD_PARTY_NOTICES.md`
+are installed at `/usr/share/licenses/amnezia-ui/`. The repository-relative
+`LICENSES/` layout is preserved under `/usr/share/licenses/amnezia-ui/LICENSES/`
+(so the license links above resolve inside the image), and the bundled font
+license texts are under `/usr/share/licenses/amnezia-ui/fonts/`.
 
 ## Amnezia client (upstream)
 
@@ -28,6 +31,7 @@ licensed under GPL-3.0-only:
 | `upstream/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/template.conf) | Byte-identical copy; no modifications |
 | `internal/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/template.conf) | Byte-identical go:embed copy of upstream/awg/template.conf; equality enforced by TestEmbeddedTemplateMatchesUpstream |
 | `upstream/awg/start.sh` | [`client/server_scripts/awg/start.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/start.sh) | Derivative work; one-line change (see below) |
+| `scripts/run-container.sh` | [`client/server_scripts/awg/run_container.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/run_container.sh) | Derivative work; adapted docker run flags/comments; deviations documented in `docs/integration-decisions.md` §2 |
 | `Dockerfile` — upstream-marked block | [`client/server_scripts/awg/Dockerfile`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/Dockerfile) | Derived block (see below) |
 
 ### Modifications
@@ -46,11 +50,25 @@ licensed under GPL-3.0-only:
   the upstream `start.sh` stub and add the panel binary. The upstream commands
   themselves are unchanged.
 
+### Scope notes
+
+The other integration files were audited for copied upstream code and remain
+original code under the MIT license:
+
+- `scripts/replace-vars.sh` is an independent shell implementation of the
+  literal `$KEY` substitution behavior documented for `SshSession::replaceVars`;
+  no upstream code was copied.
+- `deploy/awg-defaults.env` records parameter values.
+- `scripts/init-container.sh` orchestrates the unmodified
+  `configure_container.sh`.
+
 ## Bundled assets
 
 - **Inter** and **JetBrains Mono** — SIL Open Font License 1.1. The font files
   and their license texts are bundled under `internal/web/static/fonts/`
-  (`LICENSE-Inter.txt`, `LICENSE-JetBrainsMono.txt`).
+  (`LICENSE-Inter.txt`, `LICENSE-JetBrainsMono.txt`). The image built from this
+  Dockerfile installs both license texts under
+  `/usr/share/licenses/amnezia-ui/fonts/`.
 - **htmx** — 0BSD. Bundled at `internal/web/static/vendor/htmx.min.js`; the
   0BSD license requires no attribution notice.
 
@@ -79,7 +97,7 @@ source repositories and license texts are:
   licenses.
 
 The image built from this Dockerfile contains the GPL-2.0-only and GPL-3.0-only
-texts under `/usr/share/licenses/amnezia-ui/` as `GPL-2.0-only.txt` and
+texts under `/usr/share/licenses/amnezia-ui/LICENSES/` as `GPL-2.0-only.txt` and
 `GPL-3.0-only.txt`.
 
 The Amnezia client project that supplies the upstream scripts and the
