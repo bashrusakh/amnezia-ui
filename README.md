@@ -6,7 +6,7 @@
 
 <p><strong>Clients, configs, limits, and monitoring for AmneziaWG — in one self-hosted container.</strong></p>
 
-<p><sub>Web control panel for the official AmneziaWG runtime · ~17.5 MB compressed pull · RU / EN UI · MIT code / GPL components</sub></p>
+<p><sub>Web control panel for the official AmneziaWG runtime · RU / EN UI · MIT code / GPL components</sub></p>
 
 <p>
   <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&amp;logoColor=white">
@@ -37,7 +37,6 @@ This panel puts that work in one place. It runs the official AmneziaWG runtime i
 - **One container.** Panel and VPN runtime together; client data, settings, and configs survive container recreation through `./amnezia-data`.
 - **Full lifecycle.** Create a client → export a config → set rate/quota limits → watch live traffic → restore from a backup.
 - **Safer server changes.** Basic and advanced AWG parameters are validated before they are applied; failed applies are rolled back.
-- **Small pull.** The registry download is about 17.5 MB compressed; the image occupies about 57.7 MB on disk after extraction.
 
 ## Features
 
@@ -56,7 +55,7 @@ This panel puts that work in one place. It runs the official AmneziaWG runtime i
 
 Russian is the panel's default language, so the screenshots below show the RU UI. The interface is also available in English.
 
-The captures come from the current templates and stylesheet with synthetic demo data — four clients, one client at 85% of its quota, a healthy server, and 72 monitoring points. They are not production data, not a live AWG/E2E run, and not a substitute for testing on your host; QR payloads are synthetic. Full capture details and hashes are in [`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md).
+These screenshots use synthetic data and QR payloads rendered by the real UI. They are not a live VPN test. See [capture details and hashes](docs/assets/screenshots/README.md).
 
 **Dashboard — desktop hero, 1440 px, dark**
 
@@ -107,7 +106,7 @@ The captures come from the current templates and stylesheet with synthetic demo 
 - Docker Engine, and Docker Compose v2 if you use the bundled `compose.yaml`.
 - Host access to `docker` for the first-run helper scripts.
 - `--privileged`, `NET_ADMIN`, `SYS_MODULE`, and `/lib/modules` — AWG needs kernel/network access.
-- UDP port `55424` reachable from VPN clients. Change it consistently in the published port and in the server settings.
+- UDP port `55424` reachable from VPN clients. If using a different port, update the Docker port mapping and initialize with `AWG_SERVER_PORT=<port> ./scripts/init-container.sh` (or configure the server listen port for an existing installation).
 - A TLS reverse proxy if the panel must be reachable beyond loopback. The panel itself serves HTTP.
 
 If the host has no AmneziaWG kernel module, the runtime falls back to userspace mode: the panel still works, but throughput is lower.
@@ -124,11 +123,11 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 
 The compressed pull is what Docker downloads from GHCR; the on-disk figure is what `docker images` reports after extraction. The panel binary is about 11.7 MB (with embedded web assets); the remainder is the official AmneziaWG base/runtime and Alpine/tools.
 
-The sizes are approximate and describe the current published image. The license notices and font texts add about 0.1 MB on disk.
+Sizes are approximate; they may change with subsequent builds.
 
 The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
 
-> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<short-commit>` tag. The digest is content-derived and changes whenever the image is rebuilt, so do not copy a digest from this README.
+> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<short-commit>` tag. Use the digest of the image you actually deploy.
 
 ```bash
 docker pull ghcr.io/bashrusakh/amnezia-ui:latest
@@ -157,13 +156,19 @@ Initialize the server configuration once, then issue the bootstrap token:
 docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the token, and create the administrator account. The initialization script is safe to rerun: if `awg0.conf` already exists, it exits without changes.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the token, and create the administrator account. If Docker runs on a remote Linux host, first open an SSH tunnel from your workstation:
+
+```bash
+ssh -N -L 8080:127.0.0.1:8080 user@server
+```
+
+Then use the same local URL in your browser. The initialization script is safe to rerun: if `awg0.conf` already exists, it exits without changes.
 
 After the first login, set **Server → Endpoint** to the public address clients use. Without an endpoint, config export is disabled.
 
 ### Plain Docker
 
-The same container without Compose, using an explicit host path for state:
+From the cloned repository, run the same container without Compose, using an explicit host path for state:
 
 ```bash
 mkdir -p amnezia-data
@@ -207,7 +212,7 @@ docker rm -f amnezia-ui
 # repeat the docker run command from "Plain Docker"
 ```
 
-Do not run `docker compose down -v` for this setup: the data is a host directory, not an anonymous volume, but avoid commands that delete or move `./amnezia-data` unless you have a backup. If you pin a digest, update the digest explicitly.
+Back up `./amnezia-data` before updating. It is a bind-mounted host directory, not a Docker-managed volume; do not delete or move it unless intended. If you pin a digest, update the digest explicitly.
 
 ## Security
 
