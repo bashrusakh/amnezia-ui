@@ -2110,6 +2110,7 @@ summary.btn::-webkit-details-marker { display: none; }
     min-width: 44px; min-height: 44px;
     display: inline-flex; align-items: center; justify-content: center;
   }
+  .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
   .qr-thumb img { width: 24px; height: 24px; }
   .row-manage > summary {
     position: static; width: auto; height: auto;
