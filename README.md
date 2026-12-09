@@ -256,8 +256,8 @@ The UI is rendered server-side from `internal/web/templates` and `internal/web/s
 
 Original repository code is licensed under the [MIT License](LICENSE), Copyright (c) 2026 bashrusakh.
 
-The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, the adapted `scripts/run-container.sh`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
+The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, the adapted `scripts/run-container.sh`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Third-party and upstream notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
 
-The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0; Alpine and other bundled tools carry their own notices.
+The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0 (its pinned core sources offer `GPL-2.0 OR MIT`; the notices take the conservative GPL-2.0 option); Alpine and other bundled tools carry their own notices.
 
 AmneziaWG is a project of Amnezia. This is an independent panel built around the official AmneziaWG runtime; upstream components retain their own licenses and notices. Inter and JetBrains Mono are distributed under the SIL Open Font License; the bundled license texts are in [`internal/web/static/fonts/`](internal/web/static/fonts/).

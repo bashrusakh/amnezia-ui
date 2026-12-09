@@ -10,7 +10,7 @@
 |---|---|
 | Base (upstream) | `amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd` (created 2026-11-16) |
 | Builder | `golang:1.26.0-alpine` (go1.26.0, technical specification §2.1) |
-| Build result | `amnezia-ui:latest` = `sha256:1383ff0522d6dde43aaef9d14a15b5990762ec0b943a433cdaa39a78e56a5495` |
+| Build result (historical Stage 1 prototype build, 23.11.2026; not the current published image) | `amnezia-ui:latest` = `sha256:1383ff0522d6dde43aaef9d14a15b5990762ec0b943a433cdaa39a78e56a5495` |
 
 ## 1. Decision table
 

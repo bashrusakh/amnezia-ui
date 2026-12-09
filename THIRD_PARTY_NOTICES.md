@@ -14,6 +14,11 @@ are installed at `/usr/share/licenses/amnezia-ui/`. The repository-relative
 (so the license links above resolve inside the image), and the bundled font
 license texts are under `/usr/share/licenses/amnezia-ui/fonts/`.
 
+This notice covers the Amnezia client-derived files, the official AmneziaWG
+base image, and the bundled front-end assets; Go module dependencies are
+recorded in `go.mod`/`go.sum` and remain under their respective MIT or BSD
+licenses.
+
 ## Amnezia client (upstream)
 
 - **Project:** [amnezia-vpn/amnezia-client](https://github.com/amnezia-vpn/amnezia-client)
@@ -92,7 +97,10 @@ source repositories and license texts are:
   ([LICENSE](https://github.com/amnezia-vpn/amneziawg-go/blob/master/LICENSE));
 - [`amnezia-vpn/amneziawg-tools`](https://github.com/amnezia-vpn/amneziawg-tools) —
   GPL-2.0
-  ([COPYING at v3.1.20260812](https://github.com/amnezia-vpn/amneziawg-tools/blob/v3.1.20260812/COPYING));
+  ([COPYING at v3.1.20260812](https://github.com/amnezia-vpn/amneziawg-tools/blob/v3.1.20260812/COPYING)).
+  The pinned core sources (for example `src/config.c` and `src/setconf.c`)
+  carry `SPDX-License-Identifier: GPL-2.0 OR MIT` headers; this notice records
+  the conservative GPL-2.0 option;
 - the Alpine Linux base image and its packages — under their respective
   licenses.
 
