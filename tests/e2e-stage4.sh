@@ -152,7 +152,15 @@ advanced_post() { # advanced_post <Jc> <S1> <RandomTrailers> [extra...]
     "$@"
 }
 
+# Shared padding changes must be rejected before touching config/runtime.
+ADV_BEFORE=$(conf_sha)
+S1_BEFORE=$(show_val s1)
+[ "$S1_BEFORE" != "13" ] || fail "fixture must start with S1 different from 13"
 code=$(advanced_post 7 13 off)
+[ "$code" = 200 ] || fail "unacknowledged advanced change = $code, want 200"
+[ "$(conf_sha)" = "$ADV_BEFORE" ] || fail "unacknowledged advanced change wrote config"
+[ "$(show_val s1)" = "$S1_BEFORE" ] || fail "unacknowledged advanced change touched runtime"
+code=$(advanced_post 7 13 off --data-urlencode "compatibility_ack=1")
 [ "$code" = 303 ] || fail "POST /server/advanced (Jc/S1/toggle) = $code, want 303"
 [ "$(show_val jc)" = "7" ] || fail "awg show does not reflect Jc=7 (got '$(show_val jc)')"
 [ "$(show_val s1)" = "13" ] || fail "awg show does not reflect S1=13 (got '$(show_val s1)')"
