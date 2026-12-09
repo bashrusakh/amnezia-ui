@@ -74,7 +74,7 @@ knowing what the object is not.
   are preserved."
 
 Negation is allowed **only** when the negative fact is the message itself:
-a validation error ("Passwords do not match"), unavailability or a
+a validation error ("Passwords do not match."), unavailability or a
 disabled state (illustrative examples: "Export unavailable: Endpoint not
 set", "AWG polling unavailable"), the consequence of a dangerous action (confirmation
 `Delete client “%s”? This cannot be undone.`), absence of data

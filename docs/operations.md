@@ -24,7 +24,7 @@ A peer added to the interface manually, bypassing the panel's `awg0.conf`, **is 
 
 ## Client AllowedIPs and the LAN
 
-The default AllowedIPs of an issued `.conf` is `0.0.0.0/0`. It **must not overlap the client's LAN subnet**: on overlap, `ip route add` fails on the client and `awg-quick` removes the interface — narrow AllowedIPs on the client to the required subnets before connecting.
+The default AllowedIPs of an issued `.conf` are `0.0.0.0/0` and `::/0`. They **must not overlap the client's LAN subnet**: on overlap, `ip route add` fails on the client and `awg-quick` removes the interface — narrow AllowedIPs on the client to the required subnets before connecting.
 
 ## SERVER_ENDPOINT
 

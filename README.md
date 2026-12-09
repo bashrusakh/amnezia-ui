@@ -120,20 +120,22 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 | **Tags** | `latest`, `0.2.0`, `sha-<commit>` |
 | **Pull size** | **~17.5 MB compressed** (registry layers) |
 | **On disk** | **57.6 MB** uncompressed |
-| **Digest** | `sha256:bdab0982076c16ad4d0a8f22b27d9f1d7f6726d541f4be4ec7bfb61ff46fc478` |
 | **Platform** | `linux/amd64` |
 
 The compressed pull is what Docker downloads from GHCR; the on-disk figure is what `docker images` reports after extraction. The panel binary is about 11.7 MB (with embedded web assets); the remainder is the official AmneziaWG base/runtime and Alpine/tools.
 
-The digest and on-disk size above are for the published image built from `ec083aa94e467959f3ab7e79b817f7f0436018df`. The license build adds Dockerfile notice copies and may change the image digest and/or size. After the next workflow publish, refresh these values from GHCR if they change; the digest above does not describe that later image.
+The sizes are approximate and describe the image published from `ec083aa94e467959f3ab7e79b817f7f0436018df`. The license build adds Dockerfile notice copies and may change the on-disk size slightly (tens of kilobytes); the approximate figures remain valid.
 
 The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
 
-> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, pin the manifest digest above, or use a `sha-<commit>` tag. Rebuilding can replace the same tag; the digest identifies the exact image.
+> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<commit>` tag. The digest is content-derived and changes whenever the image is rebuilt, so do not copy a digest from this README.
 
 ```bash
 docker pull ghcr.io/bashrusakh/amnezia-ui:latest
+docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/bashrusakh/amnezia-ui:latest
 ```
+
+The `docker inspect` command prints the digest to pin.
 
 ### Docker Compose
 
@@ -213,12 +215,12 @@ Do not run `docker compose down -v` for this setup: the data is a host directory
 
 - **Keep the panel on loopback.** The Compose file and plain Docker command bind `127.0.0.1:8080`. For remote access, put a TLS reverse proxy in front of it; do not expose plain HTTP on a public interface.
 - **Do not mount the Docker socket into the panel.** The panel does not need it. Run `scripts/init-container.sh` from a host account that has Docker access.
-- **Bootstrap token.** The token is generated for first-run setup, stored as a hash, and consumed when the administrator account is created. Treat the printed value as a secret and complete setup promptly.
+- **Bootstrap token.** The token is generated for first-run setup. The store keeps only its SHA-256; the token itself is delivered in a `0600` file in the data directory for the `bootstrap-token` CLI, is never logged, and is removed after the administrator account is created. Treat the printed value as a secret and complete setup promptly.
 - **Passwords.** Accounts use Argon2id password hashes and login rate limiting.
 - **Backups contain keys.** A backup archive includes client private keys and preshared keys. Store it encrypted, restrict access, and treat it like the server's private key.
 - **Data directory.** `./amnezia-data` contains server and client key material. It is ignored by git; keep it out of backups you do not control and out of world-readable paths.
 - **UDP exposure.** The AWG port must be reachable by clients. Expose only the ports you need, and keep the panel HTTP port private.
-- **Updates.** `latest` and `0.2.0` move. Pin the digest for production, and review the release diff before recreating the container.
+- **Updates.** `latest` and `0.2.0` move. Resolve and pin the digest for production, and review the release diff before recreating the container.
 
 ## Documentation
 

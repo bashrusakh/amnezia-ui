@@ -73,9 +73,9 @@ texts under `/usr/share/licenses/amnezia-ui/` as `GPL-2.0-only.txt` and
 `GPL-3.0-only.txt`.
 
 The Amnezia client project that supplies the upstream scripts and the
-Dockerfile-derived block is GPL-3.0-only; see the section above. The published
-image therefore contains MIT-licensed original code, GPL-3.0-only Amnezia
-client-derived material, and GPL-2.0 base-image components, in addition to
-other base-image packages under their respective licenses. The OCI image
-label summarizes the three main licenses as
-`MIT AND GPL-2.0-only AND GPL-3.0-only`.
+Dockerfile-derived block is GPL-3.0-only; see the section above. The image
+built from this Dockerfile therefore contains MIT-licensed original code,
+GPL-3.0-only Amnezia client-derived material, and GPL-2.0 base-image
+components, in addition to other base-image packages under their respective
+licenses. The OCI image label on images built from this Dockerfile summarizes
+the three main licenses as `MIT AND GPL-2.0-only AND GPL-3.0-only`.

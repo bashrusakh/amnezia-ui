@@ -348,7 +348,7 @@ Notes:
   86px (390), 52/54px in the 390–767 band — **stale** (chip deviation `0 2px`,
   previous labels and fixture).
 - **Readiness strip containment edge (eliminated 8 December 2026):** in the RU
-  combination missing-endpoint (chip "Endpoint — Not set" + `Задать`/`Set` link) and chip
+  combination missing-endpoint (chip "Endpoint — Missing" + `Задать`/`Set` link) and chip
   status "Restart" "Unknown" at exactly width
   **768**, the fourth chip horizontally exceeded the right
   edge of the `.server-chips` strip box by **2px** (at **769** — by **1px**; at
