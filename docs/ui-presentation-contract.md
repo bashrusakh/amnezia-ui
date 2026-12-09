@@ -75,8 +75,8 @@ knowing what the object is not.
 
 Negation is allowed **only** when the negative fact is the message itself:
 a validation error ("Passwords do not match"), unavailability or a
-disabled state ("Export unavailable: Endpoint not set", "AWG polling
-unavailable"), the consequence of a dangerous action (confirmation
+disabled state (illustrative examples: "Export unavailable: Endpoint not
+set", "AWG polling unavailable"), the consequence of a dangerous action (confirmation
 `Delete client “%s”? This cannot be undone.`), absence of data
 ("No polling"). Such messages are worded directly; the rule forbids defining an entity
 through what it is not. Exact technical negative facts (for example "there are no partial
@@ -458,7 +458,7 @@ Rules:
 | `Quota.Configured=false` | the bar and percentage are not drawn; there is no visible value, the reason is sr-only "No quota set" |
 
 - **No false "down".** Absence of polling ≠ disconnection: the reason on Dashboard
-  is worded with a caveat ("The interface is not up **or** the check is
+  is worded with a caveat ("The interface is down **or** the check is
   unavailable"), no-poll readiness chips — `state.unknown`, and the test
   `TestServerReadinessStates` explicitly forbids "down" when polling is unavailable.
   `disabled` ≠ `offline`; `offline` — only with successful polling.
@@ -659,7 +659,7 @@ Rules:
   alice/carol cards 129.1px, bob 124.1px at 390px ≤767px —
   a responsive state and not compared with this threshold):
   - `.row-check` — a 24×24 label with a checkbox `form="clients-bulk"`,
-    `aria-label="Select <name>"`;
+    `aria-label="Select client <name>"`;
   - `.row-identity` — name and `.mono` IP; notes live in `title`,
     `data-search` and sr-only text;
   - `.row-status` — compact independent labels: first the saved
