@@ -991,10 +991,13 @@ Verified locally/from source:
 - **0 s handshake:** Clients and Monitoring render `0 s` when
   `HandshakeOK=true, LastHandshake=0`; the sorting sentinel `-1` remains
   only for an unknown handshake (`TestZeroSecondHandshake`).
-- **Truthful staleness:** after a successful counter and `CountersOK=false`
-  Monitoring writes "Data is stale" without a time; `generated_at` is not
-  used as the counter time; before the first success — "Counters have not been
-  polled yet" (`TestMonitoringJSStaleWordingTruthful`, the local
+- **Truthful staleness:** after a successful counter and `CountersOK=false`,
+  the Monitoring freshness label (`monitoring.stale`) writes "Data is stale"
+  without a time; the traffic counter note separately carries
+  `monitoring.last_sample` "Last successful sample: HH:MM:SS" from
+  `TrafficStats.At`; `generated_at` is never used as the counter time; before
+  the first success — "Counters have not been polled yet"
+  (`TestMonitoringJSStaleWordingTruthful`, the local
   Playwright probe of this package).
 - **Monitoring snapshots under a response race** (the frames do not show this
   scenario): `monitoring.js` discards an out-of-order response (the request id

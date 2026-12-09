@@ -117,7 +117,7 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 | Fact | Value |
 |---|---|
 | **Registry** | `ghcr.io/bashrusakh/amnezia-ui` |
-| **Tags** | `latest`, `0.2.0`, `sha-<commit>` |
+| **Tags** | `latest`, `0.2.0`, `sha-<short-commit>` |
 | **Pull size** | **~17.5 MB compressed** (registry layers) |
 | **On disk** | **57.6 MB** uncompressed |
 | **Platform** | `linux/amd64` |
@@ -128,7 +128,7 @@ The sizes are approximate and describe the image published from `ec083aa94e46795
 
 The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
 
-> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<commit>` tag. The digest is content-derived and changes whenever the image is rebuilt, so do not copy a digest from this README.
+> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<short-commit>` tag. The digest is content-derived and changes whenever the image is rebuilt, so do not copy a digest from this README.
 
 ```bash
 docker pull ghcr.io/bashrusakh/amnezia-ui:latest
@@ -256,7 +256,7 @@ The UI is rendered server-side from `internal/web/templates` and `internal/web/s
 
 Original repository code is licensed under the [MIT License](LICENSE), Copyright (c) 2026 bashrusakh.
 
-The files under [`upstream/awg/*`](upstream/awg/) and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
+The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Full third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
 
 The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0; Alpine and other bundled tools carry their own notices.
 
