@@ -3988,11 +3988,15 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 		{"mtu", "MTU", i18n.T(i18n.LangRU, "server.hint.mtu"), "mtu", "hint-basic-mtu"},
 	}
 	for _, tc := range cases {
+		hintClass := "sr-only"
+		if tc.field == "listen_port" {
+			hintClass = "field-hint"
+		}
 		mustContain(t, "server/hint/"+tc.field, basicForm, []string{
 			`name="` + tc.field + `"`,
 			`aria-label="` + tc.label + `"`,
 			`aria-describedby="` + tc.describedBy + `"`,
-			`<span class="sr-only" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
+			`<span class="` + hintClass + `" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
 		})
 	}
 
