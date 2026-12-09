@@ -206,6 +206,8 @@ type BasicInput struct {
 // AdvancedInput — поля формы Advanced-параметров.
 type AdvancedInput struct {
 	Advanced
+	// CompatibilityAck confirms changes to shared packet headers or padding.
+	CompatibilityAck bool
 }
 
 // ApplyResult — итог применения (для flash/событий/тестов).
@@ -332,6 +334,12 @@ func (s *Service) ApplyAdvanced(ctx context.Context, in AdvancedInput) (ApplyRes
 	}
 	changed := make([]string, 0, len(confEdits))
 	for _, e := range confEdits {
+		switch e.Key {
+		case "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4":
+			if !in.CompatibilityAck {
+				return ApplyResult{}, fieldErrs(FieldCompatibilityAck, CodeCompatibilityAck)
+			}
+		}
 		changed = append(changed, e.Key)
 	}
 	if err := s.commit(ctx, "advanced", confEdits, nil, nil, changed); err != nil {
