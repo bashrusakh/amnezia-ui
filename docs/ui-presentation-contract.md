@@ -1104,9 +1104,9 @@ rows off as "offline". The status column remains truthful ("No polling").
   `.qr-thumb`, `.row-delivery .btn` (conf/vpn), `.row-delete`,
   `.flash-close`, `.ack-row`, `.hpk-risk > summary`, `.adv-summary`, the link
   inside `.server-chip`. Native checkboxes remain 13–14px and sit inside the
-  24px label; `.row-delivery .btn` in card mode — 38×24 / 32×24 (conf/vpn),
-  `.row-delete` and delivery buttons now target 44×44 in mobile cards. Prior measurements are historical (`ui-measurements.md`), not
-  assumed from CSS.
+  24px label; mobile delivery buttons, QR and delete confirmation target at least
+  44×44px. Verify actual hit areas in a browser; earlier measurements in
+  `ui-measurements.md` are historical.
 - **Forms:** a field is a control inside `label.field` with a visible
   label (`.field-label`); gating checkboxes — inside a visible `label.ack-row`;
   a field error — `aria-invalid="true"` + `aria-describedby` →
