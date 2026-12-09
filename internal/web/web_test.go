@@ -355,7 +355,8 @@ func TestPagesRender(t *testing.T) {
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
 			`class="dash-status-strip"`, `href="/clients?status=online"`,
-			`aria-label="Показать клиентов онлайн: 3 из 5"`, "События", "Предупреждение", "Ошибка",
+			`aria-label="Показать клиентов онлайн: 3 из 5"`,
+			`<noscript><span class="dash-strip-value mono">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
@@ -5910,7 +5911,7 @@ func TestAccessibilityFixes(t *testing.T) {
 		}
 		// N8: без JS кнопка закрытия flash не показывается.
 		mustContain(t, "a11y/static", sb.String(), []string{
-			`<noscript><style>.flash-close{display:none}</style></noscript>`,
+			`<noscript><style>.flash-close,.dash-online-link{display:none}</style></noscript>`,
 		})
 		html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
 		mustContain(t, "a11y/freshness", html, []string{

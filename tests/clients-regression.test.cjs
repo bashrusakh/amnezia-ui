@@ -273,7 +273,9 @@ test('monitoring client links open the matching management disclosure', () => {
   assert.equal(h.management[id].scrolled, true);
   assert.equal(h.rows[0].hidden, false);
   assert.equal(h.filter.value, 'all');
-  h.management[id].open = false;
+  h.location.hash = '';
+  h.listeners.hashchange();
+  assert.equal(h.management[id].open, false);
   h.location.hash = '#manage-' + id;
   h.listeners.hashchange();
   assert.equal(h.management[id].open, true);
@@ -358,4 +360,69 @@ test('clearing online filter removes only its query parameter and keeps hash/his
   h.reset.dispatch('click');
   assert.equal(h.location.search, '?keep=1');
   assert.equal(h.filter.value, 'all');
+});
+
+
+test('back/forward restores the URL filter, including query-only traversal', () => {
+  const id = '0123456789abcdef';
+  const h = harness([record('alice', { 'data-id': id }), record('bob', { 'data-online': '0' })],
+    '1', { hash: '', search: '?status=online&keep=1' });
+  assert.equal(h.filter.value, 'online');
+  h.location.hash = '#manage-' + id; h.listeners.hashchange();
+  h.filter.value = 'all'; h.filter.dispatch('change');
+  assert.equal(h.location.search, '?keep=1');
+  // Back to the original URL (popstate followed by hashchange).
+  h.location.hash = ''; h.location.search = '?status=online&keep=1';
+  h.listeners.popstate(); h.listeners.hashchange();
+  assert.equal(h.filter.value, 'online');
+  assert.equal(h.rows[1].hidden, true);
+  assert.equal(h.management[id].open, false);
+  // Forward restores the query and the disclosure.
+  h.location.hash = '#manage-' + id; h.location.search = '?keep=1';
+  h.listeners.popstate(); h.listeners.hashchange();
+  assert.equal(h.filter.value, 'all');
+  assert.equal(h.rows[1].hidden, false);
+  assert.equal(h.management[id].open, true);
+  // Query-only traversal has no hashchange event.
+  h.location.search = '?status=online&keep=1'; h.listeners.popstate();
+  assert.equal(h.filter.value, 'online');
+  assert.equal(h.rows[1].hidden, true);
+  h.location.search = '?keep=1'; h.listeners.popstate();
+  assert.equal(h.filter.value, 'all');
+  assert.equal(h.rows[1].hidden, false);
+  assert.equal(h.history.state.marker, 'keep');
+});
+
+test('hash-only history preserves local filters not represented by the URL', () => {
+  const id = '0123456789abcdef';
+  const h = harness([record('alice', { 'data-id': id }), record('bob', { 'data-enabled': '0' })]);
+  h.filter.value = 'enabled'; h.filter.dispatch('change');
+  h.location.hash = '#manage-' + id; h.listeners.popstate(); h.listeners.hashchange();
+  assert.equal(h.filter.value, 'enabled');
+  assert.equal(h.rows[1].hidden, true);
+  assert.equal(h.management[id].open, true);
+  h.location.hash = ''; h.listeners.popstate(); h.listeners.hashchange();
+  assert.equal(h.filter.value, 'enabled');
+  assert.equal(h.rows[1].hidden, true);
+  assert.equal(h.management[id].open, false);
+});
+
+test('management anchors preserve exact upper/mixed-case hexadecimal IDs', () => {
+  for (const id of ['ABCDEF0123456789', 'aBcDeF0123456789']) {
+    const h = harness([record('alice', { 'data-id': id })], '1',
+      { hash: '#manage-' + id, search: '' });
+    assert.equal(h.management[id].open, true);
+    assert.equal(h.management[id].scrolled, true);
+  }
+  const invalid = 'G123456789abcdef';
+  const h = harness([record('alice', { 'data-id': invalid })], '1',
+    { hash: '#manage-' + invalid, search: '' });
+  assert.equal(h.management[invalid].open, false);
+});
+
+test('history never asserts an online filter when runtime is unavailable', () => {
+  const h = harness([record('alice', { 'data-online': '0' })], '0');
+  h.location.search = '?status=online'; h.listeners.popstate();
+  assert.equal(h.filter.value, 'all');
+  assert.equal(h.rows[0].hidden, false);
 });

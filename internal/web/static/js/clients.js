@@ -143,12 +143,26 @@
     updateSelection();
   }
 
+  // Only the online filter is represented in the URL. Remember its last
+  // observed value so a hash-only traversal does not reset unrelated filters.
+  var lastOnlineQuery = null;
+
+  function restoreOnlineQuery() {
+    if (!filter || typeof location === 'undefined' || typeof URLSearchParams !== 'function') return false;
+    var online = new URLSearchParams(location.search).get('status') === 'online';
+    if (online === lastOnlineQuery) return false;
+    lastOnlineQuery = online;
+    filter.value = online && attr(roster, 'data-runtime') === '1' ? 'online' : 'all';
+    return true;
+  }
+
   // Keep the dashboard's online deep link consistent with the chosen filter.
   function syncOnlineQuery() {
     if (!filter || typeof location === 'undefined' || typeof history === 'undefined' ||
         typeof URLSearchParams !== 'function' || !history.replaceState) return;
     var params = new URLSearchParams(location.search);
-    if (filter.value === 'online' && attr(roster, 'data-runtime') === '1') {
+    lastOnlineQuery = filter.value === 'online' && attr(roster, 'data-runtime') === '1';
+    if (lastOnlineQuery) {
       if (params.get('status') === 'online') return;
       params.set('status', 'online');
     } else {
@@ -469,10 +483,12 @@
      счётчиков/выбора ---------- */
 
   var hashManaged = null;
+  var lastNavigationHash = null;
 
   function openClientFromHash() {
     if (typeof location === 'undefined') return;
-    var details = /^#manage-[a-f0-9]{16}$/.test(location.hash)
+    lastNavigationHash = location.hash;
+    var details = /^#manage-[a-fA-F0-9]{16}$/.test(location.hash)
       ? document.getElementById(location.hash.slice(1)) : null;
     // Close only the previous hash target, not independently opened rows.
     if (hashManaged && hashManaged !== details) hashManaged.open = false;
@@ -489,11 +505,18 @@
     if (details.scrollIntoView) details.scrollIntoView({block: 'nearest'});
   }
 
-  if (typeof location !== 'undefined' && typeof URLSearchParams === 'function' &&
-      filter && attr(roster, 'data-runtime') === '1' &&
-      new URLSearchParams(location.search).get('status') === 'online') {
-    filter.value = 'online';
+  function restoreNavigation() {
+    var changed = restoreOnlineQuery();
+    if (changed) applyFilters();
+    // A traversal may fire both popstate and hashchange. Process the target
+    // once, after restoring the filter, and retain unrelated local filters
+    // on hash-only transitions.
+    if (changed || (typeof location !== 'undefined' && location.hash !== lastNavigationHash)) {
+      openClientFromHash();
+    }
   }
+
+  restoreOnlineQuery();
   applySort((sortSel && sortSel.value) || 'created-desc');
   // These controls depend on script-maintained state; reveal only after the
   // first calculation below has produced a truthful selection count.
@@ -501,5 +524,8 @@
   if (selectVisible) selectVisible.hidden = false;
   if (selectedOut) selectedOut.hidden = false;
   openClientFromHash();
-  if (window.addEventListener) window.addEventListener('hashchange', openClientFromHash);
+  if (window.addEventListener) {
+    window.addEventListener('popstate', restoreNavigation);
+    window.addEventListener('hashchange', restoreNavigation);
+  }
 })();
