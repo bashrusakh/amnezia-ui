@@ -1,8 +1,8 @@
-# Integration decisions for the official AmneziaWG runtime (Stage 1)
+# AmneziaWG runtime integration decisions
 
-**Date:** 23.11.2026 · **Status:** confirmed by local prototype verification
+**Scope:** upstream integration and deployment constraints. Historical prototype verification is evidence for its original revision, not the current release.
 
-**Upstream source:** `amnezia-vpn/amnezia-client`, branch `dev`, SHA `4f0fa34449439428619aeb89d6d8622671dffbbb`, reference clone `/tmp/opencode/amnezia-client-ref`. All `file:line` references target this SHA.
+**Upstream source:** `amnezia-vpn/amnezia-client`, branch `dev`, SHA `4f0fa34449439428619aeb89d6d8622671dffbbb`. All `file:line` references target this SHA.
 
 **Images:**
 
@@ -10,13 +10,12 @@
 |---|---|
 | Base (upstream) | `amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd` (created 2026-11-16) |
 | Builder | `golang:1.26.0-alpine` (go1.26.0, technical specification §2.1) |
-| Build result (historical Stage 1 prototype build, 23.11.2026; not the current published image) | `amnezia-ui:latest` = `sha256:1383ff0522d6dde43aaef9d14a15b5990762ec0b943a433cdaa39a78e56a5495` |
 
 ## 1. Decision table
 
 Decisions on the terminology of technical specification §3.3: **use unchanged** / **adapt** / **replace with panel functionality**.
 
-| Component | Decision | Rationale (upstream) | How it is implemented in the prototype |
+| Component | Decision | Rationale (upstream) | Implementation |
 |---|---|---|---|
 | `Dockerfile` | **Adapt** (upstream block verbatim + multi-stage) | `server_scripts/awg/Dockerfile:1–46`: base `amneziavpn/amneziawg-go:latest` (line 1), `apk add bash curl dumb-init` (line 6), sysctl/limits block (lines 13–43), `ENTRYPOINT ["dumb-init","/opt/amnezia/start.sh"]` (line 45), `CMD [""]` (line 46) — reproduced line by line and marked `# UPSTREAM:`; line 1 is extended only with the mandatory digest pin (technical specification §3.1). Lines 10–11 (the `tail -f /dev/null` stub) are preserved verbatim; the path `/opt/amnezia/start.sh` below is overwritten by the adapted script. A builder stage `golang:1.26.0-alpine` and binary copying were added (`# PROJECT:`). Project additions also include the `org.opencontainers.image.licenses` label (composite, inside the block) and the license/notice copies to `/usr/share/licenses/amnezia-ui/` (outside it), as recorded in `THIRD_PARTY_NOTICES.md` | root `Dockerfile` |
 | `configure_container.sh` | **Use unchanged**, invoke with textual variable substitution | The file is not modified (lines 1–45). Official call: `replaceVars(...)` → `bash` inside the container (`installController.cpp:706–709`); the substitution itself is literal (`sshSession.cpp:231–238`) | The file lives in the repo under `upstream/awg/` byte-for-byte (`diff` + sha256 `2da679ca…` matches upstream and the copy in the image at `/opt/amnezia/upstream/`); the call is `scripts/init-container.sh`: substitution by `scripts/replace-vars.sh` (equivalent of `replaceVars`) → `docker exec -i … bash` → `docker restart` |
@@ -96,9 +95,9 @@ peer changes: edit awg0.conf → awg syncconf awg0 <(awg-quick strip awg0.conf)
 
 **Local verification result (commands — README):** 8 iptables rules (6 filter + 2 nat, no duplicates after restart); `awg0` is up (userspace `amneziawg-go`, MTU 1420, listen-port 55424); `/status` → `{"present":true,"listen_port":"55424","peers":0}`; `docker stop` → `ExitCode=0` in ~0.5 s with the log `graceful shutdown complete result=ok`; volume persistence (sha256 of keys/config before/after restart matched), repeated `init-container.sh` — no-op; syncconf add/remove peer 0→1→0; no secrets in `docker logs` (private key, PSK, HeaderProtectionKey, key-like tokens, `PrivateKey` — absent).
 
-## 5. Prototype limitations / not covered by Stage 1
+## 5. Deployment limitations
 
 - Changing the subnet/port after build: literals in `start.sh` remain old until regeneration/rebuild (see §2 tail).
 - `iptables` in `start.sh` — verbatim, including the absence of duplicate checking: when executed again **within the same netns**, the rules would be duplicated; in the prototype the script runs once per start, and a restart provides a fresh netns (verified: 6+2 after restart).
 - `awg0.conf` is created by upstream `configure_container.sh` with 644 permissions (the pre-setup state) → `awg-quick` prints `Warning: … is world accessible` (the official client has the same creation-time permissions; this is not a deviation from upstream creation). The implemented post-setup state is 0600/0700 via `scripts/init-container.sh` and `panel.FixPermissions` (item 9 above); the 644 state can therefore appear only before those fixes run or when files are created outside the normal flow.
-- Live probes of IFB/HTB/kernel modules, tc/quota, authentication, UI, DB — outside the Stage 1 ceiling.
+- Live traffic shaping, authentication, UI and database behavior need their own verification; the original runtime prototype did not cover them.
