@@ -36,12 +36,12 @@ import (
 
 // Поля формы основных параметров (ключи карты Errors контракта §5/§12).
 const (
-	FieldListenPort = "listen_port"
-	FieldAddress    = "address"
-	FieldMTU        = "mtu"
-	FieldDNS        = "dns"
-	FieldEndpoint   = "endpoint"
-	FieldRestartAck = "restart_ack"
+	FieldListenPort       = "listen_port"
+	FieldAddress          = "address"
+	FieldMTU              = "mtu"
+	FieldDNS              = "dns"
+	FieldEndpoint         = "endpoint"
+	FieldRestartAck       = "restart_ack"
 	FieldCompatibilityAck = "compatibility_ack"
 )
 
