@@ -284,6 +284,8 @@ Rules/clarifications:
 
 ### 12.4 Validation (before application; catalog keys in BOTH languages)
 
+Changing a shared `S1`–`S4` or `H1`–`H4` parameter requires `compatibility_ack=1` in the Advanced form. The domain service rejects an unconfirmed change before writing configuration or calling `syncconf`. Existing clients must update their configuration. Other Advanced edits do not require this acknowledgement.
+
 Field values are not substituted into error texts (§13). The code registry is `server.AllValidationCodes`; the linkage "code ↔ key in both catalogs" is checked by a test.
 
 | Field | Rule | Code |
