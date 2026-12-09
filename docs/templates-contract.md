@@ -1,161 +1,161 @@
-# Контракт шаблонов панели (пакет 2.2 → 2.3)
+# Panel template contract (package 2.2 → 2.3)
 
-**Статус:** binding-контракт presentation-слоя Этапа 2. **Владельцы:** `internal/web` и `internal/i18n` созданы пакетом 2.2; пакет 2.3 монтирует маршруты, сессии, валидацию и бизнес-логику, используя только описанные здесь сущности. Мутации — только POST (GET ничего не меняет, ТЗ §7.3).
+**Status:** binding contract for the presentation layer of Stage 2. **Owners:** `internal/web` and `internal/i18n` were created by package 2.2; package 2.3 mounts routes, sessions, validation and business logic using only the entities described here. Mutations are POST only (GET changes nothing, technical specification §7.3).
 
-**Компаньон:** контракт презентации v2 после редизайна — [`ui-presentation-contract.md`](ui-presentation-contract.md): классы `panel.css`, словарь состояний, контракты экранов, адаптивность, доступность и no-JS. Он описывает только то, **как** выводится, и не авторизует функциональные изменения; функциональная истина (маршруты, методы, поля, редиректы/flash, auth/домен) — настоящий документ.
+**Companion:** the presentation contract v2 after the redesign — [`ui-presentation-contract.md`](ui-presentation-contract.md): `panel.css` classes, state vocabulary, screen contracts, responsiveness, accessibility and no-JS. It describes only **how** things are rendered and does not authorize functional changes; functional truth (routes, methods, fields, redirects/flash, auth/domain) is this document.
 
 ## 1. Go API
 
 ```go
-site, err := web.New()                       // парсит все шаблоны; ошибка → старт запрещён
+site, err := web.New()                       // parses all templates; error → startup forbidden
 mux.Handle("GET /static/", http.StripPrefix("/static/", site.Static()))
 
-site.RenderPage(w, status, page, lang, data)  // полная страница, буферизованный ответ
-site.Render(w, page, lang, data)              // в произвольный io.Writer
-site.RenderFragment(w, name, lang, data)      // HTML-фрагмент без layout (ответ HTMX)
+site.RenderPage(w, status, page, lang, data)  // full page, buffered response
+site.Render(w, page, lang, data)              // into an arbitrary io.Writer
+site.RenderFragment(w, name, lang, data)      // HTML fragment without layout (HTMX response)
 ```
 
-- `page` — одна из констант `web.PageSetup|PageLogin|PageDashboard|PageClients|PageServer|PageMonitoring|PageSettings|PageError`; `name` фрагмента — `"dashboard-status"`. Неизвестное имя → ошибка, ответ не пишется. `PageError` — страница ошибки (§9), рендерится через `RenderPage` с `web.ErrorData` и корректным кодом ответа.
-- `lang` нормализуется (`i18n.Normalize`): `"EN"`,`"en-GB"` → `en`; неизвестное → `ru` (дефолт).
-- `Site` безопасен для параллельного рендера; создаётся один раз.
+- `page` is one of the constants `web.PageSetup|PageLogin|PageDashboard|PageClients|PageServer|PageMonitoring|PageSettings|PageError`; the fragment `name` is `"dashboard-status"`. An unknown name → error, no response is written. `PageError` is the error page (§9), rendered through `RenderPage` with `web.ErrorData` and the correct response code.
+- `lang` is normalized (`i18n.Normalize`): `"EN"`,`"en-GB"` → `en`; unknown → `ru` (default).
+- `Site` is safe for concurrent rendering; created once.
 
-Данные страницы: `base := web.NewBase(page, lang, themeCookie)`, затем `base.Username`, `base.Flashes` — и структура страницы (§4). `web.NormalizeTheme(v)` → `light|dark|system` (дефолт `system`).
+Page data: `base := web.NewBase(page, lang, themeCookie)`, then `base.Username`, `base.Flashes` — and the page structure (§4). `web.NormalizeTheme(v)` → `light|dark|system` (default `system`).
 
-i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → ключ**, `args` — `fmt.Sprintf`), `i18n.TemplateFunc(lang)` даёт шаблонную функцию `{{t "key" args...}}`. Язык привязывается к набору шаблонов при старте — разделяемого состояния нет.
+i18n: `i18n.T(lang, key, args...)` (fallback **lang → ru → en → key**, `args` — `fmt.Sprintf`), `i18n.TemplateFunc(lang)` provides the template function `{{t "key" args...}}`. The language is bound to the template set at startup — there is no shared state.
 
-## 2. Имена шаблонов
+## 2. Template names
 
-| Файл | Роль |
+| File | Role |
 |---|---|
-| `templates/base.html` | Каркас (исполняется как `base.html`): `<html lang data-theme>`, head, sidebar-навигация, flash, `{{template "content" .}}` |
-| `templates/partials/flash.html` | `{{define "flash"}}` — вывод `Base.Flashes` |
-| `templates/{setup,login,dashboard,clients,server,monitoring,settings}.html` | Каждый задаёт `{{define "content"}}`; набор = base + partials + fragments + страница |
-| `templates/fragments/dashboard-status.html` | `{{define "dashboard-status"}}` — содержимое `#dash-status` (тот же набор, что у dashboard, + отдельный фрагментный набор) |
-| `templates/error.html` | `{{define "content"}}` — страница 404/500 (`Minimal`, без sidebar; текст выбирается по `ErrorData.Status`) |
+| `templates/base.html` | Shell (executed as `base.html`): `<html lang data-theme>`, head, sidebar navigation, flash, `{{template "content" .}}` |
+| `templates/partials/flash.html` | `{{define "flash"}}` — renders `Base.Flashes` |
+| `templates/{setup,login,dashboard,clients,server,monitoring,settings}.html` | Each defines `{{define "content"}}`; the set = base + partials + fragments + page |
+| `templates/fragments/dashboard-status.html` | `{{define "dashboard-status"}}` — contents of `#dash-status` (the same set as dashboard, plus a separate fragment set) |
+| `templates/error.html` | `{{define "content"}}` — 404/500 page (`Minimal`, no sidebar; the text is selected by `ErrorData.Status`) |
 
-## 3. Маршруты (ожидаемая разводка 2.3)
+## 3. Routes (expected wiring for 2.3)
 
-| Метод | Путь | Поля формы | Успех | Ошибка |
+| Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
-| GET | `/` | — | 303 → `/dashboard` (или отдать dashboard) | — |
-| GET | `/setup` | — | 200 `SetupData` (только пока bootstrap не завершён) | после настройки → **404** (HTML/plain по Accept) |
-| POST | `/setup` | `token`, `username`, `password`, `confirm` | **303 → `/dashboard`**: авто-вход с ротацией сессии + flash | ошибки полей/токена → 200 `SetupData` с `Errors`; повтор после настройки (гонка) → **409** plain text |
-| GET | `/login` | — | 200 `LoginData` (`ShowSetupHint` = bootstrap не завершён) | — |
-| POST | `/login` | `username`, `password` | 303 → `next` из сессии, иначе `/` (ротация сессии) | 200 `LoginData` с `Errors` |
-| POST | `/logout` | — | 303 → `/login`, сессия инвалидирована | — |
+| GET | `/` | — | 303 → `/dashboard` (or render dashboard) | — |
+| GET | `/setup` | — | 200 `SetupData` (only while bootstrap is not complete) | after setup → **404** (HTML/plain by Accept) |
+| POST | `/setup` | `token`, `username`, `password`, `confirm` | **303 → `/dashboard`**: auto sign-in with session rotation + flash | field/token errors → 200 `SetupData` with `Errors`; repeat after setup (race) → **409** plain text |
+| GET | `/login` | — | 200 `LoginData` (`ShowSetupHint` = bootstrap not complete) | — |
+| POST | `/login` | `username`, `password` | 303 → `next` from the session, otherwise `/` (session rotation) | 200 `LoginData` with `Errors` |
+| POST | `/logout` | — | 303 → `/login`, session invalidated | — |
 | GET | `/dashboard` | — | 200 `DashboardData` | — |
-| GET | `/dashboard/status` | — | 200 HTML-фрагмент `dashboard-status` (HTMX polling `every 10s` зашит в шаблон; GET только читает) | — |
+| GET | `/dashboard/status` | — | 200 HTML fragment `dashboard-status` (HTMX polling `every 10s` is hardcoded in the template; GET only reads) | — |
 | GET | `/clients` | — | 200 `ClientsData` (§11) | — |
-| GET | `/server` | — | 200 `ServerData` (§12) | сбой store/чтения → 500 |
-| GET | `/monitoring` | — | 200 `MonitoringData` (§14) | сбой store → 500 |
+| GET | `/server` | — | 200 `ServerData` (§12) | store/read failure → 500 |
+| GET | `/monitoring` | — | 200 `MonitoringData` (§14) | store failure → 500 |
 | GET | `/settings` | — | 200 `SettingsData` | — |
-| POST | `/settings/password` | `current_password`, `new_password`, `confirm_password` | 303 → `/settings` + flash | 200 `SettingsData` с `Errors` |
-| POST | `/settings/theme` | `theme` = `light\|dark\|system` | `Set-Cookie theme` + **303** → `/settings` (JS (`panel.js`) шлёт fetch и игнорирует тело; без JS — обычный redirect) | 303 с flash об ошибке |
-| POST | `/settings/lang` | `lang` = `ru\|en` | `Set-Cookie lang` + 303 → `/settings` | 303 с flash |
-| GET | `/static/*` | — | `StripPrefix` + `site.Static()` (листинг каталогов закрыт, `Cache-Control: public, max-age=300`) | 404 |
+| POST | `/settings/password` | `current_password`, `new_password`, `confirm_password` | 303 → `/settings` + flash | 200 `SettingsData` with `Errors` |
+| POST | `/settings/theme` | `theme` = `light\|dark\|system` | `Set-Cookie theme` + **303** → `/settings` (JS (`panel.js`) sends fetch and ignores the body; without JS — a normal redirect) | 303 with an error flash |
+| POST | `/settings/lang` | `lang` = `ru\|en` | `Set-Cookie lang` + 303 → `/settings` | 303 with a flash |
+| GET | `/static/*` | — | `StripPrefix` + `site.Static()` (directory listing disabled, `Cache-Control: public, max-age=300`) | 404 |
 
-Уточнения решений владельца (обязательны для склейки):
+Owner decision clarifications (mandatory for integration):
 
-- **Bootstrap-gate:** пока admin не создан, все пути уходят 303 → `/setup`, кроме самих `/setup`, `/static/*` и `/status` (последний — сохранение поведения Этапа 1).
-- **`next`:** поля в форме login нет. `requireAuth` сохраняет валидный относительный путь в `/login?next=…`, обработчик `POST /login` переносит его в сессию и редиректит после входа; невалидные значения отбрасываются (анти open-redirect).
-- **Rate limit входа — общий счётчик для /login и /setup:** ключевой лимит 5/мин считается по парному ключу `pair:sha256(clientIP ‖ 0x00 ‖ username)` (hex) — **один и тот же счётчик** для `POST /login` и `POST /setup`; плюс 20/мин по IP. 429 — plain text + `Retry-After`, без упоминания существования учётки.
-- **Ошибки 404/500:** HTML-шаблон при `Accept`, содержащем `text/html`, иначе прежний plain text (см. §9).
+- **Bootstrap gate:** until an admin is created, all paths return 303 → `/setup`, except `/setup`, `/static/*` and `/status` themselves (the latter preserves Stage 1 behavior).
+- **`next`:** there is no field in the login form. `requireAuth` saves a valid relative path in `/login?next=…`, the `POST /login` handler moves it into the session and redirects after sign-in; invalid values are discarded (anti open-redirect).
+- **Login rate limit — a shared counter for /login and /setup:** the keyed limit of 5/min is calculated by the pair key `pair:sha256(clientIP ‖ 0x00 ‖ username)` (hex) — the **same counter** for `POST /login` and `POST /setup`; plus 20/min per IP. 429 — plain text + `Retry-After`, without revealing whether the account exists.
+- **404/500 errors:** HTML template when `Accept` contains `text/html`, otherwise the previous plain text (see §9).
 
-## 4. Template data (структуры, поля, смысл)
+## 4. Template data (structures, fields, meaning)
 
-Общая часть — `web.Base`: `Page` (активный пункт навигации), `Title` (перевод, из `NewBase`), `Lang`, `Theme`, `Username` (пусто на auth-страницах), `Minimal` (auth-страницы без sidebar, из `NewBase`), `Flashes []web.Flash`.
+The shared part — `web.Base`: `Page` (active navigation item), `Title` (translation, from `NewBase`), `Lang`, `Theme`, `Username` (empty on auth pages), `Minimal` (auth pages without a sidebar, from `NewBase`), `Flashes []web.Flash`.
 
-| Страница | Тип | Поля сверх Base |
+| Page | Type | Fields beyond Base |
 |---|---|---|
-| `/setup` | `SetupData` | `Token`, `Username` (остатки ввода; пароли не возвращаются), `Errors` |
+| `/setup` | `SetupData` | `Token`, `Username` (input residue; passwords are not returned), `Errors` |
 | `/login` | `LoginData` | `Username`, `ShowSetupHint bool`, `Errors` |
-| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, InterfaceKnown, Version, Uptime time.Duration, Endpoint, Port, Interface}` (`InterfaceKnown` — probe подтвердил наличие или отсутствие; false — unknown); `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps, CountersOK, TotalsKnown, RateAvailable, RateAt time.Time, At time.Time}` (скорость — бит/с; `CountersOK` — false: счётчики не опрашивались, нули не утверждают факту, шаблон рендерит «—» (§3.4); `TotalsKnown` — полный набор `transfer` подтверждён в снимке, false — суммы не утверждают факту; `RateAvailable` — скорость измерена окном runtime-счётчиков, false — нули не утверждают факту (§3.4); `RateAt` — время последнего измеренного окна скорости; `At` — время последнего успешного опроса счётчиков: ноль — опроса ещё не было, ненулевое при `CountersOK=false` — устаревший снимок); `Network NetworkStats{TrafficStats; History NetworkHistory{HistoryMeta{Points, LastAt}; AverageRxBps, PeakRxBps, AverageTxBps, PeakTxBps; RxBuckets, TxBuckets []ChartBucket}}` (текущие факты — те же, что у `Traffic`, для карточки; история — 50 бакетов старые→новые с общим пиком, текущее значение только при `RateAvailable`); `Clients ClientCounts{Total, Active, Online, RuntimeOK}` (`Total` — всего клиентов; `Active` — включённые (`store.Enabled`), это не «online»; `Online` — свежий handshake по `clients.List`, при `RuntimeOK=false` всегда 0; `RuntimeOK` — опрос `awg` был доступен; false — `Online` неизвестен, не «0 online»); `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (новые первыми, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores, AveragePercent, PeakPercent, HistoryPoints, LastAt time.Time, Buckets []ChartBucket}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent, AverageBytes, PeakBytes, HistoryPoints, LastAt time.Time, Buckets []ChartBucket}, Disk DiskStats{Available, UsedBytes, TotalBytes, Percent}}` (Percent 0–100, 0 — измеренное значение; `Available=false` → «—» без meter/total; `ChartBucket{Available, Height}` — 50 точек старые→новые, `Available=false` — пропуск, `Available=true, Height=0` — измеренный ноль; `LastAt` карточки — самая новая доступная точка её истории, ноль — доступных точек нет; Disk — только текущее значение, без истории; `HistoryMeta` сети несёт только `Points`/`LastAt`, номинальное окно/интервал не передаются); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` хранит только нейтральные параметры события, полное предложение собирает каталог |
-| `/clients` | `ClientsData` | Base + список клиентов, статусы и формы строки (состав — §11.1, §13.1) |
-| `/server` | `ServerData` | Base + формы сервера и просмотр конфига (состав — §12.1) |
-| `/monitoring` | `MonitoringData` | Base + состояние интерфейса, общие суммы/скорости, строки клиентов и история (состав — §14.1) |
-| `/settings` | `SettingsData` | `PanelVersion`, `AWGVersion` (пусто → «—»), `Errors` |
-| 404/500 (не маршрут) | `ErrorData` | `Status int`; `Base` — `NewBase(PageError, lang, theme)`, `Minimal=true`; `Username`/`Flashes` не заполняются |
+| `/dashboard` | `DashboardData` | `Server ServerState{InterfaceUp, InterfaceKnown, Version, Uptime time.Duration, Endpoint, Port, Interface}` (`InterfaceKnown` — the probe confirmed presence or absence; false — unknown); `Traffic TrafficStats{RXBytes, TXBytes, RxBps, TxBps, CountersOK, TotalsKnown, RateAvailable, RateAt time.Time, At time.Time}` (speed — bits/s; `CountersOK` = false: counters were not polled, zeros do not assert a fact, the template renders "—" (§3.4); `TotalsKnown` — the complete `transfer` set is confirmed in the snapshot, false — sums do not assert a fact; `RateAvailable` — the speed was measured over a runtime-counter window, false — zeros do not assert a fact (§3.4); `RateAt` — time of the last measured speed window; `At` — time of the last successful counter poll: zero — no poll yet, non-zero with `CountersOK=false` — a stale snapshot); `Network NetworkStats{TrafficStats; History NetworkHistory{HistoryMeta{Points, LastAt}; AverageRxBps, PeakRxBps, AverageTxBps, PeakTxBps; RxBuckets, TxBuckets []ChartBucket}}` (current facts are the same as `Traffic`, for the card; history — 50 buckets oldest→newest with a shared peak, the current value only when `RateAvailable`); `Clients ClientCounts{Total, Active, Online, RuntimeOK}` (`Total` — all clients; `Active` — enabled (`store.Enabled`), this is not "online"; `Online` — a fresh handshake according to `clients.List`, always 0 when `RuntimeOK=false`; `RuntimeOK` — the `awg` poll was available; false — `Online` is unknown, not "0 online"); `Events []EventItem{Ts, Severity(info\|warning\|error), Message}` (newest first, ~10); `System SystemStats{CPU CPUStats{Available, Percent, Cores, AveragePercent, PeakPercent, HistoryPoints, LastAt time.Time, Buckets []ChartBucket}, RAM RAMStats{Available, UsedBytes, TotalBytes, Percent, AverageBytes, PeakBytes, HistoryPoints, LastAt time.Time, Buckets []ChartBucket}, Disk DiskStats{Available, UsedBytes, TotalBytes, Percent}}` (Percent 0–100, 0 — a measured value; `Available=false` → "—" without meter/total; `ChartBucket{Available, Height}` — 50 points oldest→newest, `Available=false` — a gap, `Available=true, Height=0` — a measured zero; the card's `LastAt` is the newest available point of its history, zero — no available points; Disk — current value only, no history; network `HistoryMeta` carries only `Points`/`LastAt`, the nominal window/interval is not passed); `Message = i18n.T(lang, "event."+Type, Detail)` — `Event.Detail` stores only neutral event parameters, the full sentence is assembled by the catalog |
+| `/clients` | `ClientsData` | Base + client list, statuses and row forms (composition — §11.1, §13.1) |
+| `/server` | `ServerData` | Base + server forms and config view (composition — §12.1) |
+| `/monitoring` | `MonitoringData` | Base + interface state, totals/speeds, client rows and history (composition — §14.1) |
+| `/settings` | `SettingsData` | `PanelVersion`, `AWGVersion` (empty → "—"), `Errors` |
+| 404/500 (not a route) | `ErrorData` | `Status int`; `Base` — `NewBase(PageError, lang, theme)`, `Minimal=true`; `Username`/`Flashes` are not populated |
 
-**Порядок `Events`.** `DashboardData.Events` — **новые первыми**, ~10. Dashboard
-отображает события одним проходом в переданном порядке, независимо от severity;
-каждое событие показывается один раз. Известные метки severity локализованы,
-неожиданное значение severity также отображается.
+**`Events` order.** `DashboardData.Events` — **newest first**, ~10. Dashboard
+renders events in one pass in the supplied order, regardless of severity;
+each event is shown once. Known severity labels are localized,
+an unexpected severity value is also rendered.
 
-**Примечание (редизайн):** `TrafficStats.At`, `ClientCounts.Online` и
-`ClientCounts.RuntimeOK` — presentation-факты для правдивых подписей
-(time-only `HH:MM`, `monitoring.no_poll` вместо «0 online»); маршруты, домен и
-формы не меняются. `System` собирает `internal/sysinfo`: CPU — дельта
-`/proc/stat` за ~2s, RAM — `/proc/meminfo` (used = total − MemAvailable),
-Disk — `statfs` каталога состояния AWG (host volume, не overlay); снимок
-обновляется ~2s, а в полосе Dashboard перерисовывается вместе с 10s-фрагментом
-`dashboard-status`. `System.CPU`/`System.RAM` несут последние снимки (не более
-`sysinfo.HistorySize`); `LastAt` каждой карточки — самая новая доступная точка
-её истории, а не время общего снимка. `Network.History` — последние сохранённые
-точки скорости; `Points` — число включённых сохранённых точек, `LastAt` — самая
-новая. Сетевые сохранённые метрики — legacy numeric projection успешно
-опрошенных тиков: per-point validity у них нет, текущие значения и их
-пригодность определяют `RateAvailable`/`CountersOK`/`At`, а не история. Ни
-`Window`, ни `Interval` в модели больше нет; UI не заявляет номинальное окно и
-полные 5 минут при короткой серии. Сбой чтения истории сети не делает Dashboard
-ошибкой: текущие факты и флаги остаются, история пустая. Правила вывода —
-[`ui-presentation-contract.md`](ui-presentation-contract.md) (раздел
-«Представление данных»).
+**Note (redesign):** `TrafficStats.At`, `ClientCounts.Online` and
+`ClientCounts.RuntimeOK` are presentation facts for truthful labels
+(time-only `HH:MM`, `monitoring.no_poll` instead of "0 online"); routes, domain and
+forms do not change. `System` is assembled by `internal/sysinfo`: CPU — a delta of
+`/proc/stat` over ~2s, RAM — `/proc/meminfo` (used = total − MemAvailable),
+Disk — `statfs` of the AWG state directory (host volume, not overlay); the snapshot
+is refreshed ~2s, and in the Dashboard strip it is redrawn together with the 10s
+`dashboard-status` fragment. `System.CPU`/`System.RAM` carry the latest snapshots (no more than
+`sysinfo.HistorySize`); the `LastAt` of each card is the newest available point of
+its history, not the time of the shared snapshot. `Network.History` — the last saved
+speed points; `Points` — the number of enabled saved points, `LastAt` — the newest.
+Network saved metrics are a legacy numeric projection of successfully
+polled ticks: they have no per-point validity; current values and their
+suitability are determined by `RateAvailable`/`CountersOK`/`At`, not by history. Neither
+`Window` nor `Interval` exists in the model anymore; the UI does not claim a nominal window and
+a full 5 minutes for a short series. A failure to read network history does not make Dashboard
+an error: current facts and flags remain, history is empty. Rendering rules —
+[`ui-presentation-contract.md`](ui-presentation-contract.md) (section
+"Data presentation").
 
-Template-func: `t` (перевод), `bytes` (объём → **десятичные MB/GB adaptive**: `0 MB` только для нуля, `<0.01 MB` для ненулевого <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 знака), `clientMB` (unitless-ячейки MB для заголовка `Трафик, МБ`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (бит/с → **Mbps-only, не более 2 знаков**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; nonzero <0.01 не превращается в ложный `0`, юнитов bps/kbps/Gbps нет), `quotaPair` (used / limit **UNIT**, unit from limit within **B/KB/MB/GB**; step-down preserves precision only while limit stays at most four digits, otherwise nonzero rounded-to-zero used is `<0.01`; exact byte values are available through the closed native Clients quota disclosure; not more than 2 decimals; `quota_gb` remains exact/editable, e.g. `0.001`), `uptime` (0 → `—`, иначе `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe), `gbnum` (лимит квоты → точное GB-значение для `value=` формы `quota_gb` без округления и хвостовых нулей: `0`, `5`, `1.5`, `0.001`), `clientIP` (наблюдаемый `Endpoint` → host без порта — значение `IP клиента`; без порта — как есть, полный endpoint — в `title`), `onlineCount` (число online-строк `[]MonitorRow` по свежести handshake ≤ порога; Monitoring выводит `onlineCount / len`), `coarseBuckets` (presentation-only 50→25 pairwise average: available+available — rounded mean, available+missing — available, missing+missing — missing; odd tail kept). Все отображаемые quantities — max 2 decimals; form values остаются точными; в traffic displays нет KB/KiB/MiB (quota `B` — отдельно). Пустые строковые факты рендерятся как `—`.
+Template funcs: `t` (translation), `bytes` (volume → **decimal MB/GB adaptive**: `0 MB` only for zero, `<0.01 MB` for a non-zero <0.01 MB, `1.05 MB`, `950 MB`, `5 GB`; max 2 digits), `clientMB` (unitless MB cells for the header `Traffic, MB`: `0`, `<0.01`, `1.05`, `5000`; max 2), `speed` (bits/s → **Mbps-only, no more than 2 digits**: `0 Mbps`, `<0.01 Mbps`, `1.2 Mbps`, `1240 Mbps`; non-zero <0.01 is not turned into a false `0`, there are no bps/kbps/Gbps units), `quotaPair` (used / limit **UNIT**, unit from limit within **B/KB/MB/GB**; step-down preserves precision only while limit stays at most four digits, otherwise a non-zero used rounded to zero is `<0.01`; exact byte values are available through the closed native Clients quota disclosure; not more than 2 decimals; `quota_gb` remains exact/editable, e.g. `0.001`), `uptime` (0 → `—`, otherwise `1d 02h 03m`), `fieldError(.Errors, name)` (nil-safe), `gbnum` (quota limit → exact GB value for the `quota_gb` form `value=` without rounding and trailing zeros: `0`, `5`, `1.5`, `0.001`), `clientIP` (observable `Endpoint` → host without the port — the `Client IP` value; without a port — as is, the full endpoint — in `title`), `onlineCount` (number of online rows `[]MonitorRow` by handshake freshness ≤ threshold; Monitoring renders `onlineCount / len`), `coarseBuckets` (presentation-only 50→25 pairwise average: available+available — rounded mean, available+missing — available, missing+missing — missing; odd tail kept). All displayed quantities are max 2 decimals; form values remain exact; there is no KB/KiB/MiB in traffic displays (quota `B` — separately). Empty string facts are rendered as `—`.
 
-## 5. Flash и ошибки полей
+## 5. Flash and field errors
 
-- `Flash{Level, Message}`: `Level ∈ success|error|warning|info`; **`Message` уже переведена** вызывающей стороной (`i18n.T(lang, …)`) — шаблон не переводит данные. Рендер: partial `flash` (role `status`, у `error` — `alert`, закрытие `data-dismiss` без перезагрузки). Перенос flash через POST→303 — сессия (SCS, 2.3).
-- `Errors map[string]string`: **ключ = `name` поля формы** (списки в §3), `"_form"` — сообщение над формой; значение — уже переведённая строка. Рекомендуемые ключи каталога: `err.required`, `err.credentials`, `err.mismatch`, `err.token_invalid`, `err.token_used`, `err.username_taken`, `err.password_weak`, `err.current_password`, `err.rate_limited`, `err.form`. Рендер: `aria-invalid` + `aria-describedby` + `.field-error` под полем.
-- **Ошибки привязываются к форме-источнику**: если на странице несколько форм с одинаковыми именами полей, у каждой формы — своя карта (и свой echo введённых значений), иначе сообщение уходит не туда и ввод теряется. На `/clients` это `Errors` (форма создания) и `ClientsData.Meta` (форма метаданных строки, §11.1); прочие страницы имеют по одной форме и обходятся `Errors`.
+- `Flash{Level, Message}`: `Level ∈ success|error|warning|info`; **`Message` is already translated** by the caller (`i18n.T(lang, …)`) — the template does not translate data. Rendering: the `flash` partial (role `status`, for `error` — `alert`, closing via `data-dismiss` without a reload). Flash across POST→303 — the session (SCS, 2.3).
+- `Errors map[string]string`: **the key = the form field `name`** (lists in §3), `"_form"` — a message above the form; the value is an already translated string. Recommended catalog keys: `err.required`, `err.credentials`, `err.mismatch`, `err.token_invalid`, `err.token_used`, `err.username_taken`, `err.password_weak`, `err.current_password`, `err.rate_limited`, `err.form`. Rendering: `aria-invalid` + `aria-describedby` + `.field-error` below the field.
+- **Errors are bound to the source form:** if a page has several forms with the same field names, each form has its own map (and its own echo of entered values), otherwise the message goes to the wrong place and input is lost. On `/clients` these are `Errors` (the create form) and `ClientsData.Meta` (the row metadata form, §11.1); other pages have one form each and use `Errors`.
 
-## 6. Cookies и тема
+## 6. Cookies and theme
 
-| Cookie | Значения | Дефолт | Флаги |
+| Cookie | Values | Default | Flags |
 |---|---|---|---|
-| `theme` | `light\|dark\|system` | `system` | `path=/`, `SameSite=Lax`, **не HttpOnly** (пишет `panel.js`), `Secure` — по схеме/`SECURE_COOKIE` (2.3) |
-| `lang` | `ru\|en` | `ru` | `path=/`, `SameSite=Lax`; HttpOnly допустим (пишет только сервер) |
+| `theme` | `light\|dark\|system` | `system` | `path=/`, `SameSite=Lax`, **not HttpOnly** (written by `panel.js`), `Secure` — by scheme/`SECURE_COOKIE` (2.3) |
+| `lang` | `ru\|en` | `ru` | `path=/`, `SameSite=Lax`; HttpOnly is acceptable (only the server writes it) |
 
-Механика без FOUC: сервер рендерит `<html data-theme="{cookie}">`; `system` работает в CSS через `prefers-color-scheme` **без JS**; переключатель — `panel.js` (cookie + мгновенный атрибут + `aria-pressed`, затем fetch POST) с обычным формовым POST как fallback без JS. `panel.js` также закрывает flash.
+FOUC-free mechanics: the server renders `<html data-theme="{cookie}">`; `system` works in CSS through `prefers-color-scheme` **without JS**; the switcher is `panel.js` (cookie + immediate attribute + `aria-pressed`, then a fetch POST) with a regular form POST as the no-JS fallback. `panel.js` also closes flash messages.
 
-## 7. i18n-дисциплина
+## 7. i18n discipline
 
-Все вводимые строки — через `{{t "ключ"}}` **со строковым литералом** (тест запрещает динамические ключи: они выпадают из проверки паритета). Ключи: `internal/i18n/catalog_ru.go` ↔ `catalog_en.go`, паритет enforced тестом; `<html lang>` = `Base.Lang`. Тексты, приходящие из данных (`Flash.Message`, `EventItem.Message`), переводит 2.3 через `i18n.T`.
+All user-facing strings go through `{{t "key"}}` **with a string literal** (a test forbids dynamic keys: they fall out of parity checking). Keys: `internal/i18n/catalog_ru.go` ↔ `catalog_en.go`, parity enforced by a test; `<html lang>` = `Base.Lang`. Texts that come from data (`Flash.Message`, `EventItem.Message`) are translated by 2.3 via `i18n.T`.
 
-## 8. Провенанс ассетов (одноразовая загрузка 23.11.2026, без CDN в runtime)
+## 8. Asset provenance (one-time download 23.11.2026, no CDN at runtime)
 
-| Ассет | Источник | SHA-256 | Размер |
+| Asset | Source | SHA-256 | Size |
 |---|---|---|---|
 | `static/vendor/htmx.min.js` — HTMX **4.0.2** | `https://unpkg.com/htmx.org@4.0.2/dist/htmx.min.js` | `fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd` (SRI sha384: `6NzMyCdh08UZ4b4M17SJJKQLdDijx4z2IqqKLKD0Q/PzCFQLpFuk3konY0WgqbTy`) | 37 477 B |
 | `static/fonts/InterVariable.woff2` | `https://rsms.me/inter/font-files/InterVariable.woff2` | `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3` | 352 240 B |
 | `static/fonts/LICENSE-Inter.txt` (SIL OFL 1.1) | `https://raw.githubusercontent.com/rsms/inter/master/LICENSE.txt` | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` | — |
-| `static/fonts/JetBrainsMonoVariable.woff2` (переменный `[wght]`) | `https://cdn.jsdelivr.net/gh/JetBrains/JetBrainsMono@master/fonts/webfonts/JetBrainsMono[wght].woff2` | `31ec365b93e4bad6f202ce23352a56d01ca4462b2afc782ed2cf6fa42ca9ac0e` | 113 672 B |
+| `static/fonts/JetBrainsMonoVariable.woff2` (variable `[wght]`) | `https://cdn.jsdelivr.net/gh/JetBrains/JetBrainsMono@master/fonts/webfonts/JetBrainsMono[wght].woff2` | `31ec365b93e4bad6f202ce23352a56d01ca4462b2afc782ed2cf6fa42ca9ac0e` | 113 672 B |
 | `static/fonts/LICENSE-JetBrainsMono.txt` (SIL OFL 1.1) | `https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt` | `a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697` | — |
 
-Примечание: релизный тег JetBrains Mono по CDN отдал 404 на woff2 — взят файл `master`-ветки (хеш зафиксирован выше). Иконки `static/svg/*` — собственные SVG; `panel.css`/`panel.js` — собственные. HTMX-расширения не подключаются (ТЗ §2.2); из HTMX используются hx-get/hx-post, замена фрагментов и polling.
+Note: the JetBrains Mono release tag served a 404 for the woff2 via CDN — the file from the `master` branch was taken (the hash is pinned above). Icons `static/svg/*` are our own SVGs; `panel.css`/`panel.js` are our own. HTMX extensions are not connected (technical specification §2.2); HTMX usage is limited to hx-get/hx-post, fragment replacement and polling.
 
-## 9. Ошибки 404/500
+## 9. 404/500 errors
 
-Отдаются централизованно: `notFound` (несуществующий путь mux; `GET /setup` после настройки) и `internalError`/`recoverPanics` (500).
+Served centrally: `notFound` (a path missing from the mux; `GET /setup` after setup) and `internalError`/`recoverPanics` (500).
 
-- **Выбор формата:** `Accept` содержит `text/html` (браузер, HTMX) → страница `web.PageError` с настоящим кодом ответа 404/500; иначе — прежний plain text (`404 page not found` / `Internal Server Error`).
-- **Данные шаблона:** `web.ErrorData{Base, Status}`; `Base = web.NewBase(web.PageError, lang, theme)` — язык/тема из контекста locale/theme с фолбэком на cookie, `Minimal=true` (без sidebar), `Username`/`Flashes` не заполняются. В шаблон уходят только `Status` и ключи i18n `error.page_title`, `error.404.*`, `error.500.*`, `error.back`; детали 500 не выводятся (ТЗ §13) и остаются в лог `slog`.
-- Сбой рендеринга страницы ошибки деградирует в plain text с тем же кодом (ответ уходит в любом случае).
-- Прочие ошибки остаются plain text: 409 (повтор `/setup`), 429 (rate limit), 403 (cross-origin).
+- **Format selection:** `Accept` contains `text/html` (browser, HTMX) → the `web.PageError` page with the real 404/500 response code; otherwise — the previous plain text (`404 page not found` / `Internal Server Error`).
+- **Template data:** `web.ErrorData{Base, Status}`; `Base = web.NewBase(web.PageError, lang, theme)` — language/theme from the locale/theme context with a fallback to the cookie, `Minimal=true` (no sidebar), `Username`/`Flashes` are not populated. Only `Status` and the i18n keys `error.page_title`, `error.404.*`, `error.500.*`, `error.back` go to the template; 500 details are not exposed (technical specification §13) and remain in the `slog` log.
+- A failure to render the error page degrades to plain text with the same code (a response is sent in any case).
+- Other errors remain plain text: 409 (repeat `/setup`), 429 (rate limit), 403 (cross-origin).
 
-## 10. Не покрыто пакетом 2.2 (зона 2.3)
+## 10. Not covered by package 2.2 (zone 2.3)
 
-Маршрутизация `http.ServeMux`, сессии SCS, rate limiting входа, argon2-хеши, `http.CrossOriginProtection`, валидация полей, логика bootstrap/login/logout/смены пароля, сборка фактов Dashboard (probe `awg` + store → `DashboardData`/`EventItem`), flash через сессию, trusted proxy/`Secure` cookie, `log/slog`, логирование ошибок рендера (`RenderPage` вернёт ошибку — ответ не записан). Отдача 404/500 реализована (§9); шаблоны страниц и i18n-каталоги остаются зоной 2.2. Имена форм/маршрутов/cookie выше обязатели для склейки; изменение любого из них — возврат контракта владельцу (2.2).
+`http.ServeMux` routing, SCS sessions, login rate limiting, argon2 hashes, `http.CrossOriginProtection`, field validation, bootstrap/login/logout/password-change logic, Dashboard fact assembly (`awg` probe + store → `DashboardData`/`EventItem`), flash through the session, trusted proxy/`Secure` cookie, `log/slog`, render error logging (`RenderPage` returns an error — no response is written). 404/500 serving is implemented (§9); page templates and i18n catalogs remain zone 2.2. The form/route/cookie names above are mandatory for integration; changing any of them returns the contract to the owner (2.2).
 
-## 11. Clients (Этап 3, пакет 3.1)
+## 11. Clients (Stage 3, package 3.1)
 
-**Статус:** binding-контракт зоны 3.1 — доменный слой, HTTP-мутации и экспорт. Разделы §1–§10 не изменяются; настоящий раздел уточняет маршрут `/clients`, первоначально описанный в §3/§4 как заглушка: страница отдаёт `ClientsData` (HTML-шаблон и подписи колонок остаются зоной пакета 3.2). Мутации — только POST; экспорт — GET (только чтение); всё — за `requireAuth`.
+**Status:** binding contract for zone 3.1 — the domain layer, HTTP mutations and export. Sections §1–§10 are not changed; this section refines the `/clients` route originally described in §3/§4 as a stub: the page serves `ClientsData` (the HTML template and column labels remain zone 3.2). Mutations are POST only; export is GET (read-only); everything is behind `requireAuth`.
 
-### 11.1 Go API (данные страницы)
+### 11.1 Go API (page data)
 
 ```go
 web.ClientsData{ Base; Clients []web.ClientRow; RuntimeOK bool;
-                 Name, Notes string;                    // echo формы создания
+                 Name, Notes string;                    // create-form echo
                  Errors map[string]string; Meta web.MetaForm }
 web.ClientRow{ ID, Name, Notes, VPNIP string; Enabled bool; CreatedAt time.Time;
                 PeerPresent, Online, HandshakeOK bool; LastHandshake time.Duration;
@@ -163,69 +163,69 @@ web.ClientRow{ ID, Name, Notes, VPNIP string; Enabled bool; CreatedAt time.Time;
 web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 ```
 
-- `RuntimeOK=false` — опрос `awg show` недоступен: `Online` неизвестен и online не выводится (отсутствие опроса ≠ отсутствие подключений, §3.4). Сохранённое `Enabled` показывается независимо; неизвестный runtime показывается только для включённой записи. «Online» из store НЕ выводится: `Online = handshake ≤ порога` (порог `DefaultOnlineThreshold` = 180 s, переопределяется настройкой store `clients.online_threshold_seconds` в секундах).
-- `RXBytes`/`TXBytes` — точные счётчики `awg show awg0 transfer`: **первое поле = received (получено интерфейсом awg0), второе = sent**. Направления подписаны с точки зрения интерфейса и НЕ перекраиваются в download/upload клиента — вопрос §16.4 остаётся открытым (upstream-парсер направления инвертирует; здесь этого нет).
-- `Errors` — ключи полей формы **создания**: `name`, `notes`, `"_form"` (правила §5); значения уже переведены. `Name`/`Notes` — **echo** введённых значений формы создания после неудачного POST (ввод не теряется, ТЗ §9.3; при ошибке строки-действия — пустые). `Meta` (`MetaForm`) — состояние формы **метаданных** строки после неудачного `POST /clients/{id}/metadata`: `ID` — клиент-источник (пусто — состояние не задано), `Name`/`Notes` — введённые значения (echo: ввод не теряется, ТЗ §9.3), `Errors` — ключи полей этой же формы; шаблон рендерит их только в строке с `ID`, форме создания ничего не достаётся. Доменные лимиты: имя 1–64 символа без управляющих, заметки ≤1000 символов (`\n`/`\t` разрешены).
-- Домен: `internal/clients.Service` (A7: запись conf → `awg syncconf` → commit store; сбой шага 1/2 → откат файла, сбой шага 3 → откат файла + повторный syncconf; непреодолимый остаток фиксируется реконсиляцией).
-- Аллокация адреса (`Create`): кандидат считается занятым, если он есть в store **или** в `AllowedIPs` любой `[Peer]`-секции awg0.conf **или** (при успешном опросе) у живого peer интерфейса — занятый адрес СДВИГАЕТСЯ, легитимное создание не отклоняется (коллизия /32 молча уводит маршрут у чужого устройства, ТЗ §3.4/§4.1); недоступный опрос runtime созданию не мешает.
-- Реконсиляция берёт тот же `confMu`, что и применение изменений, и держит его на чтении конфига, store и опроса интерфейса — сверка видит согласованный снимок и не пишет ложных `peer_*`-событий из переходного состояния A7.
-- Статус строки сохраняет независимость сохранённого `Enabled` и runtime-фактов: при доступном runtime для включённой записи показывается peer-missing прежде offline/online; при недоступном runtime показывается «Нет опроса», а не offline. Для отключённой записи online показывается только при фактически подтверждённом свежем handshake; offline или peer-missing для неё не выводятся. Monitoring server render и polling используют одинаковый приоритет и подписи. Полные `clients.status.peer_missing` и `_hint` остаются в каталоге; короткая подпись — `clients.status.peer_missing_short`.
+- `RuntimeOK=false` — the `awg show` poll is unavailable: `Online` is unknown and online is not rendered (no poll ≠ no connections, §3.4). The saved `Enabled` is shown independently; an unknown runtime is shown only for an enabled record. "Online" is NOT derived from the store: `Online = handshake ≤ threshold` (threshold `DefaultOnlineThreshold` = 180 s, overridden by the store setting `clients.online_threshold_seconds` in seconds).
+- `RXBytes`/`TXBytes` — exact counters from `awg show awg0 transfer`: **the first field = received (received by the awg0 interface), the second = sent**. The directions are labeled from the interface's point of view and are NOT remapped into client download/upload — question §16.4 remains open (the upstream parser inverts the direction; here it does not).
+- `Errors` — field keys of the **create** form: `name`, `notes`, `"_form"` (rules §5); values are already translated. `Name`/`Notes` — the **echo** of entered values of the create form after a failed POST (input is not lost, technical specification §9.3; on a row-action error they are empty). `Meta` (`MetaForm`) — the state of the row **metadata** form after a failed `POST /clients/{id}/metadata`: `ID` — the source client (empty — state not set), `Name`/`Notes` — entered values (echo: input is not lost, technical specification §9.3), `Errors` — field keys of the same form; the template renders them only in the row with `ID`, the create form receives nothing. Domain limits: name 1–64 characters without control characters, notes ≤1000 characters (`\n`/`\t` allowed).
+- Domain: `internal/clients.Service` (A7: write conf → `awg syncconf` → commit store; failure of step 1/2 → roll back the file, failure of step 3 → roll back the file + repeat syncconf; an insurmountable residue is recorded by reconciliation).
+- Address allocation (`Create`): a candidate is considered occupied if it exists in the store **or** in `AllowedIPs` of any `[Peer]` section of awg0.conf **or** (when polling succeeded) on a live interface peer — an occupied address is SKIPPED, legitimate creation is not rejected (a /32 collision silently steals the route from someone else's device, technical specification §3.4/§4.1); an unavailable runtime poll does not block creation.
+- Reconciliation takes the same `confMu` as applying changes and holds it while reading the config, store and interface poll — the check sees a consistent snapshot and does not write false `peer_*` events from an A7 transitional state.
+- The row status preserves the independence of saved `Enabled` and runtime facts: when the runtime is available, an enabled record shows peer-missing before offline/online; when the runtime is unavailable it shows "No polling", not offline. For a disabled record, online is shown only when a fresh handshake is actually confirmed; offline or peer-missing are not rendered for it. Monitoring server render and polling use the same priority and labels. The full `clients.status.peer_missing` and `_hint` remain in the catalog; the short label is `clients.status.peer_missing_short`.
 
-### 11.2 Маршруты
+### 11.2 Routes
 
-| Метод | Путь | Поля формы | Успех | Ошибка |
+| Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
 | GET | `/clients` | — | 200 `ClientsData` | — |
-| POST | `/clients` | `name`, `notes` | **303 → `/clients`** + `flash.client_created` + заголовок ответа **`X-Client-Id: <16 hex>`** (ссылка на запись для HTMX) | ошибки полей → 200 `ClientsData` c `Errors` (echo `Name`/`Notes`); доменные отказы окружения → `_form` СВОИМ переведённым сообщением (`err.no_config`, `err.no_subnet`, `err.subnet_exhausted` — различимы, ТЗ §13); прочие известные операционные → `_form` = `err.apply_failed` |
-| POST | `/clients/{id}/metadata` | `name`, `notes` | 303 + `flash.client_updated` | невалидный/неизвестный `id` → **404** (в т.ч. когда `id` не соответствует ни одной строке); ошибки полей → 200 с `Meta` (echo введённых `Name`/`Notes`, ошибка рендерится в форме этой строки); операционные (сбой commit store) → 200 с `Meta` (`_form` = `err.apply_failed`, echo сохраняется) |
-| POST | `/clients/{id}/enable` | — | 303 + `flash.client_enabled` | 404; `err.no_config` → flash; прочие известные операционные → 200 `_form` = `err.apply_failed`; неожиданные → 500 |
-| POST | `/clients/{id}/disable` | — | 303 + `flash.client_disabled` | как выше |
-| POST | `/clients/{id}/delete` | — | 303 + `flash.client_deleted` | как выше |
-| POST | `/clients/bulk` | `action` = `enable\|disable\|delete`, `id` (поле повторяется) | 303 + `flash.clients_bulk` (первое `%d` = выполнено, второе = запрошено); уровень flash: все ок → `success`, частично → `warning`, ни одного → `error`; `id` дедуплицируются и сортируются; при распознанном классе причины «интерфейс недоступен» у **всех** сбоев — вместо счётчиков причинное сообщение: `flash.clients_bulk_interface_unavailable` (ни одного выполненного: причина + «Изменения не применены» + счётчики `%d`/`%d`) либо `flash.clients_bulk_interface_unavailable_partial` (частичный успех: причина + счётчики, исход «Изменения не применены» не утверждается) | неизвестное `action` → `flash.error`; сбой отдельного элемента попадает в счётчики flash (частичный успех), не в 500; смешанные/нераспознанные причины сбоев остаются со счётчиками без имени причины (ложный класс не утверждается) |
-| POST | `/clients/reconcile` | — | 303 + `flash.clients_reconcile` | `err.no_config` → flash; иначе 500 |
-| GET | `/clients/{id}/conf` | — | 200 `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="amnezia_for_awg.conf"` | 404; `err.no_config`/`err.endpoint_unset` → **409** (перевод); иначе 500 |
-| GET | `/clients/{id}/vpn` | — | 200 `text/plain; charset=utf-8`, тело = ссылка `vpn://…` (без trailing newline) | как выше |
-| GET | `/clients/{id}/qr` | — | 200 `image/png`, `Content-Disposition: inline; filename="<id>.png"`; QR **кодирует полный текст клиентского `.conf`** (wg-quick INI), ECC Medium, 320×320 px, стандартная quiet-zone | как выше; переполнение ёмкости → 500 |
-| GET | `/clients/zip` | — | 200 `application/zip`, `filename="amnezia-clients.zip"` | как выше |
+| POST | `/clients` | `name`, `notes` | **303 → `/clients`** + `flash.client_created` + response header **`X-Client-Id: <16 hex>`** (record reference for HTMX) | field errors → 200 `ClientsData` with `Errors` (echo `Name`/`Notes`); domain environment refusals → `_form` with their OWN translated message (`err.no_config`, `err.no_subnet`, `err.subnet_exhausted` — distinguishable, technical specification §13); other known operational → `_form` = `err.apply_failed` |
+| POST | `/clients/{id}/metadata` | `name`, `notes` | 303 + `flash.client_updated` | invalid/unknown `id` → **404** (including when `id` matches no row); field errors → 200 with `Meta` (echo entered `Name`/`Notes`, the error is rendered in that row's form); operational (store commit failure) → 200 with `Meta` (`_form` = `err.apply_failed`, echo preserved) |
+| POST | `/clients/{id}/enable` | — | 303 + `flash.client_enabled` | 404; `err.no_config` → flash; other known operational → 200 `_form` = `err.apply_failed`; unexpected → 500 |
+| POST | `/clients/{id}/disable` | — | 303 + `flash.client_disabled` | as above |
+| POST | `/clients/{id}/delete` | — | 303 + `flash.client_deleted` | as above |
+| POST | `/clients/bulk` | `action` = `enable\|disable\|delete`, `id` (field repeated) | 303 + `flash.clients_bulk` (the first `%d` = completed, the second = requested); flash level: all ok → `success`, partial → `warning`, none → `error`; `id`s are deduplicated and sorted; when the recognized cause class "interface unavailable" applies to **all** failures — instead of counters, a cause message: `flash.clients_bulk_interface_unavailable` (none completed: cause + "The changes were not applied" + `%d`/`%d` counters) or `flash.clients_bulk_interface_unavailable_partial` (partial success: cause + counters, the outcome "The changes were not applied" is not claimed) | unknown `action` → `flash.error`; a failure of an individual item goes into the flash counters (partial success), not 500; mixed/unrecognized failure causes keep the counters without a cause name (no false class is claimed) |
+| POST | `/clients/reconcile` | — | 303 + `flash.clients_reconcile` | `err.no_config` → flash; otherwise 500 |
+| GET | `/clients/{id}/conf` | — | 200 `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="amnezia_for_awg.conf"` | 404; `err.no_config`/`err.endpoint_unset` → **409** (translated); otherwise 500 |
+| GET | `/clients/{id}/vpn` | — | 200 `text/plain; charset=utf-8`, body = `vpn://…` link (no trailing newline) | as above |
+| GET | `/clients/{id}/qr` | — | 200 `image/png`, `Content-Disposition: inline; filename="<id>.png"`; the QR **encodes the full text of the client `.conf`** (wg-quick INI), ECC Medium, 320×320 px, standard quiet zone | as above; capacity overflow → 500 |
+| GET | `/clients/zip` | — | 200 `application/zip`, `filename="amnezia-clients.zip"` | as above |
 
-`{id}` — 16 hex-символов (`^[a-f0-9]{16}$`); любой другой формат → 404.
+`{id}` — 16 hex characters (`^[a-f0-9]{16}$`); any other format → 404.
 
-Классы ошибок мутаций (единое правило для строк таблицы выше):
+Mutation error classes (a single rule for the table rows above):
 
-- **Валидационные** → 200 с картой `Errors`/`Meta.Errors` формы-источника; echo введённых значений сохраняется.
-- **Известные операционные** — ровно те классы, которые домен возвращает типизированно: `ErrNoConfig`/`ErrNoSubnet`/`ErrSubnetExhausted` (собственные сообщения, см. строку create) и `ErrMutationFailed` — сбой применения A7 (запись конфига/`awg syncconf`/commit store) и сбой commit метаданных → **200 с `_form`** = переведённое сообщение (`err.apply_failed` для `ErrMutationFailed`). Для распознанного класса причины «интерфейс недоступен» (`clients.ErrInterfaceUnavailable`) сообщение называет КЛАСС причины и атомарный исход: `err.apply_failed_interface_unavailable_create` («Клиент не создан») на форме создания, `err.apply_failed_interface_unavailable` («Изменения не применены») на остальных путях, где проходит `failApply` (enable/disable/delete, restore-access из traffic); массовые операции несут тот же класс причин во flash — `flash.clients_bulk_interface_unavailable*` с сохранением счётчиков (строка `/clients/bulk`). Нераспознанные/непознаваемые причины сохраняют общий `err.apply_failed` — ложный класс не утверждается. Сырые детали (stderr команды, пути, содержимое) в ответ не попадают ни при каком классе: называется только класс причины, технические детали остаются в логе (ТЗ §13); введённые значения формы не теряются.
-- **Неожиданные** (нетипизированные: битый формат `awg0.conf`, сбой чтения store, отказ генерации ключей/чтения файлов окружения до этапа применения) → **500**, детали в лог (ТЗ §13).
+- **Validation** → 200 with the `Errors`/`Meta.Errors` map of the source form; the echo of entered values is preserved.
+- **Known operational** — exactly the classes the domain returns in a typed way: `ErrNoConfig`/`ErrNoSubnet`/`ErrSubnetExhausted` (their own messages, see the create row) and `ErrMutationFailed` — an A7 application failure (config write/`awg syncconf`/store commit) and a metadata commit failure → **200 with `_form`** = the translated message (`err.apply_failed` for `ErrMutationFailed`). For the recognized cause class "interface unavailable" (`clients.ErrInterfaceUnavailable`), the message names the CAUSE CLASS and the atomic outcome: `err.apply_failed_interface_unavailable_create` ("The client was not created") on the create form, `err.apply_failed_interface_unavailable` ("The changes were not applied") on the other paths that go through `failApply` (enable/disable/delete, restore-access from traffic); bulk operations carry the same cause class in the flash — `flash.clients_bulk_interface_unavailable*` while preserving the counters (`/clients/bulk` row). Unrecognized/unclassifiable causes keep the generic `err.apply_failed` — no false class is claimed. Raw details (command stderr, paths, contents) never enter the response for any class: only the cause class is named, technical details remain in the log (technical specification §13); entered form values are not lost.
+- **Unexpected** (untyped: malformed `awg0.conf`, store read failure, key generation/environment file read failure before the application stage) → **500**, details in the log (technical specification §13).
 
-### 11.3 Экспорт: форматы и имена
+### 11.3 Export: formats and names
 
-- **`.conf`** — рендер из `upstream/awg/template.conf` (вшитая копия байт-в-байт, тест дрейфта) с семантикой `scripts/replace-vars.sh`: литеральная подстановка `$KEY`, неизвестные ключи не трогаются, строки с пустым значением выбрасываются (как `createConfig` официального клиента). Источники: клиентские ключи (store), серверный публичный ключ/PSK (файлы `*.key`), все AWG 3.x-параметры и `HeaderProtectionKey` из серверного `[Interface]` (закомментированный `I1` — по ключу `"# I1"`), адрес клиента **`Address = <ip>/32`** (подстановка `$WIREGUARD_CLIENT_IP`; `AllowedIPs` в клиентском `.conf` — литерал upstream-шаблона `0.0.0.0/0, ::/0`, байт-в-байт, закреплён `awg/export_test.go`), `Endpoint = host:port`, `PersistentKeepalive` по правилу upstream (`25-35` при AWG3-маркерах, иначе `25`), DNS — `8.8.8.8`/`8.8.4.4` (дефолты официального клиента; override — вместе с настройками сервера, Этап 4). Имя файла — официальное **`amnezia_for_awg.conf`** («AmneziaWG native format», docs.amnezia.org, share-connection).
-- **`vpn://`** — отдельный текстовый экспорт для поля вставки AmneziaVPN: payload = JSON `{format_version:1, hostName, description, dns1, dns2, defaultContainer:"amnezia-awg2", containers:[{container:"amnezia-awg2", awg:{…AWG-параметры…, last_config:"<compact-JSON клиентской конфигурации, включая текст .conf>", port, subnet_address, protocol_version:"3.1"}}]}`; кодирование `vpn://` + base64url **без padding** от `qCompress(json, 8)` = BE32(длина) + zlib-поток уровня 8. Имена ключей — **`last_config`/`subnet_address`** (дословно `configKeys.h`; camelCase-имена C++-полей в JSON не попадают). `last_config` — строка compact-JSON клиентской конфигурации (`config`, `client_priv_key`, `server_pub_key`, `psk_key`, `clientId`, `allowed_ips`, `persistent_keep_alive` + AWG-параметры); `mtu` не сериализуется — клиент подставляет платформенный дефолт.
-- **QR** — payload = **плоский текст того же `.conf`**, НЕ `vpn://`: QR-парсер официального клиента (`extractConfigFromQr`) не содержит ветки для префикс `vpn://`, а wg-quick INI принимают оба приложения. QR отдаётся отдельным GET (§11.2); `vpn://` остаётся отдельным текстовым экспортом. Ёмкость: типичный `.conf` ~780 байт → QR version 22 @ Medium (предел — version 40 / 2331 байт, тест держит версию ≤40 и равенство PNG кодированию текста конфига). Подписной профиль `AMNEZIA_CONFIG_SIGNATURE` (apiUtils.cpp) не реализуется — для self-hosted неприменим.
-- **ZIP** — `amnezia-clients.zip`, записи `<slug>-<id8>-amnezia_for_awg.conf` (slug: `[A-Za-z0-9._-]`, прочие символы → `-`, ≤40 символов, пусто → `client`), сортировка по `client_id`, `Modified = CreatedAt` ⇒ детерминированные байты.
-- **`SERVER_ENDPOINT`** (`config.Config.ServerEndpoint`) — `host[:port]` публичный адрес VPN-сервера: обязателен для любого экспорта (409 без него); `host:port` переопределяет порт (сценарий DNAT), иначе порт = `ListenPort` серверного конфига.
+- **`.conf`** — rendered from `upstream/awg/template.conf` (an embedded byte-for-byte copy, drift test) with `scripts/replace-vars.sh` semantics: literal `$KEY` substitution, unknown keys are left untouched, lines with an empty value are dropped (like the official client's `createConfig`). Sources: client keys (store), server public key/PSK (`*.key` files), all AWG 3.x parameters and `HeaderProtectionKey` from the server `[Interface]` (the commented `I1` — by the key `"# I1"`), client address **`Address = <ip>/32`** (substitution of `$WIREGUARD_CLIENT_IP`; `AllowedIPs` in the client `.conf` — the upstream template literal `0.0.0.0/0, ::/0`, byte-for-byte, pinned by `awg/export_test.go`), `Endpoint = host:port`, `PersistentKeepalive` by the upstream rule (`25-35` with AWG3 markers, otherwise `25`), DNS — `8.8.8.8`/`8.8.4.4` (official client defaults; override — together with server settings, Stage 4). The file name is the official **`amnezia_for_awg.conf`** ("AmneziaWG native format", docs.amnezia.org, share-connection).
+- **`vpn://`** — a separate text export for the AmneziaVPN paste field: payload = JSON `{format_version:1, hostName, description, dns1, dns2, defaultContainer:"amnezia-awg2", containers:[{container:"amnezia-awg2", awg:{…AWG parameters…, last_config:"<compact JSON of the client configuration, including the .conf text>", port, subnet_address, protocol_version:"3.1"}}]}`; encoding `vpn://` + base64url **without padding** of `qCompress(json, 8)` = BE32(length) + zlib stream level 8. Key names — **`last_config`/`subnet_address`** (verbatim from `configKeys.h`; C++ camelCase field names do not enter the JSON). `last_config` — a compact-JSON string of the client configuration (`config`, `client_priv_key`, `server_pub_key`, `psk_key`, `clientId`, `allowed_ips`, `persistent_keep_alive` + AWG parameters); `mtu` is not serialized — the client substitutes the platform default.
+- **QR** — payload = **the plain text of the same `.conf`**, NOT `vpn://`: the official client's QR parser (`extractConfigFromQr`) has no branch for the `vpn://` prefix, while wg-quick INI is accepted by both applications. The QR is served by a separate GET (§11.2); `vpn://` remains a separate text export. Capacity: a typical `.conf` ~780 bytes → QR version 22 @ Medium (limit — version 40 / 2331 bytes; the test keeps the version ≤40 and equality with PNG encoding of the config text). The signature profile `AMNEZIA_CONFIG_SIGNATURE` (apiUtils.cpp) is not implemented — it is not applicable to self-hosted.
+- **ZIP** — `amnezia-clients.zip`, entries `<slug>-<id8>-amnezia_for_awg.conf` (slug: `[A-Za-z0-9._-]`, other characters → `-`, ≤40 characters, empty → `client`), sorted by `client_id`, `Modified = CreatedAt` ⇒ deterministic bytes.
+- **`SERVER_ENDPOINT`** (`config.Config.ServerEndpoint`) — `host[:port]`, the public address of the VPN server: required for any export (409 without it); `host:port` overrides the port (DNAT scenario), otherwise the port = `ListenPort` of the server config.
 
-### 11.4 События (связка с i18n)
+### 11.4 Events (i18n linkage)
 
-Новые типы (реестр `store.AllEventTypes`; связка «тип ↔ ключ `event.<Type>` в ОБОИХ каталогах, ровно один `%s» проверяется тестом): `client_updated`, `client_enabled`, `client_disabled`, `peer_orphan` (секция без записи), `peer_missing` (enabled-запись без секции), `peer_runtime_drift` (peer в интерфейсе без секции), `peer_not_applied` (секция без peer в интерфейсе), `config_apply_failed` (сбой применения, detail = имя операции; при распознанном классе причины «интерфейс недоступен» — `операция|interface_unavailable`: отрисовка выбирает ключ `event.config_apply_failed_interface_unavailable` (тоже ровно один `%s` — имя операции) и называет класс причины, detail без маркера рендерится ключом `event.config_apply_failed` как раньше). Реконсиляция пишет события только для ЭЛЕМЕНТОВ, появившихся против прошлой сверки (снимок — настройка store `clients.reconcile_drift`): повторный старт журнал не засоряет.
+New types (registry `store.AllEventTypes`; the linkage "type ↔ `event.<Type>` key in BOTH catalogs, exactly one `%s`" is checked by a test): `client_updated`, `client_enabled`, `client_disabled`, `peer_orphan` (section without a record), `peer_missing` (enabled record without a section), `peer_runtime_drift` (peer in the interface without a section), `peer_not_applied` (section without a peer in the interface), `config_apply_failed` (application failure, detail = operation name; for the recognized cause class "interface unavailable" — `operation|interface_unavailable`: rendering selects the key `event.config_apply_failed_interface_unavailable` (also exactly one `%s` — the operation name) and names the cause class; a detail without the marker is rendered by the key `event.config_apply_failed` as before). Reconciliation writes events only for ITEMS that appeared compared to the previous check (snapshot — the store setting `clients.reconcile_drift`): a repeated start does not pollute the log.
 
-### 11.5 Не покрыто пакетом 3.1 (зона 3.2 / смежные этапы)
+### 11.5 Not covered by package 3.1 (zone 3.2 / adjacent stages)
 
-HTML-шаблон `/clients` (таблица, формы, кнопки QR/`.conf`/`vpn://`, рендер `Errors` и колонок) — пакет 3.2, включая QR-кнопку в UI. Настройки сервера и override DNS — Этап 4; порог online редактируется настройкой store, его UI-форма (вместе с политикой очистки истории/журнала) появилась в Этапе 5 — `POST /settings/monitoring`, §14.3. Live-импорт `vpn://` официальным клиентом остаётся открытым вопросом §16.8.
+The HTML template for `/clients` (table, forms, QR/`.conf`/`vpn://` buttons, rendering of `Errors` and columns) — package 3.2, including the QR button in the UI. Server settings and DNS override — Stage 4; the online threshold is edited by a store setting, its UI form (together with the history/log retention policy) appeared in Stage 5 — `POST /settings/monitoring`, §14.3. Live import of `vpn://` by the official client remains open question §16.8.
 
-## 12. Server (Этап 4, пакет 4.1)
+## 12. Server (Stage 4, package 4.1)
 
-**Статус:** binding-контракт зоны 4.1 — модель данных, валидация, применение и HTTP-слой настроек сервера. Разделы §1–§11 не изменяются; HTML-шаблон `/server` и подписи полей — зона пакета 4.2. Мутации — только POST (GET ничего не меняет, ТЗ §7.3), всё — за `requireAuth`. Секреты (`PrivateKey`, `HeaderProtectionKey`) в ответы, логи и тексты ошибок не попадают (§13).
+**Status:** binding contract for zone 4.1 — the data model, validation, application and HTTP layer of server settings. Sections §1–§11 are not changed; the `/server` HTML template and field labels are zone 4.2. Mutations are POST only (GET changes nothing, technical specification §7.3), everything is behind `requireAuth`. Secrets (`PrivateKey`, `HeaderProtectionKey`) never enter responses, logs or error texts (§13).
 
-### 12.1 Go API (данные страницы)
+### 12.1 Go API (page data)
 
 ```go
 web.ServerData{ Base;
-                Basic    web.ServerBasicForm;    // форма основных параметров
-                Advanced web.ServerAdvancedForm; // форма Advanced AWG 3.x
-                HPK      web.ServerHPKForm;      // форма регенерации ключа
+                Basic    web.ServerBasicForm;    // main parameters form
+                Advanced web.ServerAdvancedForm; // Advanced AWG 3.x form
+                HPK      web.ServerHPKForm;      // key regeneration form
                 RestartRequired, RestartKnown, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
-                AWGVersion string;               // `awg --version`, пусто → «—»
-                Config string }                  // read-only просмотр [Interface]
+                AWGVersion string;               // `awg --version`, empty → "—"
+                Config string }                  // read-only [Interface] view
 
 web.ServerBasicForm{ ListenPort, Address, MTU, DNS, Endpoint string;
                      Errors map[string]string }
@@ -239,261 +239,259 @@ web.ServerAdvancedForm{ Jc, Jmin, Jmax, S1, S2, S3, S4,
 web.ServerHPKForm{ Confirm string; Errors map[string]string }
 ```
 
-- У каждой формы **своя** карта `Errors` (контракт §5): валидация одной формы не перетирает другую. Ключи полей совпадают с именами полей формы (§12.2), `"_form"` — сообщение над формой.
-- `Basic`/`Advanced` при GET содержат **действующие** значения (echo); после неудачного POST в форму возвращаются введённые значения — ввод не теряется (ТЗ §9.3).
-- `ExportEndpointSet` отражает только наличие действующего непустого Endpoint (store, иначе `SERVER_ENDPOINT`); рассчитывается независимо от echo введённых, но не сохранённых значений. В чипе экспортной конфигурации этот факт показывается только при `ConfigOK`; иначе виден статус отсутствующего конфига без ссылки на Endpoint. Это не гарантия успешности экспорта: операция дополнительно проверяет конфиг, endpoint/порт, ключи и данные клиента.
-- `HeaderProtectionKey` в форме отсутствует: ввод запрещён, ключ только регенерируется (§12.5). `HPKSet=true` — ключ в конфиге есть (для предупреждения «S1–S4 ≥ 12»).
-- `Config` — секция `[Interface]` исходными байтами, но со строками `PrivateKey = (hidden)` и `HeaderProtectionKey = (hidden)` (та же маска, что у `awg show`); `[Peer]`-секции в просмотр не входят.
-- `ConfigOK=false` — `awg0.conf` ещё не создан: страница всё равно рендерится (200), причина — в `Basic.Errors["_form"] = err.no_config`; значения полей пустые.
-- **`RestartRequired`** — подтверждённое расхождение `Address`/`MTU` с live-интерфейсом либо pending-правка этих полей. Pending-правка показывается независимо от runtime probe; подтверждённый drift требует успешного probe и хотя бы одного фактического несовпадения.
-- **`RestartKnown`** — отсутствие drift можно подтвердить только при наличии конфига, успешном probe и непустых ожидаемых и фактических `Address` и `MTU`. Если этого основания нет и pending-правка не требует restart, UI показывает неизвестное состояние, а не «Не требуется». Пустой MTU в конфиге остаётся неизвестным: его awg-quick default здесь не выводится.
-- Домен: `internal/server.Service` — валидация ДО применения, затем протокол A7: атомарная запись `awg0.conf` → применение (`awg syncconf` либо `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **одной транзакцией на весь батч** (инвариант A7: частичной записи настроек не бывает); сбой шага → откат файла и компенсация runtime + событие `server_apply_failed`. Запись конфига сериализована общим `sync.Locker` с доменом клиентов (read-modify-write одного файла, §3.4).
+- Each form has its **own** `Errors` map (contract §5): validation of one form does not overwrite another. Field keys match the form field names (§12.2), `"_form"` — a message above the form.
+- `Basic`/`Advanced` on GET contain the **effective** values (echo); after a failed POST the entered values are returned to the form — input is not lost (technical specification §9.3).
+- `ExportEndpointSet` reflects only the presence of an effective non-empty Endpoint (store, otherwise `SERVER_ENDPOINT`); it is calculated independently of the echo of entered but unsaved values. In the export configuration chip this fact is shown only when `ConfigOK`; otherwise the status of the missing config is visible without an Endpoint link. This is not a guarantee that export will succeed: the operation additionally checks the config, endpoint/port, keys and client data.
+- `HeaderProtectionKey` is absent from the form: input is forbidden, the key can only be regenerated (§12.5). `HPKSet=true` — the key is present in the config (for the "S1–S4 ≥ 12" warning).
+- `Config` — the `[Interface]` section as raw bytes, but with `PrivateKey = (hidden)` and `HeaderProtectionKey = (hidden)` lines (the same mask as `awg show`); `[Peer]` sections are not included in the view.
+- `ConfigOK=false` — `awg0.conf` has not been created yet: the page is still rendered (200), the cause is in `Basic.Errors["_form"] = err.no_config`; field values are empty.
+- **`RestartRequired`** — a confirmed mismatch of `Address`/`MTU` with the live interface or a pending edit of these fields. A pending edit is shown regardless of the runtime probe; confirmed drift requires a successful probe and at least one actual mismatch.
+- **`RestartKnown`** — the absence of drift can be confirmed only when a config exists, the probe succeeded, and the expected and actual `Address` and `MTU` are non-empty. If this basis is absent and the pending edit does not require a restart, the UI shows an unknown state, not "Not needed". An empty MTU in the config remains unknown: its awg-quick default is not inferred here.
+- Domain: `internal/server.Service` — validation BEFORE application, then protocol A7: atomic write of `awg0.conf` → apply (`awg syncconf` or `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **as one transaction for the whole batch** (A7 invariant: partial settings writes never happen); a step failure → roll back the file and compensate the runtime + event `server_apply_failed`. Config writes are serialized by a shared `sync.Locker` with the clients domain (read-modify-write of one file, §3.4).
 
-### 12.2 Маршруты
+### 12.2 Routes
 
-| Метод | Путь | Поля формы | Успех | Ошибка |
+| Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
-| GET | `/server` | — | 200 `ServerData` | сбой store/чтения → 500 |
-| POST | `/server/basic` | `listen_port`, `address`, `mtu`, `dns`, `endpoint`, `restart_ack` (`1`) | **303 → `/server`** + `flash.server_applied`; если был перезапуск — `flash.server_restarted` (level `success`) | валидация → 200 `ServerData` c `Basic.Errors` (echo сохраняется); `ErrNoConfig` → 200 `_form` = `err.no_config`; `ErrMutationFailed` → 200 `_form` = `err.apply_failed`; неожиданные → 500 |
-| POST | `/server/advanced` | `Jc`, `Jmin`, `Jmax`, `S1`…`S4`, `H1`…`H4`, `I1`…`I5`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies` | 303 + `flash.server_applied` | ошибки → `Advanced.Errors` (`_form` для операционных), иначе 500 |
-| POST | `/server/hpk` | `confirm` = `regenerate` | 303 + `flash.hpk_regenerated` (level `warning`) | без/wrong `confirm` → 200 `HPK.Errors["_form"] = err.hpk_confirm`; отказ пред-валидации `S1–S4 ≥ 12` → 200 `HPK.Errors["_form"] = err.server.s_min` (полей S1–S4 у формы HPK нет — сообщение уходит в `_form`, §5); операционные → `_form = err.apply_failed`; иначе 500 |
+| GET | `/server` | — | 200 `ServerData` | store/read failure → 500 |
+| POST | `/server/basic` | `listen_port`, `address`, `mtu`, `dns`, `endpoint`, `restart_ack` (`1`) | **303 → `/server`** + `flash.server_applied`; if a restart occurred — `flash.server_restarted` (level `success`) | validation → 200 `ServerData` with `Basic.Errors` (echo preserved); `ErrNoConfig` → 200 `_form` = `err.no_config`; `ErrMutationFailed` → 200 `_form` = `err.apply_failed`; unexpected → 500 |
+| POST | `/server/advanced` | `Jc`, `Jmin`, `Jmax`, `S1`…`S4`, `H1`…`H4`, `I1`…`I5`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies` | 303 + `flash.server_applied` | errors → `Advanced.Errors` (`_form` for operational), otherwise 500 |
+| POST | `/server/hpk` | `confirm` = `regenerate` | 303 + `flash.hpk_regenerated` (level `warning`) | missing/wrong `confirm` → 200 `HPK.Errors["_form"] = err.hpk_confirm`; pre-validation refusal `S1–S4 ≥ 12` → 200 `HPK.Errors["_form"] = err.server.s_min` (the HPK form has no S1–S4 fields — the message goes to `_form`, §5); operational → `_form = err.apply_failed`; otherwise 500 |
 
-Правила/уточнения:
+Rules/clarifications:
 
-- **Единый валидатор, две формы.** Основные и Advanced применяются раздельно (две формы = две карты ошибок и два независимых echo, §5), но обе проверяются на ОБЪЕДИНЁННОМ состоянии «конфиг + store + значения формы» — кросс-проверки (S1–S4 ≥ 12 при заданном HPK, Jmin ≤ Jmax, пересечение H1–H4) действуют независимо от того, какая форма отправлена.
-- `restart_ack=1` обязателен, только когда изменились `Address`/`MTU` (класс (б)); иначе — валидационная ошибка `restart_ack` → `err.server.restart_ack`. Без подтверждения файл НЕ трогается.
-- Неизвестные поля формы игнорируются. `protocol_version` и отдельный параметр «CPS» **не существуют** как параметры AWG-конфига (`protocol_version` — метаданные экспорта `vpn://`, §11.3; «CPS» — формат значений `I1`–`I5`): POST с ними не меняет ничего.
-- Порядок мутаций: валидация → запись конфига → применение → commit store. Повторный POST без изменений — no-op (303, без событий применения).
-- **Порт:** смена `ListenPort` применяется к интерфейсу живьём, но НЕ меняет публикацию `-p` docker'а — новый порт должен быть опубликован при запуске контейнера (`AWG_SERVER_PORT=… scripts/run-container.sh`, отклонение №10 §2 integration-decisions). UI не предлагает «перезапустить контейнер» — это условие среды.
+- **One validator, two forms.** Basic and Advanced are applied separately (two forms = two error maps and two independent echoes, §5), but both are validated against the COMBINED state "config + store + form values" — cross-checks (S1–S4 ≥ 12 when HPK is set, Jmin ≤ Jmax, H1–H4 overlap) apply regardless of which form was submitted.
+- `restart_ack=1` is mandatory only when `Address`/`MTU` changed (class (b)); otherwise — a validation error `restart_ack` → `err.server.restart_ack`. Without confirmation the file is NOT touched.
+- Unknown form fields are ignored. `protocol_version` and a separate "CPS" parameter **do not exist** as AWG config parameters (`protocol_version` is `vpn://` export metadata, §11.3; "CPS" is the value format of `I1`–`I5`): a POST with them changes nothing.
+- Mutation order: validation → config write → application → store commit. A repeated POST without changes is a no-op (303, no application events).
+- **Port:** changing `ListenPort` is applied to the live interface, but does NOT change docker's `-p` publication — the new port must be published when the container starts (`AWG_SERVER_PORT=… scripts/run-container.sh`, deviation #10 in §2 of integration-decisions). The UI does not offer "restart the container" — this is an environment condition.
 
-### 12.3 Классификация параметров и применение (по факту, 24.11.2026)
+### 12.3 Parameter classification and application (as built, 24.11.2026)
 
-| Класс | Параметры | Механизм |
+| Class | Parameters | Mechanism |
 |---|---|---|
-| **(а) живьём** | `ListenPort`, `Jc/Jmin/Jmax`, `S1–S4`, `H1–H4`, `I1–I5`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies` | атомарная запись `awg0.conf` → `awg syncconf awg0 <(awg-quick strip …)` → commit store; отражается в `awg show awg0` сразу |
-| **(б) перезапуск** | `Address`, `MTU` (awg-quick-специальные ключи: `awg-quick strip` выбрасывает их до setconf) | запись конфига → **`awg-quick down` + `awg-quick up`** → commit store; событие `interface_restarted`; предупреждение в данных (`restart_ack`) |
-| **(в) клиенто-влияющие** | `dns`, `endpoint` (в серверном `[Interface]` их НЕТ) | только commit store `settings`; влияют на будущие экспорты `.conf`/`qr`/`vpn://`/zip |
+| **(a) live** | `ListenPort`, `Jc/Jmin/Jmax`, `S1–S4`, `H1–H4`, `I1–I5`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies` | atomic write of `awg0.conf` → `awg syncconf awg0 <(awg-quick strip …)` → store commit; reflected in `awg show awg0` immediately |
+| **(b) restart** | `Address`, `MTU` (awg-quick special keys: `awg-quick strip` drops them before setconf) | config write → **`awg-quick down` + `awg-quick up`** → store commit; event `interface_restarted`; warning in the data (`restart_ack`) |
+| **(c) client-affecting** | `dns`, `endpoint` (they are NOT in the server `[Interface]`) | store `settings` commit only; affects future `.conf`/`qr`/`vpn://`/zip exports |
 
-**Идемпотентность firewall:** перезапуск выполняет ТОЛЬКО `awg-quick down/up` и не трогает `start.sh`/`iptables`. Официальные 8 правил (6 filter + 2 nat) остаются идентичными и не дублируются — `iptables -A` официального `start.sh` не идемпотентен, а `upstream/awg/*` неизменны (байт-в-байт). Доказательство — e2e: 8 правил до и после смены MTU, клиентские peer целы (`.conf` байт-в-байт).
+**Firewall idempotency:** a restart performs ONLY `awg-quick down/up` and does not touch `start.sh`/`iptables`. The official 8 rules (6 filter + 2 nat) remain identical and are not duplicated — `iptables -A` in the official `start.sh` is not idempotent, while `upstream/awg/*` is unchanged (byte-for-byte). Proof — e2e: 8 rules before and after an MTU change, client peers intact (`.conf` byte-for-byte).
 
-**Hook Этапа 5 (§16.7):** `server.Options.AfterRestart` — пустая точка вызова после успешного пересоздания интерфейса (сейчас `nil`, `tc` не реализуется); отказ hook'а не откатывает применённые настройки, но пишет событие `server_apply_failed` (detail `after_restart_hook`).
+**Stage 5 hook (§16.7):** `server.Options.AfterRestart` — an empty call site after a successful interface recreation (currently `nil`, `tc` is not implemented); a hook failure does not roll back applied settings but writes the event `server_apply_failed` (detail `after_restart_hook`).
 
-**Политика подсети:** смена СЕТИ/длины префикса отклоняется (`err.server.subnet_locked`): firewall-правила контейнера содержат литерал подсети, подставленный при сборке образа (integration-decisions §2/§5), а `start.sh` менять/повторять нельзя. Разрешена только смена адреса сервера **внутри той же подсети** (`10.8.1.0/24 → 10.8.1.1/24`) — host-часть исключается аллокатором клиентов из выдачи.
+**Subnet policy:** changing the NETWORK/prefix length is rejected (`err.server.subnet_locked`): the container's firewall rules contain a subnet literal substituted at image build time (integration-decisions §2/§5), and `start.sh` cannot be changed/repeated. Only the server address can be changed **within the same subnet** (`10.8.1.0/24 → 10.8.1.1/24`) — the host part is excluded from allocation by the client allocator.
 
-**Занятость адреса сервера:** смена `Address` отклоняется (`err.server.address_in_use`, поле `address`), если новый адрес занят любым клиентом — записью store, `AllowedIPs` секции `[Peer]` awg0.conf либо (при успешном опросе) живого peer интерфейса: коллизия интерфейсного адреса и peer-маршрута молча ломает клиента (инвариант Этапа 3, обратное направление M1). Проверка идёт **тем же механизмом, что аллокатор** (`clients.UsedIPs`, §11.1, включая границу «недоступный опрос runtime не добавляет участников») — политика занятости не дублируется вторым владельцем. Срабатывает только при реальной смене `Address`: занятость действующего адреса не блокирует правку остальных полей формы. Снимок конфига/store/опроса согласован общим `confMu` (как у `Create`/`Reconcile`, §3.4); отказ — валидационный класс (200 с `Errors`, §11.2), файл и интерфейс не трогаются.
+**Server address occupancy:** changing `Address` is rejected (`err.server.address_in_use`, field `address`) if the new address is occupied by any client — a store record, `AllowedIPs` of an awg0.conf `[Peer]` section, or (when polling succeeded) a live interface peer: a collision between the interface address and a peer route silently breaks the client (Stage 3 invariant, reverse direction M1). The check uses **the same mechanism as the allocator** (`clients.UsedIPs`, §11.1, including the boundary "an unavailable runtime poll does not add participants") — occupancy policy is not duplicated by a second owner. It triggers only on an actual `Address` change: occupancy of the effective address does not block editing other form fields. The config/store/poll snapshot is consistent under the shared `confMu` (as in `Create`/`Reconcile`, §3.4); a refusal — validation class (200 with `Errors`, §11.2), the file and interface are not touched.
 
-### 12.4 Валидация (до применения; ключи каталога в ОБОИХ языках)
+### 12.4 Validation (before application; catalog keys in BOTH languages)
 
-Значения полей в тексты ошибок не подставляются (§13). Реестр кодов — `server.AllValidationCodes`, связка «код ↔ ключ в обоих каталогах» проверяется тестом.
+Field values are not substituted into error texts (§13). The code registry is `server.AllValidationCodes`; the linkage "code ↔ key in both catalogs" is checked by a test.
 
-| Поле | Правило | Код |
+| Field | Rule | Code |
 |---|---|---|
-| `listen_port` | целое 1–65535 | `err.server.port` |
-| `address` | IPv4 + префикс 1–30, формат `a.b.c.d/n` | `err.server.address` |
-| `address` | сеть/префикс не меняются (политика §12.3) | `err.server.subnet_locked` |
-| `address` | при смене: адрес не занят клиентом — store, `AllowedIPs` `[Peer]` conf либо (при успешном опросе) живой peer; тот же механизм, что аллокатор (§11.1/§12.3) | `err.server.address_in_use` |
-| `mtu` | пусто (дефолт awg-quick) либо целое 576–9000 | `err.server.mtu` |
-| `dns` | пусто либо 1–2 IP через запятую | `err.server.dns` |
-| `endpoint` | пусто либо `host[:port]` без схемы (тот же разбор, что `SERVER_ENDPOINT`) | `err.server.endpoint` |
-| `restart_ack` | обязателен при изменении `Address`/`MTU` | `err.server.restart_ack` |
-| `Jc` | целое 0–128 | `err.server.jc` |
-| `Jmin`,`Jmax` | целое 0–1280 и `Jmin ≤ Jmax` | `err.server.junk_size` |
-| `S1`…`S4` | целое 0–65535 (uint16) | `err.server.padding` |
-| `S1`…`S4` | при заданном HPK ≥ 12 (для регенерации HPK — по целевому состоянию: проверка до генерации ключа, §12.5) | `err.server.s_min` |
-| `H1`…`H4` | `a` либо `a-b` (uint32, a ≤ b); диапазоны не пересекаются | `err.server.header` |
-| `ContentPaddingAddition`, timing-параметры | `a` либо `a-b`, 0–65535 (uint16) | `err.server.range` |
-| `RandomTrailers`, `DisableCookies` | `on` / `off` либо пусто (опция «—» формы = «не задан»); пустое значение допустимо только когда параметра сейчас нет в конфиге (общее правило для любого Advanced-параметра ниже, `err.server.required`), непустое — строго `on`/`off` | `err.server.toggle` |
-| `I1`…`I5` | пусто либо CPS-теги `<b 0x..>`,`<r N>`,`<rd N>`,`<rc N>`,`<t>` без мусора, суммарно ≤ 65535 байт | `err.server.cps` |
-| любой Advanced-параметр | пусто недопустимо, если параметр сейчас задан в конфиге (иначе syncconf оставил бы старое значение устройства → дрейф conf↔runtime); исключение — `I1`…`I5` (сервер-side закомментированы) | `err.server.required` |
-| `confirm` (форма HPK) | должно быть `regenerate` | `err.hpk_confirm` |
+| `listen_port` | integer 1–65535 | `err.server.port` |
+| `address` | IPv4 + prefix 1–30, format `a.b.c.d/n` | `err.server.address` |
+| `address` | network/prefix are not changed (policy §12.3) | `err.server.subnet_locked` |
+| `address` | on change: the address is not occupied by a client — store, `AllowedIPs` of a `[Peer]` conf section, or (when polling succeeded) a live peer; the same mechanism as the allocator (§11.1/§12.3) | `err.server.address_in_use` |
+| `mtu` | empty (awg-quick default) or an integer 576–9000 | `err.server.mtu` |
+| `dns` | empty or 1–2 IPs separated by commas | `err.server.dns` |
+| `endpoint` | empty or `host[:port]` without a scheme (the same parsing as `SERVER_ENDPOINT`) | `err.server.endpoint` |
+| `restart_ack` | mandatory when `Address`/`MTU` changes | `err.server.restart_ack` |
+| `Jc` | integer 0–128 | `err.server.jc` |
+| `Jmin`,`Jmax` | integer 0–1280 and `Jmin ≤ Jmax` | `err.server.junk_size` |
+| `S1`…`S4` | integer 0–65535 (uint16) | `err.server.padding` |
+| `S1`…`S4` | when HPK is set, ≥ 12 (for HPK regeneration — by the target state: check before key generation, §12.5) | `err.server.s_min` |
+| `H1`…`H4` | `a` or `a-b` (uint32, a ≤ b); ranges do not overlap | `err.server.header` |
+| `ContentPaddingAddition`, timing parameters | `a` or `a-b`, 0–65535 (uint16) | `err.server.range` |
+| `RandomTrailers`, `DisableCookies` | `on` / `off` or empty (the form's "—" option = "not set"); an empty value is allowed only when the parameter is currently absent from the config (the general rule for any Advanced parameter below, `err.server.required`), a non-empty value is strictly `on`/`off` | `err.server.toggle` |
+| `I1`…`I5` | empty or CPS tags `<b 0x..>`,`<r N>`,`<rd N>`,`<rc N>`,`<t>` without garbage, at most 65535 bytes in total | `err.server.cps` |
+| any Advanced parameter | empty is not allowed if the parameter is currently set in the config (otherwise syncconf would leave the device's old value → conf↔runtime drift); exception — `I1`…`I5` (commented out server-side) | `err.server.required` |
+| `confirm` (HPK form) | must be `regenerate` | `err.hpk_confirm` |
 
-Источники границ (первочинники): `amneziawg-tools src/config.c` (разбор конфига: uint16-параметры, `u16/u32_range_from_string`, `parse_key` = base64 32 байта, booleans on/off, отбрасывание `#`-строк), `amneziawg-go device/uapi.go` (разбор устройства: запрет пересечения H1–H4, S1–S4 ≥ 12 при HPK), README amneziawg-go (CPS-теги, `Jmin ≤ Jmax`, HPK = `awg genkey`), документация AMG-модуля/GL.iNet (Jc ≤ 128, Jmin/Jmax ≤ 1280).
+Boundary sources (primary sources): `amneziawg-tools src/config.c` (config parsing: uint16 parameters, `u16/u32_range_from_string`, `parse_key` = base64 32 bytes, booleans on/off, dropping `#` lines), `amneziawg-go device/uapi.go` (device parsing: H1–H4 overlap forbidden, S1–S4 ≥ 12 when HPK is set), the amneziawg-go README (CPS tags, `Jmin ≤ Jmax`, HPK = `awg genkey`), the AMG module/GL.iNet documentation (Jc ≤ 128, Jmin/Jmax ≤ 1280).
 
 ### 12.5 HeaderProtectionKey (§5.1, §16.9)
 
-- **Инициализация:** ключ генерируется официальным `awg genkey` при первичной инициализации (`scripts/init-container.sh`) и живёт в `[Interface]` `awg0.conf`; в клиентские `.conf`/QR/`vpn://` он попадает при экспорте (§11.3) — синхронизация сторон обеспечена общим источником.
-- **Регенерация** — только `POST /server/hpk` с подтверждением `confirm=regenerate` (без подтверждения — `ErrHPKConfirm`, конфиг не меняется): **пред-валидация** действующего состояния с `hpkPresent=true` (те же правила §12.4, что у Advanced-формы: `S1–S4 ≥ 12`; отказ — валидационный класс, ошибка `err.server.s_min` у поля `_form` формы HPK, ничего не сгенерировано и не записано) → `awg genkey` → запись `[Interface]` → `syncconf` (применяется живьём) → событие `hpk_regenerated` (Detail — число клиентов к перевыдаче) + `flash.hpk_regenerated` (level `warning`). Если подсчёт клиентов недоступен (сбой чтения store), ключ всё равно перевыпускается, а пишется событие `hpk_regenerated_count_unknown` (Detail `—`, без числового факта, §3.4) — «нет данных» ≠ «0».
-- **Предупреждение UI-слою (обязательно):** HPK должен совпадать на сторонах — после регенерации **все ранее выданные клиентские конфиги, QR-коды и `vpn://`-ссылки устаревают**; клиенты обязаны переполучить конфигурацию. Форма регенерации рисует это предупреждение рядом с кнопкой; ключ в текст предупреждения не подставляется.
-- Автосинхронизации «runtime ≠ store» для HPK нет: источник истины — `[Interface]` конфига.
+- **Initialization:** the key is generated by the official `awg genkey` during initial setup (`scripts/init-container.sh`) and lives in `[Interface]` of `awg0.conf`; it enters client `.conf`/QR/`vpn://` during export (§11.3) — both sides are synchronized by a shared source.
+- **Regeneration** — only `POST /server/hpk` with confirmation `confirm=regenerate` (without confirmation — `ErrHPKConfirm`, the config is not changed): **pre-validation** of the effective state with `hpkPresent=true` (the same rules as §12.4 for the Advanced form: `S1–S4 ≥ 12`; refusal — validation class, error `err.server.s_min` on the `_form` field of the HPK form, nothing is generated or written) → `awg genkey` → write `[Interface]` → `syncconf` (applied live) → event `hpk_regenerated` (Detail — the number of clients needing reissue) + `flash.hpk_regenerated` (level `warning`). If counting clients is unavailable (store read failure), the key is still regenerated, and the event `hpk_regenerated_count_unknown` is written (Detail `—`, no numeric fact, §3.4) — "no data" ≠ "0".
+- **UI-layer warning (mandatory):** HPK must match on both sides — after regeneration **all previously issued client configurations, QR codes and `vpn://` links become obsolete**; clients must fetch their configuration again. The regeneration form renders this warning next to the button; the key is not substituted into the warning text.
+- There is no automatic "runtime ≠ store" synchronization for HPK: the source of truth is the config's `[Interface]`.
 
-### 12.6 Источник DNS/endpoint для экспорта (уточнение к §11.3)
+### 12.6 DNS/endpoint source for export (clarification to §11.3)
 
-- `endpoint` — настройка панели `settings["server.endpoint"]` (`host[:port]`); при отсутствии ключа — начальное значение из `SERVER_ENDPOINT` env; пустое значение сохранённой настройки = экспорт недоступен (409 `err.endpoint_unset`, §11.2). Порт по-прежнему: override `endpoint:port`, иначе `ListenPort`.
-- `dns` — настройка панели `settings["server.dns"]` (`"ip1, ip2"`); пусто/отсутствует → дефолты официального клиента `8.8.8.8`/`8.8.4.4` (§11.3). В `awg0.conf` DNS не записывается.
-- `mtu` — в `[Interface]` серверного конфига (класс (б), §12.3); в клиентский `.conf` не переносится (§11.3: `mtu` в `vpn://` не сериализуется).
+- `endpoint` — the panel setting `settings["server.endpoint"]` (`host[:port]`); if the key is absent — the initial value from the `SERVER_ENDPOINT` env; an empty value of the saved setting = export unavailable (409 `err.endpoint_unset`, §11.2). The port is still: override `endpoint:port`, otherwise `ListenPort`.
+- `dns` — the panel setting `settings["server.dns"]` (`"ip1, ip2"`); empty/absent → the official client defaults `8.8.8.8`/`8.8.4.4` (§11.3). DNS is not written to `awg0.conf`.
+- `mtu` — in the server config's `[Interface]` (class (b), §12.3); it is not carried into the client `.conf` (§11.3: `mtu` is not serialized in `vpn://`).
 
-### 12.7 События (связка с i18n)
+### 12.7 Events (i18n linkage)
 
-Новые типы (реестр `store.AllEventTypes`; связка «тип ↔ ключ `event.<Type>` в ОБОИХ каталогах, ровно один `%s`» проверяется тестом):
+New types (registry `store.AllEventTypes`; the linkage "type ↔ `event.<Type>` key in BOTH catalogs, exactly one `%s`" is checked by a test):
 
-| Тип | Severity | Detail (языко-нейтральный) |
+| Type | Severity | Detail (language-neutral) |
 |---|---|---|
-| `server_settings_applied` | info | список применённых параметров (`ListenPort,MTU,dns,endpoint`) |
-| `hpk_regenerated` | warning | число клиентов, которым нужна перевыдача конфигов |
-| `hpk_regenerated_count_unknown` | warning | `—`: ключ перевыпущен, но подсчёт клиентов недоступен (числового факта нет, §3.4) |
-| `interface_restarted` | warning | параметры, потребовавшие перезапуска (`Address,MTU`) |
-| `server_apply_failed` | error | имя операции (`settings`, `advanced`, `hpk_apply`, `after_restart_hook`, …) |
+| `server_settings_applied` | info | list of applied parameters (`ListenPort,MTU,dns,endpoint`) |
+| `hpk_regenerated` | warning | number of clients whose configs must be reissued |
+| `hpk_regenerated_count_unknown` | warning | `—`: the key was regenerated but client counting is unavailable (no numeric fact, §3.4) |
+| `interface_restarted` | warning | parameters that required a restart (`Address,MTU`) |
+| `server_apply_failed` | error | operation name (`settings`, `advanced`, `hpk_apply`, `after_restart_hook`, …) |
 
-### 12.8 Не покрыто пакетом 4.1 (зона 4.2 / Этап 5)
+### 12.8 Not covered by package 4.1 (zone 4.2 / Stage 5)
 
-HTML-шаблон `/server` (формы Basic/Advanced, переключатель режимов §5.1, чекбокс `restart_ack`, предупреждение о регенерации HPK, блок просмотра `Config`, подписи полей) — пакет 4.2. Ограничения скорости/quota/`tc` (восстановление shaping после перезапуска — hook §12.3) — Этап 5. Пересоздание контейнера, публикация нового UDP-порта и regen `start.sh` при смене подсети — Этап 6/deploy.
+The `/server` HTML template (Basic/Advanced forms, mode switch §5.1, `restart_ack` checkbox, HPK regeneration warning, `Config` view block, field labels) — package 4.2. Speed/quota/`tc` limits (restoring shaping after a restart — hook §12.3) — Stage 5. Container recreation, publishing a new UDP port and `start.sh` regen on subnet change — Stage 6/deploy.
 
-## 13. Limits/Quota (Этап 5, пакет 5.1)
+## 13. Limits/Quota (Stage 5, package 5.1)
 
-**Статус:** binding-контракт зоны 5.1 — домен ограничений (`internal/tc`,
-`internal/traffic`), его store-модель и HTTP-слой. Разделы §1–§12 не
-изменяются; HTML-шаблоны страниц, подписи и колонки — зона пакета 5.2
-(модель данных для них фиксирована здесь). Мутации — только POST, всё за
-`requireAuth`; GET ничего не меняет (ТЗ §7.3).
+**Status:** binding contract for zone 5.1 — the limits domain (`internal/tc`,
+`internal/traffic`), its store model and HTTP layer. Sections §1–§12 are not
+changed; HTML page templates, labels and columns are zone 5.2
+(the data model for them is fixed here). Mutations are POST only, everything is
+behind `requireAuth`; GET changes nothing (technical specification §7.3).
 
-### 13.1 Модель данных (Go API)
+### 13.1 Data model (Go API)
 
 ```go
-web.ClientRow += DownMbps, UpMbps int            // лимиты скорости, 0 = без лимита (§6.1)
-                + Quota web.QuotaInfo            // квота (§6.2)
-                + UploadBytes, DownloadBytes uint64 // те же счётчики в клиентской подписи
+web.ClientRow += DownMbps, UpMbps int            // speed limits, 0 = no limit (§6.1)
+                + Quota web.QuotaInfo            // quota (§6.2)
+                + UploadBytes, DownloadBytes uint64 // the same counters in client labeling
 web.QuotaInfo{ Configured bool; LimitBytes, UsedBytes, RemainingBytes uint64;
                Percent int; Period string /* daily|monthly|none */;
                Warned, AutoDisabled, Restored bool }
 web.LimitsForm{ ID, DownMbps, UpMbps string; Errors map[string]string }  // echo, §5
 web.QuotaForm { ID, LimitGB, Period string;   Errors map[string]string } // echo, §5
-web.TrafficStats += CountersOK bool             // false → нули не выдаются за факту (§3.4)
+web.TrafficStats += CountersOK bool             // false → zeros are not presented as fact (§3.4)
 ```
 
-- **Направления (измерено 24.11.2026):** `awg show <iface> transfer` — первое
-  поле `rx` = получено от peer = **Upload клиента**, второе `tx` = отправлено
-  peer = **Download клиента**. `ClientRow.RXBytes/TXBytes` сохраняют
-  интерфейсную подпись (для шаблонов «RX/TX»), `UploadBytes/DownloadBytes` —
-  готовая клиентская подпись (Upload = rx, Download = tx): UI обязано
-  подписывать колонки честно, без инверсии.
-- `QuotaInfo.UsedBytes` — **учётная база квоты: used = rx + tx** (суммарный
-  объём переданных данных, решение владельца). Учитываемые байты — внутренний
-  IP-пакет + 32–44 байта/пакет (bulk-TCP ≈ **+6.14 %** к байтам приложения;
-  внешние 28 байт/пакет не входят). `RemainingBytes` = 0 при исчерпании
-  (без переполнения); `Percent` = floor(`used` × 100 / `limit`) при
-  `Configured` (любой `limit` > 0 — суб-ГБ лимиты легальны, паники нет);
-  может превышать 100 — шаблон ограничивает полосу).
-- `Warned` — достигнут порог `store.QuotaWarnPercent` (80 %), **не более одного
-  предупреждения за период: при прыжке через лимит в одном тике warn подавлен
-  осознанно — пишется только `quota_exceeded`, 0 предупреждений**;
-  `AutoDisabled` — автоотключён по квоте;
-  `Restored` — доступ восстановлен вручную: повторное автоотключение подавлено
-  до конца периода, счётчики при этом НЕ сбрасывались.
-- Формы `LimitsForm`/`QuotaForm` echo ведут себя как `MetaForm` (§11.1):
-  шаблон рендерит их только в строке с совпавшим `ID`, своя карта `Errors`
-  на каждую форму, `"_form"` — сообщение над формой.
+- **Directions (measured 24.11.2026):** `awg show <iface> transfer` — the first
+  field `rx` = received from the peer = **client Upload**, the second `tx` = sent to
+  the peer = **client Download**. `ClientRow.RXBytes/TXBytes` keep the
+  interface labeling (for "RX/TX" templates), `UploadBytes/DownloadBytes` —
+  the ready client labeling (Upload = rx, Download = tx): the UI must
+  label columns truthfully, without inversion.
+- `QuotaInfo.UsedBytes` — **the quota accounting base: used = rx + tx** (the total
+  volume of transferred data, owner decision). Accounted bytes are the internal
+  IP packet + 32–44 bytes/packet (bulk-TCP ≈ **+6.14 %** over application bytes;
+  the external 28 bytes/packet are not included). `RemainingBytes` = 0 when exhausted
+  (without overflow); `Percent` = floor(`used` × 100 / `limit`) when
+  `Configured` (any `limit` > 0 — sub-GB limits are legal, no panic);
+  it may exceed 100 — the template clamps the bar.
+- `Warned` — the `store.QuotaWarnPercent` threshold (80 %) was reached, **at most one
+  warning per period: when the limit is crossed in a single tick, warn is deliberately
+  suppressed — only `quota_exceeded` is written, 0 warnings**;
+  `AutoDisabled` — auto-disabled by quota;
+  `Restored` — access was restored manually: repeated auto-disable is suppressed
+  until the end of the period, and the counters were NOT reset.
+- The `LimitsForm`/`QuotaForm` forms echo like `MetaForm` (§11.1):
+  the template renders them only in the row with the matching `ID`, each form has its own `Errors`
+  map, `"_form"` — a message above the form.
 
-### 13.2 Домен и правила (§6)
+### 13.2 Domain and rules (§6)
 
-- **Лимиты скорости** (`store.Limits`): `down_mbps`/`up_mbps`, целое
-  0..10000, 0/пусто = без лимита направления; направления независимы (§6,
-  критерий 15.8); `enabled` = задан хотя бы один лимит; `class_id` — minor
-  HTB-класса (1..0xFFF), назначается один раз при первом лимите и хранится —
-  класс/фильтр в ядре адресуются им (0 = не назначен, назначается при первом
-  применении). Изменение лимита **не пересоздаёт клиента**: `.conf`,
-  pubkey и peer не трогаются — применяется del+add класса одного клиента
-  (чужие классы и qdisc не меняются).
-- **Квота** (`store.Quota`): лимит в **GB = 10^9 байт**; период
-  `daily|monthly|none`. Сброс — собственная временная логика (§6.4),
-  календарные сутки/месяц в локали процесса (контейнерный TZ), выполняется
-  ВНУТРИ транзакции `ApplyTick` до начисления дельт и оценивается для
-  **всех** клиентов с квотой, а не только попавших в батч опроса (клиент без
-  peer — в т.ч. автоотключённый — сбрасывается по времени так же; дельты
-  при этом начисляются только по факту опроса): used → 0, `warned`/
-  `restored` гасятся, `period_start` = now, событие `quota_reset` (только если
-  было что сбрасывать); **`auto_disabled` при сбросе сохраняется — доступ
-  восстанавливается вручную** (§6.2). `none` — без сброса.
-- **Накопление (§6.3):** счётчики in-memory обнуляются при `awg-quick
-  down/up` и `docker restart`. Хранится сохранённая база (`counters`), на
-  каждом тике прибавляется дельта: `delta = new − saved`, а при
-  `new < saved` (сброс) — `delta = new` (новой считается только переданное
-  после сброса, накопленное сохраняется). Первый опрос клиента — baseline
-  без начисления. Отключение peer: `used ≥ limit` без `restored` → одна
-  транзакция A4 (`quota_exceeded` + флаг), фактическое отключение — после
-  commit (A7); условие блокировки — СОСТОЯНИЕ: пока `used ≥ limit &&
-  !restored && enabled`, тик повторяет фактическое отключение (retry после
-  сбоя применения).
-- **Warn — не более одного за период; при прыжке через лимит в одном тике пишется только `quota_exceeded`, warn подавляется осознанно.**
-- **Ручное восстановление** (§6.2): снимает `auto_disabled`, выставляет
-  `restored` ТОЛЬКО если объём всё ещё исчерпан (иначе обычное принудительное
-  включение), возвращает peer, пишет `client_restored`; счётчики не трогаются;
-  повтор без изменений — no-op. То же делает ОБЫЧНОЕ включение клиента в
-  состоянии автоотключения — единый путь назад (§6.2); bulk-enable — поэлементно.
-- **Каденс тика — 5 с** (`traffic.DefaultInterval`): минимум ориентира 5–15 с;
-  превышение квоты между опросами ≤ rate×5 с (5 Mbit → ≈3.1 МБ, 0.3 % квоты
-  1 ГБ); две exec-серии на тик ≈ 20 мс; тот же тик семплирует историю
-  (5 с × 24 ч = 17 280 точек ≤ предела 50 000). Скорость = дельта/время.
-- **Ошибки мутаций** (§11.2): валидация → `traffic.FieldErrors`
-  (коды только из `AllValidationCodes` = `err.required`, `err.form`) → 200 с
-  Errors формы-источника (echo); неизвестный id → 404;
-  `traffic.ErrMutationFailed` (сбой commit store либо применение tc после
-  ремонта) → 200 с `_form` = `err.apply_failed`; прочее → 500.
+- **Speed limits** (`store.Limits`): `down_mbps`/`up_mbps`, integer
+  0..10000, 0/empty = no limit for that direction; directions are independent (§6,
+  criterion 15.8); `enabled` = at least one limit is set; `class_id` — the minor
+  of the HTB class (1..0xFFF), assigned once at the first limit and stored —
+  the class/filter in the kernel is addressed by it (0 = not assigned, assigned at the first
+  application). Changing a limit **does not recreate the client**: `.conf`,
+  pubkey and peer are not touched — del+add of one client's class is applied
+  (other classes and qdiscs are not changed).
+- **Quota** (`store.Quota`): the limit is in **GB = 10^9 bytes**; the period is
+  `daily|monthly|none`. Reset — its own time logic (§6.4),
+  calendar day/month in the process locale (container TZ), performed
+  INSIDE the `ApplyTick` transaction before accruing deltas and evaluated for
+  **all** clients with a quota, not only those in the polling batch (a client without a
+  peer — including an auto-disabled one — is reset by time in the same way; deltas
+  are accrued only from an actual poll): used → 0, `warned`/
+  `restored` are cleared, `period_start` = now, event `quota_reset` (only if
+  there was something to reset); **`auto_disabled` is preserved on reset — access
+  is restored manually** (§6.2). `none` — no reset.
+- **Accumulation (§6.3):** in-memory counters are zeroed by `awg-quick
+  down/up` and `docker restart`. The saved base is stored (`counters`), on
+  each tick a delta is added: `delta = new − saved`, and when
+  `new < saved` (reset) — `delta = new` (only traffic after the reset is considered new,
+  the accumulated value is preserved). The first poll of a client is a baseline
+  with no accrual. Peer disable: `used ≥ limit` without `restored` → one
+  A4 transaction (`quota_exceeded` + flag), the actual disable — after
+  commit (A7); the blocking condition is a STATE: while `used ≥ limit &&
+  !restored && enabled`, the tick repeats the actual disable (retry after an
+  application failure).
+- **Warn — at most one per period; when the limit is crossed in a single tick, only `quota_exceeded` is written, warn is deliberately suppressed.**
+- **Manual restore** (§6.2): clears `auto_disabled`, sets
+  `restored` ONLY if the volume is still exhausted (otherwise it is an ordinary forced
+  enable), returns the peer, writes `client_restored`; counters are not touched;
+  a repeat without changes is a no-op. The same is done by an ORDINARY client enable
+  in the auto-disabled state — the single path back (§6.2); bulk-enable — element by element.
+- **Tick cadence — 5 s** (`traffic.DefaultInterval`): the minimum of the 5–15 s guideline;
+  quota overshoot between polls ≤ rate×5 s (5 Mbit → ≈3.1 MB, 0.3 % of a
+  1 GB quota); two exec series per tick ≈ 20 ms; the same tick samples history
+  (5 s × 24 h = 17 280 points ≤ the 50 000 limit). Speed = delta/time.
+- **Mutation errors** (§11.2): validation → `traffic.FieldErrors`
+  (codes only from `AllValidationCodes` = `err.required`, `err.form`) → 200 with
+  the source form's Errors (echo); unknown id → 404;
+  `traffic.ErrMutationFailed` (store commit failure or tc application after
+  repair) → 200 with `_form` = `err.apply_failed`; otherwise → 500.
 
-### 13.3 tc-цепочка (`internal/tc`, измеренная механика 24.11.2026)
+### 13.3 tc chain (`internal/tc`, measured mechanics 24.11.2026)
 
-| Направление | Цепочка |
+| Direction | Chain |
 |---|---|
-| Download (`down_mbps`) | HTB root на awg0 (`handle 1:`) + u32 `match ip dst <ip>/32` → класс `1:<minor>` |
-| Upload (`up_mbps`) | ingress awg0 → per-client u32 `match ip src <ip>/32` → mirred redirect на IFB → HTB root на IFB + u32 src → класс |
+| Download (`down_mbps`) | HTB root on awg0 (`handle 1:`) + u32 `match ip dst <ip>/32` → class `1:<minor>` |
+| Upload (`up_mbps`) | ingress awg0 → per-client u32 `match ip src <ip>/32` → mirred redirect to IFB → HTB root on IFB + u32 src → class |
 
-- Неклассифицированный трафик уходит в direct-очередь HTB (`default 0`) и НЕ
-  шейпится — семантика «без лимита»; catch-all класса нет.
-- IFB `awg0ifb0`: создаётся в шаге применения, **txqueuelen=200 сразу после
-  `ip link add`** (дефолтные 32 дропают); шаг самодостаточен — IFB переживает
-  `awg-quick down/up`, но не рестарт контейнера.
-- Идемпотентность: все фильтры — с явным handle `800::<minor>` (дубль
-  отклоняется ядром, а не копируется); `class add`/`qdisc add` на дубле
-  отказывают → только **del+add** (`qdisc replace` для HTB не работает);
-  фильтр удаляется ДО класса (класс «HTB class in use»); `del` отсутствующего
-  объекта игнорируется. Повторное применение → ровно 1 qdisc / 1 класс /
-  1 фильтр на цепочку. `quantum 9000` задан явно (гасит предупреждение
-  sch_htb, квант ≥ MTU); `burst` — авто-расчёт iproute2 (проверен на
-  1 Mbit–10 Gbit: трафик проходит).
-- **Восстановление (§6.4/§15.11):** (1) hook `server.Options.AfterRestart` →
-  `traffic.RestoreAfterRestart` (события `tc_restored`/`tc_restore_failed`;
-  отказ hook'а не откатывает настройки, `server_apply_failed`
-  detail=`after_restart_hook` пишет server); (2) стартовый тик после
-  реконсиляции; (3) сверка на каждом тике: опрос qdisc/class/filter и сравнение
-  множеств minor с ожидаемым (включённые клиенты с лимитами) → полное
-  Restore при расхождении (закрывает ручной `awg-quick down/up`, включение/
-  выключение/удаление клиента и частичные сбои). Недоступный опрос — без
-  выводов и событий. Включение/выключение/удаление применяется к цепочке
-  ближайшим тиком (≤5 с); явное изменение лимита применяется сразу.
-- События: сбой восстановления — ровно одно `tc_restore_failed` на серию
-  (иначе тик писал бы его каждые 5 с); каждое фактическое восстановление —
-  `tc_restored` с числом клиентов; неудачное применение лимита —
-  `tc_apply_failed` (Detail — операция).
+- Unclassified traffic goes to the HTB direct queue (`default 0`) and is NOT
+  shaped — the "no limit" semantics; there is no catch-all class.
+- IFB `awg0ifb0`: created in the application step, **txqueuelen=200 immediately after
+  `ip link add`** (the default 32 drops packets); the step is self-contained — IFB survives
+  `awg-quick down/up`, but not a container restart.
+- Idempotency: all filters have an explicit handle `800::<minor>` (a duplicate is
+  rejected by the kernel, not copied); `class add`/`qdisc add` refuse a duplicate → only
+  **del+add** (`qdisc replace` does not work for HTB);
+  the filter is deleted BEFORE the class (the class is "HTB class in use"); `del` of a missing
+  object is ignored. Repeated application → exactly 1 qdisc / 1 class /
+  1 filter per chain. `quantum 9000` is set explicitly (suppresses the sch_htb warning,
+  quantum ≥ MTU); `burst` — iproute2 auto-calculation (verified on
+  1 Mbit–10 Gbit: traffic passes).
+- **Restoration (§6.4/§15.11):** (1) hook `server.Options.AfterRestart` →
+  `traffic.RestoreAfterRestart` (events `tc_restored`/`tc_restore_failed`;
+  a hook failure does not roll back settings; `server_apply_failed`
+  detail=`after_restart_hook` is written by server); (2) the startup tick after
+  reconciliation; (3) comparison on every tick: poll qdisc/class/filter and compare
+  the set of minors with the expected one (enabled clients with limits) → a full
+  Restore on mismatch (covers a manual `awg-quick down/up`, client enable/
+  disable/delete and partial failures). An unavailable poll — no conclusions and no events. Enable/disable/delete is applied to the chain on the nearest tick (≤5 s); an explicit limit change is applied immediately.
+- Events: a restore failure — exactly one `tc_restore_failed` per series
+  (otherwise the tick would write it every 5 s); each actual restoration —
+  `tc_restored` with the number of clients; a failed limit application —
+  `tc_apply_failed` (Detail — the operation).
 
-### 13.4 Маршруты
+### 13.4 Routes
 
-| Метод | Путь | Поля формы | Успех | Ошибка |
+| Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
-| GET | `/clients` | — | 200 `ClientsData` (колонки limits/quota заполняются моделью) | — |
-| POST | `/clients/{id}/limits` | `down_mbps`, `up_mbps` | **303 → `/clients`** + `flash.saved` | валидация → 200 `Limits.Errors` (echo `DownMbps`/`UpMbps`); 404; `_form` = `err.apply_failed`; иначе 500 |
-| POST | `/clients/{id}/quota` | `quota_gb`, `period` | 303 + `flash.saved` | валидация → 200 `Quota.Errors` (echo `LimitGB`/`Period`); 404; `_form`; 500 |
-| POST | `/clients/{id}/quota/restore` | — | 303 + `flash.client_enabled` (без автоотключения — no-op, без события) | 404; `_form` = `err.apply_failed`; 500 |
+| GET | `/clients` | — | 200 `ClientsData` (limits/quota columns are populated by the model) | — |
+| POST | `/clients/{id}/limits` | `down_mbps`, `up_mbps` | **303 → `/clients`** + `flash.saved` | validation → 200 `Limits.Errors` (echo `DownMbps`/`UpMbps`); 404; `_form` = `err.apply_failed`; otherwise 500 |
+| POST | `/clients/{id}/quota` | `quota_gb`, `period` | 303 + `flash.saved` | validation → 200 `Quota.Errors` (echo `LimitGB`/`Period`); 404; `_form`; 500 |
+| POST | `/clients/{id}/quota/restore` | — | 303 + `flash.client_enabled` (without auto-disable — no-op, no event) | 404; `_form` = `err.apply_failed`; 500 |
 
-`{id}` — 16 hex, иначе 404 (как в §11.2).
+`{id}` — 16 hex, otherwise 404 (as in §11.2).
 
-### 13.5 События (связка с i18n, реестр `store.AllEventTypes`)
+### 13.5 Events (i18n linkage, registry `store.AllEventTypes`)
 
-| Тип | Severity | Detail (языко-нейтральный) |
+| Type | Severity | Detail (language-neutral) |
 |---|---|---|
-| `limits_changed` | info | `down/up` Мбит/с (`5/0`) |
-| `quota_warned` | warning | `used/limit` байт (существующий тип) |
-| `quota_exceeded` | error | `used/limit` байт — квота исчерпана, автоотключение (**переименован** из `quota_auto_disabled`, ключ каталога заменён) |
-| `quota_reset` | info | имя периода (`daily`/`monthly`) |
-| `client_restored` | warning | `used/limit` байт |
-| `tc_apply_failed` | error | операция (`restore`/`apply`), `client_id` задан |
-| `tc_restored` | info | число клиентов |
-| `tc_restore_failed` | error | операция (`after_restart`/`reconcile`/…) |
+| `limits_changed` | info | `down/up` Mbit/s (`5/0`) |
+| `quota_warned` | warning | `used/limit` bytes (existing type) |
+| `quota_exceeded` | error | `used/limit` bytes — quota exhausted, auto-disable (**renamed** from `quota_auto_disabled`, the catalog key was replaced) |
+| `quota_reset` | info | period name (`daily`/`monthly`) |
+| `client_restored` | warning | `used/limit` bytes |
+| `tc_apply_failed` | error | operation (`restore`/`apply`), `client_id` is set |
+| `tc_restored` | info | number of clients |
+| `tc_restore_failed` | error | operation (`after_restart`/`reconcile`/…) |
 
-## 14. Monitoring (Этап 5, пакет 5.1)
+## 14. Monitoring (Stage 5, package 5.1)
 
-**Статус:** binding-контракт зоны 5.1 описывает данные Monitoring и настройки
-очистки (§10). Текущий UI polling использует защищённый HTML-маршрут
-`/monitoring/fragment` (§14.2). Разделы §1–§13 не изменяются; шаблон
-`/monitoring` и подписи — зона 5.2.
+**Status:** binding contract for zone 5.1 describing Monitoring data and retention
+settings (§10). The current UI polling uses the protected HTML route
+`/monitoring/fragment` (§14.2). Sections §1–§13 are not changed; the
+`/monitoring` template and labels are zone 5.2.
 
 ### 14.1 Go API
 
@@ -513,37 +511,37 @@ web.SettingsMonitoringForm{ OnlineThresholdSeconds, MetricsRetentionHours,
                             EventsMaxItems string; Errors map[string]string }
 ```
 
-- `Upload*/Download*` в строках — клиентская подпись (§13.1); `Server`
-  (`TrafficStats`) — rx/tx интерфейса, `CountersOK=false` → «—».
-- `MonitorInterface.Known` — probe подтвердил наличие или отсутствие интерфейса
-  (`Known=true, Present=false` — подтверждённое отсутствие; `Known=false` —
-  ошибка пробы, состояние неизвестно).
-- `MonitorRow.RateAvailable` — собственное окно runtime-счётчиков этого клиента
-  позволяет считать скорость; `RuntimeUploadBps`/`RuntimeDownloadBps` —
-  измеренные скорости (клиентская подпись, §13.1), в отличие от
-  `UploadBps/DownloadBps` — скорости с прошлого тика учёта.
-- `OnlineThreshold` — действующий порог «online» (§4.2), настройка
-  `clients.online_threshold_seconds` (закрытие N2: порог UI-доступен, §14.3).
-- `History` — короткое окно: последние **720** точек (1 ч при тике 5 с);
-  полный объём хранения ограничен retention-настройками (prune A5 в store).
-- `HistoryInterval` — каденс семплирования (ось времени графика);
-  `GeneratedAt` — время сборки (polling-бейдж).
+- `Upload*/Download*` in rows — client labeling (§13.1); `Server`
+  (`TrafficStats`) — interface rx/tx, `CountersOK=false` → "—".
+- `MonitorInterface.Known` — the probe confirmed the interface's presence or absence
+  (`Known=true, Present=false` — confirmed absence; `Known=false` —
+  a probe error, state unknown).
+- `MonitorRow.RateAvailable` — this client's own runtime-counter window
+  allows calculating a speed; `RuntimeUploadBps`/`RuntimeDownloadBps` —
+  measured speeds (client labeling, §13.1), unlike
+  `UploadBps/DownloadBps` — speeds since the previous accounting tick.
+- `OnlineThreshold` — the effective "online" threshold (§4.2), the setting
+  `clients.online_threshold_seconds` (closing N2: the threshold is UI-accessible, §14.3).
+- `History` — a short window: the last **720** points (1 h at a 5 s tick);
+  the full storage volume is limited by retention settings (prune A5 in the store).
+- `HistoryInterval` — the sampling cadence (chart time axis);
+  `GeneratedAt` — assembly time (polling badge).
 
-### 14.2 Маршруты
+### 14.2 Routes
 
-| Метод | Путь | Поля | Успех | Ошибка |
+| Method | Path | Fields | Success | Error |
 |---|---|---|---|---|
-| GET | `/monitoring` | — | 200 `MonitoringData` (только чтение) | сбой store → 500 |
-| GET | `/monitoring/fragment` | — | 200 HTML-фрагмент для UI polling, `Cache-Control: no-store` | сбой store/render → 500 |
-| POST | `/settings/monitoring` | `online_threshold_seconds`, `metrics_retention_hours`, `metrics_max_points`, `events_retention_hours`, `events_max_items` | **303 → `/settings`** + `flash.saved` (батч `PutSettings`, одна транзакция A7) | пусто → 200 `Monitoring.Errors[field]` = `err.required`; вне диапазона/не число → `err.form` (echo сохраняется); иначе 500 |
+| GET | `/monitoring` | — | 200 `MonitoringData` (read-only) | store failure → 500 |
+| GET | `/monitoring/fragment` | — | 200 HTML fragment for UI polling, `Cache-Control: no-store` | store/render failure → 500 |
+| POST | `/settings/monitoring` | `online_threshold_seconds`, `metrics_retention_hours`, `metrics_max_points`, `events_retention_hours`, `events_max_items` | **303 → `/settings`** + `flash.saved` (`PutSettings` batch, one A7 transaction) | empty → 200 `Monitoring.Errors[field]` = `err.required`; out of range/not a number → `err.form` (echo preserved); otherwise 500 |
 
-Оба GET-маршрута защищены `requireAuth` и только читают данные. Страница
-остаётся полноценной серверной HTML-страницей без JavaScript; с JavaScript
-polling использует отдельный HTML-фрагмент `/monitoring/fragment`.
+Both GET routes are protected by `requireAuth` and only read data. The page
+remains a full server-rendered HTML page without JavaScript; with JavaScript,
+polling uses a separate HTML fragment `/monitoring/fragment`.
 
-### 14.3 Настройки порога и очистки (§10, §15.12)
+### 14.3 Threshold and retention settings (§10, §15.12)
 
-| Поле формы | Ключ settings | Диапазон | Дефолт |
+| Form field | settings key | Range | Default |
 |---|---|---|---|
 | `online_threshold_seconds` | `clients.online_threshold_seconds` | 5–86400 | 180 |
 | `metrics_retention_hours` | `metrics.retention_hours` | 1–2160 | 24 |
@@ -551,192 +549,187 @@ polling использует отдельный HTML-фрагмент `/monitori
 | `events_retention_hours` | `events.retention_hours` | 1–8760 | 720 |
 | `events_max_items` | `events.max_items` | 100–200000 | 5000 |
 
-Дефолты — те же переменные, что применяет store в prune (A5: append + prune
-одной транзакцией); невалидное значение настройки → дефолт (политика не
-ломается). Dashboard получает `TrafficStats` из снимка тика (`CountersOK` =
-свежесть опроса, §14.1).
+The defaults are the same variables the store applies in prune (A5: append + prune
+in one transaction); an invalid setting value → the default (policy does not
+break). Dashboard receives `TrafficStats` from the tick snapshot (`CountersOK` =
+poll freshness, §14.1).
 
-### 14.4 Не покрыто пакетом 5.1 (зона 5.2)
+### 14.4 Not covered by package 5.1 (zone 5.2)
 
-HTML-шаблоны `/monitoring` и правка `/clients`/`/settings` под новые поля
-модели (колонки limits/quota, бейдж `Percent`, бейджи `AutoDisabled`/`Warned`,
-формы строк, формы настроек мониторинга), подписи/подсказки полей (UI-строки
-Этапа 5 добавлены в ОБОИХ каталогах i18n — паритет и покрытие `{{t}}`-ключей
-остаются тестами; устаревшие заглушки `clients.limits_stage5` и
-`monitoring.stage` удалены, часть подписей переиспользует существующие
-`clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`),
-график
-истории и polling-скрипт. Текущий UI polling использует
+HTML templates for `/monitoring` and edits to `/clients`/`/settings` for the new model
+fields (limits/quota columns, `Percent` badge, `AutoDisabled`/`Warned` badges,
+row forms, monitoring settings forms), field labels/hints (Stage 5 UI strings
+were added to BOTH i18n catalogs — parity and `{{t}}`-key coverage
+remain tested; the obsolete stubs `clients.limits_stage5` and
+`monitoring.stage` were removed, some labels reuse existing
+`clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`), the history
+chart and the polling script. The current UI polling uses
 `GET /monitoring/fragment`.
 
-## 15. Backup (Этап 6, пакет 6.1c)
+## 15. Backup (Stage 6, package 6.1c)
 
-**Статус:** binding-контракт зоны 6.1c — HTTP-слой выдачи и восстановления
-архива + интеграция (ТЗ §11, §13, §15.13). Разделы §1–§14 не изменяются;
-существующие разделы не правятся. Формат архива и механика `Build/Validate/
-Restore` описаны в коде `internal/backup` (пакеты 6.1a/6.1b); UI-шаблоны
-секции backup/restore на `/settings` — зона пакета 6.2.
+**Status:** binding contract for zone 6.1c — the HTTP layer for archive download and restore + integration (technical specification §11, §13, §15.13). Sections §1–§14 are not changed; existing sections are not edited. The archive format and the `Build/Validate/Restore` mechanics are described in the `internal/backup` code (packages 6.1a/6.1b); the backup/restore UI templates on `/settings` are zone 6.2.
 
-### 15.1 Маршруты
+### 15.1 Routes
 
-| Метод | Путь | Поля формы | Успех | Ошибка |
+| Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
-| GET | `/settings/backup` | — | **200 `application/zip`**, `Content-Disposition: attachment; filename="amnezia-backup-<TS>.zip"`; `<TS>` = UTC в формате `20060102T150405Z` (детерминированно форматируемо); заголовки **`Cache-Control: no-store`** и **`Pragma: no-cache`** (SEC-3: архив содержит приватные ключи; те же заголовки на клиентских экспортах `.conf`/QR/`vpn://`/ZIP) | аноним → 303 `/login?next=…` (requireAuth); отсутствует файл окружения (`fs.ErrNotExist`: нет `awg0.conf`/ключей) → **409** + `err.no_config`; прочее → 500 (детали в лог) |
-| POST | `/settings/restore` | `multipart/form-data`: `file` (ZIP), `confirm` (= `restore`) | **303 → `/login?restored=1`** (сессии погашены, flash недоступен) | валидационные отказы → **200 `SettingsData`** c `Backup.Restore.Errors["_form"]` (см. §15.3); отказ применения конфига → **303 → `/login?restored=1&apply_failed=1`** (см. §15.5) |
+| GET | `/settings/backup` | — | **200 `application/zip`**, `Content-Disposition: attachment; filename="amnezia-backup-<TS>.zip"`; `<TS>` = UTC in the format `20060102T150405Z` (deterministically formattable); headers **`Cache-Control: no-store`** and **`Pragma: no-cache`** (SEC-3: the archive contains private keys; the same headers on client exports `.conf`/QR/`vpn://`/ZIP) | anonymous → 303 `/login?next=…` (requireAuth); environment file missing (`fs.ErrNotExist`: no `awg0.conf`/keys) → **409** + `err.no_config`; otherwise → 500 (details in the log) |
+| POST | `/settings/restore` | `multipart/form-data`: `file` (ZIP), `confirm` (= `restore`) | **303 → `/login?restored=1`** (sessions terminated, flash unavailable) | validation refusals → **200 `SettingsData`** with `Backup.Restore.Errors["_form"]` (see §15.3); config application refusal → **303 → `/login?restored=1&apply_failed=1`** (see §15.5) |
 
-- **Выбор multipart** (а не raw-body): восстановление — форма на `/settings`,
-  браузер должен отправлять файл и `confirm` ОДНИМ постом без JS
-  ( enctype=`multipart/form-data`, прецедент `confirm=regenerate` у HPK,
-  §12.5); raw-body потребовал бы выноса флага в header/query и отдельного
-  клиентского кода, а `<form>` и `curl -F` с multipart работают одинаково.
-- Лимит размера запроса — 64 MiB (архива) + 1 MiB обвязки multipart;
-  превышение → валидационный отказ `err.restore_too_large` (до мутаций).
-- GET — только чтение (инвариант: fingerprint store не меняется, закреплён
-  тестом); POST — деструктивный, только за `requireAuth`.
-- Состав и содержимое архива НЕ логируются ни на GET, ни на POST (ТЗ §11/§13):
-  в логи попадают только операция, результат, размер ответа и описание ошибки
-  (ошибки `backup` несут имя операции/файла, но не данные файлов).
+- **Multipart choice** (rather than raw body): restore is a form on `/settings`,
+  the browser must send the file and `confirm` in ONE post without JS
+  (enctype=`multipart/form-data`, precedent `confirm=regenerate` for HPK,
+  §12.5); raw body would require moving the flag into a header/query and separate
+  client code, while `<form>` and `curl -F` with multipart work the same way.
+- Request size limit — 64 MiB (archive) + 1 MiB multipart framing;
+  exceeding it → validation refusal `err.restore_too_large` (before mutations).
+- GET is read-only (invariant: the store fingerprint does not change, pinned by
+  a test); POST is destructive, only behind `requireAuth`.
+- Archive composition and contents are NOT logged on either GET or POST (technical specification §11/§13):
+  logs contain only the operation, result, response size and error description
+  (`backup` errors carry the operation/file name, but not file data).
 
-### 15.2 Go API (данные страницы, для пакета 6.2)
+### 15.2 Go API (page data, for package 6.2)
 
 ```go
-web.SettingsData{ …; Backup web.BackupInfo }        // новое поле §15
+web.SettingsData{ …; Backup web.BackupInfo }        // new field §15
 web.BackupInfo{ DownloadPath string;                // "/settings/backup"
                 Restore      web.RestoreForm }
-web.RestoreForm{ Confirm bool;                      // echo чекбокса (ввод не теряется)
-                 Errors  map[string]string }        // ключ "_form" (§5)
-web.LoginData{ …; Restored, ApplyFailed bool }      // маркеры query после 303 (§15.4)
+web.RestoreForm{ Confirm bool;                      // checkbox echo (input is not lost)
+                 Errors  map[string]string }        // key "_form" (§5)
+web.LoginData{ …; Restored, ApplyFailed bool }      // query markers after 303 (§15.4)
 ```
 
-- `Backup.DownloadPath` заполняется всегда (ссылка «Скачать» видна и без
-  ошибок); шаблон формы восстановления: `<form enctype="multipart/form-data"
-  action="/settings/restore" method="post">`, поле `file` + чекбокс
-  `confirm` value=`restore`, рендер `Restore.Errors["_form"]` по аналогии с
+- `Backup.DownloadPath` is always populated (the "Download backup" link is visible even without
+  errors); the restore form template: `<form enctype="multipart/form-data"
+  action="/settings/restore" method="post">`, the `file` field + the `confirm`
+  checkbox value=`restore`, rendering `Restore.Errors["_form"]` by analogy with
   `fieldError` §5.
-- **Семантика `confirm`:** чекбокс с value `restore` (как `regenerate` у HPK,
-  §12.5). Отправка без подтверждения — валидационный отказ формы, никаких
-  мутаций; echo `Confirm=true` сохраняется при отказе после подтверждения.
+- **`confirm` semantics:** a checkbox with value `restore` (like `regenerate` for HPK,
+  §12.5). Submitting without confirmation is a form validation refusal, no
+  mutations; the `Confirm=true` echo is preserved on a refusal after confirmation.
 
-### 15.3 Классы ошибок POST /settings/restore (три класса §11.2)
+### 15.3 Error classes of POST /settings/restore (three classes §11.2)
 
-- **Валидационные** (отказ ДО любых мутаций, фаза `Validate`): отсутствует
-  `confirm`; файл не приложен/пуст; превышен лимит размера; битый ZIP;
-  неизвестный `format_version`; несовместимый `schema_version`; нарушения
-  состава/путей/снапшота (классы пакета `backup`); **превышен бюджет
-  распаковки** — каждый `c.Size` ≤ **64 MiB** (`PerEntrySizeCap`) и сумма
-  `c.Size` ≤ **128 MiB** (`TotalSizeCap`), проверка ДО чтения компонентов
-  (манифест контролирует загрузчик — ложь размеров не доходит до чтения в
-  память); **hook-ключи в `awg0.conf` архива** — `PreUp`/`PostUp`/`PreDown`/
-  `PostDown` в любой секции (разбор канона `Key = Value`, комментарии `#`
-  ключами не считаются; SEC-1: `awg-quick` исполняет их от root — проверка в
-  границе доверия архива, живой конфиг не парсится этим правилом) — отказ
-  несёт различимый класс `backup.ErrHookKeys` и свой ключ
-  `err.restore_hooks`. → **200** со страницей
-  `/settings` и `Backup.Restore.Errors["_form"]` — ровно ОДНО переведённое
-  сообщение (`err.restore_confirm` / `err.restore_no_file` /
+- **Validation** (refusal BEFORE any mutations, `Validate` phase): missing
+  `confirm`; file not attached/empty; size limit exceeded; corrupted ZIP;
+  unknown `format_version`; incompatible `schema_version`; violations
+  of composition/paths/snapshot (classes of the `backup` package); **unpacking
+  budget exceeded** — each `c.Size` ≤ **64 MiB** (`PerEntrySizeCap`) and the sum
+  of `c.Size` ≤ **128 MiB** (`TotalSizeCap`), checked BEFORE reading components
+  (the manifest is controlled by the loader — false sizes do not reach the
+  memory read); **hook keys in the archive's `awg0.conf`** — `PreUp`/`PostUp`/`PreDown`/
+  `PostDown` in any section (canonical parsing `Key = Value`, comments `#`
+  are not counted as keys; SEC-1: `awg-quick` executes them as root — the check is at
+  the archive trust boundary, the live config is not parsed by this rule) — the refusal
+  carries the distinguishable class `backup.ErrHookKeys` and its own key
+  `err.restore_hooks`. → **200** with the `/settings` page
+  and `Backup.Restore.Errors["_form"]` — exactly ONE translated
+  message (`err.restore_confirm` / `err.restore_no_file` /
   `err.restore_too_large` / `err.restore_invalid` / `err.restore_hooks`),
-  **без деталей-утечек** (ТЗ §13: детали отказа — только в лог). Инвариант: store и каталог
-  состояния **байт-в-байт** не изменены; сессии живы.
-- **Известные операционные:**
-  - отказ применения конфига после успешного `Restore` (сбой `awg-quick up`) →
-    **303 → `/login?restored=1&apply_failed=1`** + событие
-    `backup_apply_failed` + детали в лог (см. §15.5);
-  - GET без файлов окружения → 409 `err.no_config` (таблица §15.1).
-- **Неожиданные** (сбой файловых операций фазы применения, сбой store) → 500,
-  детали в лог; остаточное окно — см. §15.6.
+  **without leaky details** (technical specification §13: refusal details — log only). Invariant: the store and the state directory
+  are **byte-for-byte** unchanged; sessions are alive.
+- **Known operational:**
+  - config application refusal after a successful `Restore` (`awg-quick up` failure) →
+    **303 → `/login?restored=1&apply_failed=1`** + event
+    `backup_apply_failed` + details in the log (see §15.5);
+  - GET without environment files → 409 `err.no_config` (§15.1 table).
+- **Unexpected** (file operation failure in the application phase, store failure) → 500,
+  details in the log; residual window — see §15.6.
 
-### 15.4 Порядок операции, точная замена набора, сессии, 303
+### 15.4 Operation order, exact set replacement, sessions, 303
 
-Порядок POST `/settings/restore` (за `requireAuth`):
+Order of POST `/settings/restore` (behind `requireAuth`):
 
-1. **Валидация без мутаций** — `backup.Validate`: полная проверка архива до
-   любого изменения диска/store (иначе «битый архив → байт-в-байт» невыполним).
-2. **Точная замена управляемого набора** (решение владельца): под общим
-   `confLock` (тот же мьютекс read-modify-write `awg0.conf` у clients/server,
-   ТЗ §3.4) из каталога состояния удаляются файлы managed-набора
-   (`awg0.conf` + `*.key`), **ОТСУТСТВУЮЩИЕ в архиве** — сначала extras,
-   затем применяется архив, чтобы не осталось «чужого PSK». Прочие файлы
-   каталога (метрики, bootstrap-токен и т.п.) не трогаются. Затем
-   `backup.Restore`: файлы (tmp+rename 0600) → `store.Replace` одной
-   транзакцией.
-3. **Согласованность кэша/токена с восстановленным store** (S6-3): `Replace`
-   пересоздаёт все bucket'ы, включая bootstrap, поэтому сразу после успешного
-   `backup.Restore` и ДО инвалидации сессий выполняется та же связка, что на
-   старте (`cmd/panel/main.go` → `panel.New`): `EnsureBootstrapToken`
-   (без admin — новый токен в store+файл; с admin — удаление остатков файла)
-   и пересчёт кэша `bootstrapped` от `hasAdmin`. Иначе снапшот без admin
-   оставлял бы кэш `true`: гейт вёл на `/login`, а `POST /setup` отвечал 500
-   «record missing» до перезапуска. Сбой шага — честный 500 при живых
-   сессиях, повтор идемпотентен.
-4. **Инвалидация ВСЕХ сессий, включая текущую** — подмена in-memory store
-   SCS (контекст `contextKey` сохраняется, чтобы начатые запросы не падали):
-   все ранее выданные cookie неизвестны новому store → аноним → `requireAuth`.
-   **Flash после инвалидации недоступен** (данные сессии мертвы) — поэтому
-   успех и частичный отказ отвечаются 303 с **query-маркерами без секретов**;
-   статичная подсказка на `/login` рисуется по `LoginData.Restored` /
-   `LoginData.ApplyFailed` (зона шаблона — пакет 6.2):
-   - успех → **303 `/login?restored=1`**;
-   - отказ применения → **303 `/login?restored=1&apply_failed=1`**.
-5. **Применение восстановленного конфига** штатным протоколом: контролируемый
-   `awg-quick down/up` (`awg.Runtime.RestartInterface`, под тем же
-   `confLock` — как `server.commit`), затем tc-цепочка существующим хуком
-   `traffic.RestoreAfterRestart` (новой tc-логики нет; при его отказе цепочку
-   доделает тик `ReconcileTC`, событие `tc_restore_failed` пишет домен traffic).
-6. **Реконсиляция peer ↔ конфиг** — `clients.Reconcile` (существующий
-   механизм; берёт общий confMu сама — ПОСЛЕ снятия lock; дрейф-события её
-   авторства).
-7. **Событие `backup_restored`** (реестр `store.AllEventTypes`, ключ
-   `event.backup_restored` в ОБОИХ каталогах): `Detail` — языко-нейтральный
-   параметр, число клиентов восстановленного состояния.
-8. **303 → `/login?restored=1`** (см. п. 4).
+1. **Validation without mutations** — `backup.Validate`: full archive verification before
+   any disk/store change (otherwise "corrupted archive → byte-for-byte" is impossible).
+2. **Exact replacement of the managed set** (owner decision): under the shared
+   `confLock` (the same read-modify-write mutex for `awg0.conf` as in clients/server,
+   technical specification §3.4), files of the managed set
+   (`awg0.conf` + `*.key`) that are **ABSENT from the archive** are removed from the state
+   directory — extras first, then the archive is applied, so that no "foreign PSK"
+   remains. Other files in the directory (metrics, bootstrap token, etc.) are not
+   touched. Then `backup.Restore`: files (tmp+rename 0600) → `store.Replace` in one
+   transaction.
+3. **Cache/token consistency with the restored store** (S6-3): `Replace`
+   recreates all buckets, including bootstrap, so immediately after a successful
+   `backup.Restore` and BEFORE session invalidation the same sequence as on
+   startup is performed (`cmd/panel/main.go` → `panel.New`): `EnsureBootstrapToken`
+   (without admin — a new token in store+file; with admin — removal of file remnants)
+   and recalculation of the `bootstrapped` cache from `hasAdmin`. Otherwise a snapshot without admin
+   would leave the cache `true`: the gate would lead to `/login`, while `POST /setup` returned 500
+   "record missing" until restart. A step failure — an honest 500 with live
+   sessions, the repeat is idempotent.
+4. **Invalidation of ALL sessions, including the current one** — replacing the in-memory store
+   SCS (the `contextKey` context is preserved so that in-flight requests do not crash):
+   all previously issued cookies are unknown to the new store → anonymous → `requireAuth`.
+   **Flash after invalidation is unavailable** (session data is dead) — therefore
+   success and partial refusal are answered with 303 carrying **query markers without secrets**;
+   the static hint on `/login` is rendered from `LoginData.Restored` /
+   `LoginData.ApplyFailed` (template zone — package 6.2):
+   - success → **303 `/login?restored=1`**;
+   - application refusal → **303 `/login?restored=1&apply_failed=1`**.
+5. **Applying the restored config** by the standard protocol: a controlled
+   `awg-quick down/up` (`awg.Runtime.RestartInterface`, under the same
+   `confLock` — like `server.commit`), then the tc chain through the existing hook
+   `traffic.RestoreAfterRestart` (no new tc logic; on its failure the chain
+   is completed by the `ReconcileTC` tick, the `tc_restore_failed` event is written by the traffic domain).
+6. **Peer ↔ config reconciliation** — `clients.Reconcile` (the existing
+   mechanism; it takes the shared confMu itself — AFTER the lock is released; drift events are its
+   authorship).
+7. **Event `backup_restored`** (registry `store.AllEventTypes`, key
+   `event.backup_restored` in BOTH catalogs): `Detail` — a language-neutral
+   parameter, the number of clients in the restored state.
+8. **303 → `/login?restored=1`** (see item 4).
 
-### 15.5 Частичность: отказ применения после успешного Restore
+### 15.5 Partiality: application refusal after a successful Restore
 
-Если `Restore` завершён, сессии погашены, но `awg-quick up` не удался:
+If `Restore` completed, sessions were terminated, but `awg-quick up` failed:
 
-- **состояние store/файлов уже новое** — частичность ограничена применением
-  конфига, она НЕ откатывается;
-- операционный класс: событие **`backup_apply_failed`** (`Detail` — шаг,
-  `"restart"`), детали в лог, ответ **303 →
-  `/login?restored=1&apply_failed=1`** (не 500 — отказ известный и
-  наблюдаемый, сессии уже погашены, форма недоступна);
-- реконсиляция в этом ответе откладывается до успешного применения (иначе
-  ложный дрейф: конфиг в store новый, runtime старый);
-- **повторный запуск идемпотентен**: повторный POST того же архива после
-  re-login не меняет файлы/store (байт-в-байт) и при снятом сбое завершается
-  штатно (тест).
+- **the store/files state is already new** — partiality is limited to applying the
+  config, it is NOT rolled back;
+- operational class: event **`backup_apply_failed`** (`Detail` — the step,
+  `"restart"`), details in the log, response **303 →
+  `/login?restored=1&apply_failed=1`** (not 500 — the refusal is known and
+  observable, sessions are already terminated, the form is unavailable);
+- reconciliation in this response is postponed until successful application (otherwise
+  false drift: the config in the store is new, the runtime is old);
+- **a repeated start is idempotent**: a repeated POST of the same archive after
+  re-login does not change files/store (byte-for-byte) and, with the failure removed, completes
+  normally (test).
 
-### 15.6 Остаточное окно (из пакетов 6.1a/6.1b + интеграция 6.1c)
+### 15.6 Residual window (from packages 6.1a/6.1b + 6.1c integration)
 
-- `backup.Restore`: rename атомарен пофайлово; при сбое набор файлов может
-  стать частично новым, а при сбое `store.Replace` после успешных файлов —
-  файлы новые, store старый (его tx откатывается целиком). Сессии на этом
-  этапе ещё НЕ погашены; повтор идемпотентен.
-- Сбой удаления extras — до применения архива: store не тронут, часть extras
-  могла удалиться; сессии живы; 500 с деталями в лог.
-- Между инвалидацией сессий и успешным применением конфига состояние store
-  и файлов новое, интерфейс — ещё со старой конфигурацией (см. §15.5).
-- Ядро AWG не перезагружается самим `Restore`: применение — отдельный шаг
-  (п. 5 §15.4); при отказе — §15.5.
+- `backup.Restore`: rename is atomic per file; on failure the file set may
+  become partially new, and on a `store.Replace` failure after successful files —
+  files are new, the store is old (its tx rolls back entirely). Sessions at this
+  stage are NOT yet terminated; the repeat is idempotent.
+- Failure to delete extras — before the archive is applied: the store is untouched, some extras
+  may have been deleted; sessions are alive; 500 with details in the log.
+- Between session invalidation and successful config application, the store
+  and files state is new, the interface still has the old configuration (see §15.5).
+- The AWG kernel is not reloaded by `Restore` itself: application is a separate step
+  (item 5 of §15.4); on failure — §15.5.
 
-### 15.7 События (связка с i18n)
+### 15.7 Events (i18n linkage)
 
-Новые типы в реестре `store.AllEventTypes` (связка «тип ↔ `event.<Type>` в
-ОБОИХ каталогах, ровно один `%s` — тестом): `backup_restored` (`Detail` —
-число клиентов), `backup_apply_failed` (`Detail` — шаг операции). Ключи
-формы: `err.restore_confirm`, `err.restore_no_file`, `err.restore_too_large`,
-`err.restore_invalid`, `err.restore_hooks` (различимый отказ SEC-1:
-hook-строки в конфиге архива, класс `backup.ErrHookKeys`) — в ОБОИХ каталогах
-(паритет тестом). Ключ
-`err.restore_failed` исключён из контракта и удалён из обоих каталогов:
-отказ применения — post-redirect (§15.5: сессии погашены, форма недоступна),
-его UX несёт `login.apply_failed_hint` по query-маркеру `apply_failed=1`, а
-`_form`-места у ключа нет.
+New types in the `store.AllEventTypes` registry (linkage "type ↔ `event.<Type>` in
+BOTH catalogs, exactly one `%s` — by a test): `backup_restored` (`Detail` —
+number of clients), `backup_apply_failed` (`Detail` — operation step). Form keys:
+`err.restore_confirm`, `err.restore_no_file`, `err.restore_too_large`,
+`err.restore_invalid`, `err.restore_hooks` (distinguishable SEC-1 refusal:
+hook lines in the archive config, class `backup.ErrHookKeys`) — in BOTH catalogs
+(parity by test). The key
+`err.restore_failed` is excluded from the contract and removed from both catalogs:
+application refusal is post-redirect (§15.5: sessions terminated, form unavailable),
+its UX is carried by `login.apply_failed_hint` via the query marker `apply_failed=1`, and
+the key has no `_form` slot.
 
-### 15.8 Не покрыто пакетом 6.1c (зона 6.2 / 6.1d)
+### 15.8 Not covered by package 6.1c (zone 6.2 / 6.1d)
 
-HTML-шаблоны секции backup/restore на `/settings` (кнопка скачивания,
-multipart-форма с `file`+`confirm`, рендер `Restore.Errors["_form"]`) и
-статичные подсказки на `/login` по `LoginData.Restored`/`ApplyFailed` —
-пакет 6.2; типизация ошибок окружения шире 409 `err.no_config` и док-уборка —
-пакет 6.1d. E2E-сценарий переноса на новый инстанс — `tests/e2e-stage6.sh`.
+HTML templates for the backup/restore section on `/settings` (download button,
+multipart form with `file`+`confirm`, rendering `Restore.Errors["_form"]`) and
+static hints on `/login` from `LoginData.Restored`/`ApplyFailed` —
+package 6.2; typing of environment errors beyond 409 `err.no_config` and doc cleanup —
+package 6.1d. The E2E migration scenario to a new instance — `tests/e2e-stage6.sh`.

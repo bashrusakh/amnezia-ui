@@ -1,0 +1,17 @@
+services:
+  amnezia-ui:
+    image: ghcr.io/bashrusakh/amnezia-ui:latest
+    container_name: amnezia-ui
+    restart: always
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "55424:55424/udp"
+    volumes:
+      - ./amnezia-data:/opt/amnezia/awg
+      - /lib/modules:/lib/modules
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1

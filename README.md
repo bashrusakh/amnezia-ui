@@ -1,145 +1,263 @@
 <div align="center">
 
-<img src="internal/web/static/svg/favicon.svg" width="72" height="72" alt="AmneziaWG Panel">
+<img src="internal/web/static/svg/favicon.svg" width="72" height="72" alt="AmneziaWG Panel logo">
 
 <h1>AmneziaWG Panel</h1>
 
-<p>Веб-панель управления AmneziaWG: клиенты, конфиги, лимиты и мониторинг — в одном Docker-контейнере.</p>
+<p><strong>Clients, configs, limits, and monitoring for AmneziaWG — in one self-hosted container.</strong></p>
+
+<p><sub>Web control panel for the official AmneziaWG runtime · ~17.5 MB compressed pull · RU / EN UI · MIT code / GPL components</sub></p>
 
 <p>
   <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&amp;logoColor=white">
-  <img alt="Docker ready" src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&amp;logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&amp;logoColor=white">
   <img alt="AmneziaWG 3.x" src="https://img.shields.io/badge/AmneziaWG-3.x-6366f1">
   <img alt="UI RU / EN" src="https://img.shields.io/badge/UI-RU%20%2F%20EN-8b5cf6">
+  <a href="#license"><img alt="License: MIT for original code; GPL components" src="https://img.shields.io/badge/license-MIT%20%2B%20GPL%20components-0f172a"></a>
 </p>
 
 <p>
-  <a href="#быстрый-старт">Быстрый старт</a> ·
-  <a href="#возможности">Возможности</a> ·
-  <a href="#скриншоты">Скриншоты</a> ·
-  <a href="#документация">Документация</a>
+  <a href="#why-this-exists">Why</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#security">Security</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#development">Development</a>
 </p>
 
 </div>
 
-## Зачем это
+## Why this exists
 
-AmneziaWG — VPN-протокол на базе WireGuard. Панель закрывает повседневную рутину вокруг сервера: клиенты и ключи, конфиги, лимиты, мониторинг и бэкапы. Работает поверх официального AmneziaWG runtime — отдельная инфраструктура не нужна.
+AmneziaWG is a WireGuard-derived VPN protocol. Running it is easy; the everyday work around it — clients, keys, configs, quotas, server changes, monitoring, and backups — is usually scattered across shell commands and files.
 
-- **Один контейнер.** Панель и VPN-сервер вместе; клиенты, настройки и конфиги переживают пересоздание.
-- **Полный цикл.** Создание клиента → конфиг → лимит → мониторинг → бэкап.
-- **Предсказуемые изменения.** Параметры сервера проверяются до применения и откатываются при сбое.
+This panel puts that work in one place. It runs the official AmneziaWG runtime in the same container, keeps state in a mounted data directory, and exposes the parts of the server you actually change through a browser UI.
 
-## Возможности
+- **One container.** Panel and VPN runtime together; client data, settings, and configs survive container recreation through `./amnezia-data`.
+- **Full lifecycle.** Create a client → export a config → set rate/quota limits → watch live traffic → restore from a backup.
+- **Safer server changes.** Basic and advanced AWG parameters are validated before they are applied; failed applies are rolled back.
+- **Small pull.** The registry download is about 17.5 MB compressed; the image occupies 57.6 MB on disk after extraction.
 
-| Возможность | Что даёт |
+## Features
+
+| Area | What it gives you |
 |---|---|
-| **Клиенты** | Поиск, фильтры, сортировка и массовые действия; включение и отключение без перезапуска сервера. |
-| **Конфиги** | QR-код, `.conf`, ссылка `vpn://` и ZIP со всеми клиентами — совместимо с Amnezia Client. |
-| **Лимиты и квоты** | Независимые `down`/`up` в Мбит/с; квота `daily`/`monthly` с автоотключением. |
-| **Сервер** | Basic и Advanced-параметры AWG 3.x, DNS и endpoint, валидация и откат при ошибке. |
-| **Мониторинг** | Текущие скорости, суммарный RX/TX и история метрик. |
-| **Обзор** | CPU, RAM и сеть: текущие значения, avg/peak по доступной истории; диск — только текущая занятость (процент, полоса, used/total); графики рисуются на сервере и работают без JS. |
-| **Backup/restore** | ZIP состояния и восстановление на чистом контейнере без ручного переноса. |
+| **Clients** | Search, filter, sort, bulk actions, and enable/disable without restarting the server. |
+| **Configs** | QR code, `.conf`, `vpn://` link, and a ZIP with all clients — compatible with Amnezia Client. |
+| **Limits and quotas** | Independent download/upload limits in Mbit/s; daily or monthly quota with automatic disable. |
+| **Server** | Basic and advanced AWG 3.x parameters, DNS and endpoint, validation, and rollback on failed apply. |
+| **Monitoring** | Current speeds, total RX/TX, and a short history chart with real timestamps. |
+| **Dashboard** | CPU, RAM, and network cards; disk usage; CPU/RAM/network history; server-rendered dashboard charts that do not need JavaScript. |
+| **Backup / restore** | Download a state archive and restore it on a clean container without copying files by hand. |
+| **Interface** | Russian and English; light, dark, and system themes; Argon2id password hashes and login rate limiting. |
 
-Плюс: интерфейс на русском и английском, темы Light/Dark/System, bootstrap-настройка, Argon2id-пароли и защита от перебора.
+## Screenshots
 
-## Скриншоты
+Russian is the panel's default language, so the screenshots below show the RU UI. The interface is also available in English.
 
-Снимки ниже — RU synthetic fixtures, снятые 4 декабря 2026 и зафиксированные
-коммитом `b9347fc`, не live AWG/E2E. Кадры предшествуют всем изменениям
-видимого UI после фиксации — семи коммитам `4ff4989`…`356fb2f` — и их не
-отражают. Среди отличий: readiness-чипы Сервера — в прежней раскладке и с
-прежними подписями («Конфигурация», «Перезапуск»), удаление клиента — без
-reveal, кнопки `.row-delivery` — 10px, подписи осей графика — 11px, форма
-создания клиента — в шапке страницы, а не в потоке списка, у контейнеров текста
-в рамке ещё есть внешние рамки, у сообщений (`.flash`, `.empty-state`, callout
-блока перезапуска) прежний формат, на Dashboard — прежняя полоса ресурсов
-вместо варианта A (строка диска + три карточки CPU/RAM/Network, решение
-2026-12-09; §2.7 `docs/ui-measurements.md`). Полный список видимых изменений
-этих семи коммитов по каждому коммиту, с методикой, hashes и ограничениями — в
-[`docs/ui-measurements.md`](docs/ui-measurements.md) (§5). Для каждого из пяти
-экранов доступны 1440/1024/390px. История Мониторинга отрисована; QR
-thumbnails показывают fixture-изображение с синтетическим payload, а не конфиг
-реального клиента. Это не WCAG-сертификация; production authentication, живое
-сканирование QR, другие браузеры, screen reader и фактический zoom не
-проверялись.
+The captures come from the current templates and stylesheet with synthetic demo data — four clients, one client at 85% of its quota, a healthy server, and 72 monitoring points. They are not production data, not a live AWG/E2E run, and not a substitute for testing on your host; QR payloads are synthetic. Full capture details and hashes are in [`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md).
 
-| Страница | RU, 1440px | Другие RU ширины |
-|---|---|---|
-| Обзор | ![Обзор 1440](docs/assets/dashboard.jpg) | [390px](docs/assets/current/dashboard-390-ru.png) · [1024px](docs/assets/current/dashboard-1024-ru.png) |
-| Клиенты | ![Клиенты 1440](docs/assets/clients.jpg) | [390px](docs/assets/current/clients-390-ru.png) · [1024px](docs/assets/current/clients-1024-ru.png) |
-| Сервер | ![Сервер 1440](docs/assets/server.jpg) | [390px](docs/assets/current/server-390-ru.png) · [1024px](docs/assets/current/server-1024-ru.png) |
-| Мониторинг | ![Мониторинг 1440](docs/assets/monitoring.jpg) | [390px](docs/assets/current/monitoring-390-ru.png) · [1024px](docs/assets/current/monitoring-1024-ru.png) |
-| Настройки | ![Настройки 1440](docs/assets/settings.jpg) | [390px](docs/assets/current/settings-390-ru.png) · [1024px](docs/assets/current/settings-1024-ru.png) |
+**Dashboard — desktop hero, 1440 px, dark**
 
-## Быстрый старт
+<p align="center">
+  <a href="docs/assets/screenshots/dashboard-1440-dark.jpg"><img src="docs/assets/screenshots/dashboard-1440-dark.jpg" alt="Dashboard — Russian UI, 1440 px, dark" width="100%"></a>
+  <br><sub>Dashboard · 1440 px · dark · <a href="docs/assets/screenshots/dashboard-1440-dark.jpg">open full size</a></sub>
+</p>
 
-**Требуется:** Linux, Docker и доступ к `docker.sock`. Остальное — в разделе требований.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/clients-1440-dark.jpg"><img src="docs/assets/screenshots/clients-1440-dark.jpg" alt="Clients — Russian UI, 1440 px, dark" width="100%"></a>
+      <br><sub>Clients · 1440 px · dark · <a href="docs/assets/screenshots/clients-1440-dark.jpg">full size</a></sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/server-1440-dark.jpg"><img src="docs/assets/screenshots/server-1440-dark.jpg" alt="Server — Russian UI, 1440 px, dark" width="100%"></a>
+      <br><sub>Server · 1440 px · dark · <a href="docs/assets/screenshots/server-1440-dark.jpg">full size</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/monitoring-1440-dark.jpg"><img src="docs/assets/screenshots/monitoring-1440-dark.jpg" alt="Monitoring — Russian UI, 1440 px, dark" width="100%"></a>
+      <br><sub>Monitoring · 1440 px · dark · <a href="docs/assets/screenshots/monitoring-1440-dark.jpg">full size</a></sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/screenshots/settings-1440-dark.jpg"><img src="docs/assets/screenshots/settings-1440-dark.jpg" alt="Settings — Russian UI, 1440 px, dark" width="100%"></a>
+      <br><sub>Settings · 1440 px · dark · <a href="docs/assets/screenshots/settings-1440-dark.jpg">full size</a></sub>
+    </td>
+  </tr>
+</table>
 
-1. **Соберите образ:**
+**Mobile — 390 px, light**
 
-   ```bash
-   docker build -t amnezia-ui:latest .
-   ```
+<p align="center">
+  <a href="docs/assets/screenshots/dashboard-390-light.jpg"><img src="docs/assets/screenshots/dashboard-390-light.jpg" alt="Dashboard — Russian UI, 390 px, light" width="18%"></a>
+  <a href="docs/assets/screenshots/clients-390-light.jpg"><img src="docs/assets/screenshots/clients-390-light.jpg" alt="Clients — Russian UI, 390 px, light" width="18%"></a>
+  <a href="docs/assets/screenshots/server-390-light.jpg"><img src="docs/assets/screenshots/server-390-light.jpg" alt="Server — Russian UI, 390 px, light" width="18%"></a>
+  <a href="docs/assets/screenshots/monitoring-390-light.jpg"><img src="docs/assets/screenshots/monitoring-390-light.jpg" alt="Monitoring — Russian UI, 390 px, light" width="18%"></a>
+  <a href="docs/assets/screenshots/settings-390-light.jpg"><img src="docs/assets/screenshots/settings-390-light.jpg" alt="Settings — Russian UI, 390 px, light" width="18%"></a>
+  <br><sub>Dashboard · Clients · Server · Monitoring · Settings — tap any frame for full size</sub>
+</p>
 
-2. **Запустите контейнер:**
+## Quick start
 
-   ```bash
-   ./scripts/run-container.sh
-   ```
+### Requirements
 
-3. **Сгенерируйте конфиг сервера** — только при первом запуске:
+- **Linux `amd64`.** The published image targets `linux/amd64`.
+- Docker Engine, and Docker Compose v2 if you use the bundled `compose.yaml`.
+- Host access to `docker` for the first-run helper scripts.
+- `--privileged`, `NET_ADMIN`, `SYS_MODULE`, and `/lib/modules` — AWG needs kernel/network access.
+- UDP port `55424` reachable from VPN clients. Change it consistently in the published port and in the server settings.
+- A TLS reverse proxy if the panel must be reachable beyond loopback. The panel itself serves HTTP.
 
-   ```bash
-   ./scripts/init-container.sh
-   ```
+If the host has no AmneziaWG kernel module, the runtime falls back to userspace mode: the panel still works, but throughput is lower.
 
-4. **Получите bootstrap-токен:**
+### Image facts
 
-   ```bash
-   docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
-   ```
+| Fact | Value |
+|---|---|
+| **Registry** | `ghcr.io/bashrusakh/amnezia-ui` |
+| **Tags** | `latest`, `0.2.0`, `sha-<short-commit>` |
+| **Pull size** | **~17.5 MB compressed** (registry layers) |
+| **On disk** | **57.6 MB** uncompressed |
+| **Platform** | `linux/amd64` |
 
-Откройте [http://127.0.0.1:8080](http://127.0.0.1:8080) — панель предложит ввести токен и создать администратора.
+The compressed pull is what Docker downloads from GHCR; the on-disk figure is what `docker images` reports after extraction. The panel binary is about 11.7 MB (with embedded web assets); the remainder is the official AmneziaWG base/runtime and Alpine/tools.
 
-> **Endpoint.** После входа укажите публичный адрес VPN-сервера в разделе «Сервер» → Endpoint. Без него экспорт конфигов недоступен.
+The sizes are approximate and describe the image published from `ec083aa94e467959f3ab7e79b817f7f0436018df`. The license build adds Dockerfile notice copies and may change the on-disk size slightly (tens of kilobytes); the approximate figures remain valid.
 
-Панель по умолчанию слушает только loopback. Для доступа по сети:
+The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
+
+> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<short-commit>` tag. The digest is content-derived and changes whenever the image is rebuilt, so do not copy a digest from this README.
 
 ```bash
-PANEL_HTTP_PORT=0.0.0.0:8080 ./scripts/run-container.sh
+docker pull ghcr.io/bashrusakh/amnezia-ui:latest
+docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/bashrusakh/amnezia-ui:latest
 ```
 
-## Требования к хосту
+The `docker inspect` command prints the digest to pin.
 
-- Linux и Docker; запуск от пользователя с доступом к `docker.sock`.
-- `--privileged`, `NET_ADMIN`, `SYS_MODULE` и `/lib/modules` — уже в `scripts/run-container.sh`.
-- UDP-порт AWG (`AWG_SERVER_PORT`, по умолчанию `55424`) доступен извне.
-- Без kernel-модуля AmneziaWG интерфейс поднимается в userspace-режиме — панель работает, но медленнее.
+### Docker Compose
 
-## Безопасность
+Clone the repository first — the first-run helper scripts live here:
 
-- Bootstrap-токен не попадает в логи: его печатает отдельная CLI-команда.
-- Пароли хранятся как Argon2id-хеши; сессии живут в памяти, есть защита от перебора.
-- Backup содержит приватные ключи и PSK — храните архив как секрет.
+```bash
+git clone https://github.com/bashrusakh/amnezia-ui.git
+cd amnezia-ui
+mkdir -p amnezia-data
+docker compose up -d
+```
 
-## Документация
+The bundled [`compose.yaml`](compose.yaml) uses the public image, persists state in `./amnezia-data`, publishes the panel only on `127.0.0.1:8080`, and exposes AWG on `55424/udp`.
 
-| Документ | О чём |
+Initialize the server configuration once, then issue the bootstrap token:
+
+```bash
+./scripts/init-container.sh
+docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the token, and create the administrator account. The initialization script is safe to rerun: if `awg0.conf` already exists, it exits without changes.
+
+After the first login, set **Server → Endpoint** to the public address clients use. Without an endpoint, config export is disabled.
+
+### Plain Docker
+
+The same container without Compose, using an explicit host path for state:
+
+```bash
+mkdir -p amnezia-data
+docker run -d \
+  --name amnezia-ui \
+  --restart always \
+  --privileged \
+  --cap-add NET_ADMIN \
+  --cap-add SYS_MODULE \
+  -p 127.0.0.1:8080:8080 \
+  -p 55424:55424/udp \
+  -v "$(pwd)/amnezia-data:/opt/amnezia/awg" \
+  -v /lib/modules:/lib/modules \
+  --sysctl net.ipv4.conf.all.src_valid_mark=1 \
+  ghcr.io/bashrusakh/amnezia-ui:latest
+```
+
+Then run the same first-run steps:
+
+```bash
+./scripts/init-container.sh
+docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
+```
+
+`/lib/modules` is the one intentional host-system path beyond the data directory. The container always writes state to `/opt/amnezia/awg`; on the host that is `./amnezia-data` here (`$(pwd)/amnezia-data` in the plain command).
+
+### Update
+
+With Compose:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+With plain Docker, pull the new image, remove the old container, and run the same `docker run` command again. The `./amnezia-data` directory is the state; recreating the container does not delete it.
+
+```bash
+docker pull ghcr.io/bashrusakh/amnezia-ui:latest
+docker rm -f amnezia-ui
+# repeat the docker run command from "Plain Docker"
+```
+
+Do not run `docker compose down -v` for this setup: the data is a host directory, not an anonymous volume, but avoid commands that delete or move `./amnezia-data` unless you have a backup. If you pin a digest, update the digest explicitly.
+
+## Security
+
+> **Privileged container.** The AWG runtime needs `--privileged`, `NET_ADMIN`, `SYS_MODULE`, and `/lib/modules`. That gives the container broad access to host networking and kernel facilities, and the image runs as root inside the container. Treat it as a host-level component and run it only on a host you trust.
+
+- **Keep the panel on loopback.** The Compose file and plain Docker command bind `127.0.0.1:8080`. For remote access, put a TLS reverse proxy in front of it; do not expose plain HTTP on a public interface.
+- **Do not mount the Docker socket into the panel.** The panel does not need it. Run `scripts/init-container.sh` from a host account that has Docker access.
+- **Bootstrap token.** The token is generated for first-run setup. The store keeps only its SHA-256; the token itself is delivered in a `0600` file in the data directory for the `bootstrap-token` CLI, is never logged, and is removed after the administrator account is created. Treat the printed value as a secret and complete setup promptly.
+- **Passwords.** Accounts use Argon2id password hashes and login rate limiting.
+- **Backups contain keys.** A backup archive includes client private keys and preshared keys. Store it encrypted, restrict access, and treat it like the server's private key.
+- **Data directory.** `./amnezia-data` contains server and client key material. It is ignored by git; keep it out of backups you do not control and out of world-readable paths.
+- **UDP exposure.** The AWG port must be reachable by clients. Expose only the ports you need, and keep the panel HTTP port private.
+- **Updates.** `latest` and `0.2.0` move. Resolve and pin the digest for production, and review the release diff before recreating the container.
+
+## Documentation
+
+| Document | Contents |
 |---|---|
-| [env.example](env.example) | Все переменные окружения с комментариями. |
-| [docs/operations.md](docs/operations.md) | Persistence, backup, endpoint и ручные peer. |
-| [docs/integration-decisions.md](docs/integration-decisions.md) | Как панель интегрирована с официальным upstream. |
+| [`env.example`](env.example) | All environment variables with comments. |
+| [`docs/operations.md`](docs/operations.md) | Persistence, backup/restore, endpoint, and manual peer operations. |
+| [`docs/integration-decisions.md`](docs/integration-decisions.md) | How the panel integrates with the official upstream runtime. |
+| [`docs/templates-contract.md`](docs/templates-contract.md) | Presentation-layer contracts for pages and fragments. |
+| [`docs/ui-presentation-contract.md`](docs/ui-presentation-contract.md) | UI presentation and accessibility decisions. |
+| [`docs/ui-measurements.md`](docs/ui-measurements.md) | Layout measurements and screenshot history. |
+| [`docs/assets/screenshots/README.md`](docs/assets/screenshots/README.md) | Screenshot provenance, capture method, and SHA-256 hashes. |
+| [`LICENSE`](LICENSE) | MIT license for the original repository code. |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Third-party, upstream, and GPL-3.0 notices. |
+| [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt) | Full GPL-3.0-only license text. |
 
-## Разработка
+## Development
+
+Requires Go 1.26+ and, for the JavaScript checks, Node.js.
 
 ```bash
 go test -race ./...
+go vet ./...
+go build ./...
+
+node --check internal/web/static/js/panel.js
+node tests/clients-regression.test.cjs
 ```
 
-Контракты presentation-слоя — в [docs/templates-contract.md](docs/templates-contract.md).
+The UI is rendered server-side from `internal/web/templates` and `internal/web/static/css/panel.css`. The presentation contracts are in [`docs/templates-contract.md`](docs/templates-contract.md) and [`docs/ui-presentation-contract.md`](docs/ui-presentation-contract.md).
 
----
+## License
 
-AmneziaWG — проект Amnezia. Панель использует официальный runtime. Шрифты Inter и JetBrains Mono — SIL OFL.
+Original repository code is licensed under the [MIT License](LICENSE), Copyright (c) 2026 bashrusakh.
+
+The files under `upstream/awg/*`, their embedded copy `internal/awg/template.conf`, the adapted `scripts/run-container.sh`, and the Dockerfile-derived block are licensed under **GPL-3.0-only**. Third-party and upstream notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the complete GPL-3.0-only text is in [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt). The GPL-3.0-only obligation comes from those files, not from the base image as a whole.
+
+The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0 (its pinned core sources offer `GPL-2.0 OR MIT`; the notices take the conservative GPL-2.0 option); Alpine and other bundled tools carry their own notices.
+
+AmneziaWG is a project of Amnezia. This is an independent panel built around the official AmneziaWG runtime; upstream components retain their own licenses and notices. Inter and JetBrains Mono are distributed under the SIL Open Font License; the bundled license texts are in [`internal/web/static/fonts/`](internal/web/static/fonts/).

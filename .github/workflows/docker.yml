@@ -35,7 +35,12 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # metadata-action derives a repository-level license label from the
+          # repo LICENSE; the explicit label must stay after it so the later
+          # duplicate --label wins and the composite license is advertised.
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.licenses=MIT AND GPL-2.0-only AND GPL-3.0-only
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Make GHCR package public
