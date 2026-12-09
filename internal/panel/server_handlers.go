@@ -227,7 +227,7 @@ func (a *App) handleServerBasic(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleServerAdvanced(w http.ResponseWriter, r *http.Request) {
 	lang := a.lang(r)
 	_ = r.ParseForm()
-	in := server.AdvancedInput{Advanced: server.Advanced{
+	in := server.AdvancedInput{CompatibilityAck: r.PostForm.Get("compatibility_ack") == "1", Advanced: server.Advanced{
 		Jc:                     r.PostForm.Get("Jc"),
 		Jmin:                   r.PostForm.Get("Jmin"),
 		Jmax:                   r.PostForm.Get("Jmax"),
