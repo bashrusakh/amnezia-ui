@@ -223,6 +223,17 @@
   /* ---------- 5. Подтверждение удаления (необратимо, §4.1) ---------- */
 
   document.addEventListener('click', function (ev) {
+    var summary = ev.target && ev.target.closest ? ev.target.closest('.row-delete-disclosure > summary') : null;
+    if (summary) {
+      var deleteForm = summary.parentElement.querySelector('.row-delete-form');
+      // The submit handler supplies the single confirmation. Without JS or
+      // requestSubmit, the existing two-step disclosure remains available.
+      if (deleteForm && typeof deleteForm.requestSubmit === 'function') {
+        ev.preventDefault();
+        deleteForm.requestSubmit();
+        return;
+      }
+    }
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-confirm]') : null;
     if (!el || el.tagName === 'FORM') return;
     if (!window.confirm(attr(el, 'data-confirm') || '')) ev.preventDefault();
