@@ -48,7 +48,7 @@
         </div>
       </div>
       <details class="settings-disclosure" id="settings-password"{{if .Errors}} open{{end}}>
-      <summary>{{t "settings.password_submit"}}</summary>
+      <summary>{{t "settings.password_open"}}</summary>
       <form class="form" method="post" action="/settings/password">
         {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
         <div class="form-grid settings-fields">
@@ -157,7 +157,7 @@
       </div>
     </div>
     <details class="settings-disclosure" id="settings-restore-form"{{if .Backup.Restore.Errors}} open{{end}}>
-    <summary>{{t "settings.backup_restore"}}</summary>
+    <summary>{{t "settings.restore_open"}}</summary>
     <form class="form" method="post" action="/settings/restore" enctype="multipart/form-data">
       {{with fieldError .Backup.Restore.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">

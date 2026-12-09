@@ -266,11 +266,13 @@
   </form>
 </details>
 
-<details class="hpk-section disclosure" id="hpk-section"{{if .HPK.Errors}} open{{end}}>
-  <summary class="hpk-head">
-    <span class="hpk-title">HeaderProtectionKey</span>
+<section class="hpk-section" aria-labelledby="hpk-section-title">
+  <div class="hpk-head">
+    <h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>
     <span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span>
-  </summary>
+  </div>
+  <details class="hpk-disclosure disclosure" id="hpk-section"{{if .HPK.Errors}} open{{end}}>
+    <summary>{{t "server.hpk.manage"}}</summary>
   <div class="hpk-row">
   <div class="hpk-info">
     <details class="hpk-risk">
@@ -290,7 +292,8 @@
     </form>
   </div>
   </div>
-</details>
+  </details>
+</section>
 
 <details class="disclosure card diag-details" id="server-diagnostics">
   <summary>{{t "server.diag.title"}}</summary>

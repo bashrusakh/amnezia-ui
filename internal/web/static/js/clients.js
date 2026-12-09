@@ -143,13 +143,33 @@
     updateSelection();
   }
 
+  // Keep the dashboard's online deep link consistent with the chosen filter.
+  function syncOnlineQuery() {
+    if (!filter || typeof location === 'undefined' || typeof history === 'undefined' ||
+        typeof URLSearchParams !== 'function' || !history.replaceState) return;
+    var params = new URLSearchParams(location.search);
+    if (filter.value === 'online' && attr(roster, 'data-runtime') === '1') {
+      if (params.get('status') === 'online') return;
+      params.set('status', 'online');
+    } else {
+      if (params.get('status') !== 'online') return;
+      params.delete('status');
+    }
+    var query = params.toString();
+    history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+  }
+
   on(search, 'input', applyFilters);
-  on(filter, 'change', applyFilters);
+  on(filter, 'change', function () {
+    applyFilters();
+    syncOnlineQuery();
+  });
 
   on(resetBtn, 'click', function () {
     if (search) search.value = '';
     if (filter) filter.value = 'all';
     applyFilters();
+    syncOnlineQuery();
     if (search) search.focus();
   });
 
@@ -448,15 +468,22 @@
   /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт
      счётчиков/выбора ---------- */
 
+  var hashManaged = null;
+
   function openClientFromHash() {
-    if (typeof location === 'undefined' || !/^#manage-[a-f0-9]{16}$/.test(location.hash)) return;
-    var details = document.getElementById(location.hash.slice(1));
+    if (typeof location === 'undefined') return;
+    var details = /^#manage-[a-f0-9]{16}$/.test(location.hash)
+      ? document.getElementById(location.hash.slice(1)) : null;
+    // Close only the previous hash target, not independently opened rows.
+    if (hashManaged && hashManaged !== details) hashManaged.open = false;
+    hashManaged = details;
     if (!details) return;
     var row = details.closest('[data-client-row]');
     if (row && row.hidden) {
       if (search) search.value = '';
       if (filter) filter.value = 'all';
       applyFilters();
+      syncOnlineQuery();
     }
     details.open = true;
     if (details.scrollIntoView) details.scrollIntoView({block: 'nearest'});

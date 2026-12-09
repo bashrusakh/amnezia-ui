@@ -1969,8 +1969,8 @@ summary.btn::-webkit-details-marker { display: none; }
   gap: 6px 10px;
 }
 .hpk-section { border-top: 1px solid var(--border); padding-top: 8px; }
-.hpk-section > summary { min-height: 32px; cursor: pointer; }
-.hpk-section[open] > summary { margin-bottom: 8px; }
+.hpk-disclosure > summary { min-height: 32px; cursor: pointer; }
+.hpk-disclosure[open] > summary { margin-bottom: 8px; }
 .hpk-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
@@ -1978,7 +1978,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .hpk-info { min-width: 0; }
 .hpk-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.hpk-title { font-size: 12px; font-weight: 600; }
+.hpk-title { margin: 0; font-size: 12px; font-weight: 600; }
 .hpk-risk { margin-top: 4px; }
 .hpk-risk > summary {
   min-height: 24px; padding-block: 4px;

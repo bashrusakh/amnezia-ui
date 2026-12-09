@@ -354,7 +354,8 @@ func TestPagesRender(t *testing.T) {
 			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
-			`class="dash-status-strip"`, `href="/clients?status=online"`, "События", "Предупреждение", "Ошибка",
+			`class="dash-status-strip"`, `href="/clients?status=online"`,
+			`aria-label="Показать клиентов онлайн: 3 из 5"`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
@@ -427,6 +428,7 @@ func TestPagesRender(t *testing.T) {
 			`action="/settings/lang"`, `name="lang"`, `value="en"`,
 			"0.2.0", "1.0.20261101", "Пароль слишком простой.",
 			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
+			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
 			`<form class="form" method="post" action="/settings/monitoring">`,
 			// Форма настроек мониторинга (контракт §14).
@@ -2062,9 +2064,16 @@ func TestClientsManageCompactStructure(t *testing.T) {
 	mustContain(t, "clients/manage-ip-ru", manage, []string{"IP клиента"})
 	en := mustRenderClients(t, sampleClients(i18n.LangEN))
 	mustContain(t, "clients/manage-ip-en", en, []string{"Client IP"})
-	if strings.Contains(manage, `class="field-hint"`) {
-		t.Error("manage must not retain the removed visible hints")
+	deleteAt := strings.Index(manage, `class="manage-delete"`)
+	if deleteAt < 0 {
+		t.Fatal("management delete action missing")
 	}
+	if strings.Contains(manage[:deleteAt], `class="field-hint"`) {
+		t.Error("access/limits/facts must not retain the removed visible hints")
+	}
+	mustContain(t, "clients/delete-native-warning", manage[deleteAt:], []string{
+		`<noscript><p class="field-hint">`, i18n.T(i18n.LangRU, "clients.delete_confirm", "alice"),
+	})
 	headAt := strings.Index(manage, `class="manage-block-head"`)
 	if headAt < 0 {
 		t.Fatal("access manage-block-head missing")
@@ -4546,7 +4555,9 @@ func TestServerHPKSeparateSection(t *testing.T) {
 		t.Error("diagnostics must follow the HPK section at the bottom of the page")
 	}
 	mustContain(t, "server/hpk-separate", html, []string{
-		`<details class="hpk-section disclosure" id="hpk-section"`,
+		`<section class="hpk-section" aria-labelledby="hpk-section-title">`,
+		`<h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>`,
+		`<details class="hpk-disclosure disclosure" id="hpk-section"`,
 		`id="hpk-form"`, `type="checkbox" name="confirm" value="regenerate" required`,
 		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
 		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
@@ -4900,9 +4911,8 @@ func TestDashboardStatusStripNotFactBand(t *testing.T) {
 	}
 }
 
-// TestMonitoringCellDataLabels — карточный режим ≤639px: каждая ячейка строки
-// клиента и <template id="mon-row-template"> несут data-label своей колонки
-// (JS-строки создаются клоном шаблона); пустая строка остаётся colspan-ячейкой.
+// TestMonitoringCellDataLabels verifies labels on server-rendered rows.
+// Polling replaces the live fragment; there is no client-side row template.
 func TestMonitoringCellDataLabels(t *testing.T) {
 	keys := map[string]string{
 		"client":    "monitoring.col_client",
@@ -4913,20 +4923,19 @@ func TestMonitoringCellDataLabels(t *testing.T) {
 	}
 	data := sampleMonitoring(i18n.LangRU)
 	html := renderMonitoringPage(t, data)
-	want := len(data.Clients) + 1 // серверные строки + шаблон
+	want := len(data.Clients)
 	for name, key := range keys {
 		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
 		if n := strings.Count(html, attr); n != want {
-			t.Errorf("%s: %s appears %d times, want %d (rows + template)", name, attr, n, want)
+			t.Errorf("%s: %s appears %d times, want %d (server rows)", name, attr, n, want)
 		}
 	}
-	tpl := extractIDBlock(t, html, "mon-row-template", "</template>")
-	for name, key := range keys {
-		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
-		if !strings.Contains(tpl, attr) {
-			t.Errorf("row template lacks %s for %s", attr, name)
-		}
+	if strings.Contains(html, `id="mon-row-template"`) {
+		t.Error("unused client-side row template must not be rendered")
 	}
+	mustContain(t, "monitoring/client-link", html, []string{
+		`id="mon-client-0123456789abcdef"`, `href="/clients#manage-0123456789abcdef"`,
+	})
 	if !strings.Contains(html, `<td class="empty" colspan="5">`) {
 		t.Error("empty row must stay a colspan cell without a column label")
 	}

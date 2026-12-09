@@ -15,6 +15,10 @@ Keep the existing Go templates, local CSS, vanilla JS, vendored HTMX, palette an
 - Preserve focus, input and context when possible. A direct link from a detected problem should lead to its management action.
 - Compactness must not defeat readability or touch interaction.
 
+### Tone and wording
+
+Describe each entity, state or action by what it is or does, in both languages. Do not define it by negation ("Client IP is not the public address"). Say "Client IP — the client address from the latest AWG handshake". Negation is appropriate only for actual negative facts: validation errors, unavailable/disabled states, missing data or destructive consequences. Explain Endpoint changes positively: new exports use the new address, downloaded files remain snapshots and current sessions continue. Keep language-specific accessible names understandable; use the visible label as part of the accessible name.
+
 ## 3. Shell, navigation and responsiveness
 
 | Width | Navigation and layout |
@@ -25,7 +29,16 @@ Keep the existing Go templates, local CSS, vanilla JS, vendored HTMX, palette an
 | ≤519 px | Same tabs, icons above readable labels; labels may wrap rather than disappear |
 | ≤379 px | Account name may shorten; content may grow vertically |
 
-Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state and `aria-current="page"`. Auth/error pages have no sidebar. The content container remains at most 1180 px (auth 420 px). Avoid page horizontal scrolling; compact Clients rows at ≥768 px, mobile cards below; Monitoring cards at ≤639 px. Responsive heights may grow. Desktop limits and verification widths are in [ui-measurements.md](ui-measurements.md).
+Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state and `aria-current="page"`. Auth/error pages have no sidebar. The content container remains at most 1180 px (auth 420 px). Avoid page horizontal scrolling; compact Clients rows at ≥768 px, mobile cards below; Monitoring cards at ≤639 px. Responsive heights may grow. The hard targets for collapsed desktop/table layouts are normative:
+
+| Element | Target | Width |
+|---|---:|---|
+| Server readiness | ≤40 px | ≥768 px, one row |
+| Dashboard status strip | ≤64 px | 1024 and 1440 px |
+| Monitoring status strip | ≤64 px | 1024 and 1440 px |
+| Clients table row | ≤48 px | ≥768 px |
+
+Below 768 px, wrapped chips/cards are exempt from these height targets; no page horizontal overflow. Server Basic is two columns at ≥720 px; HPK is one column below 768 px. Settings has two top sections at ≥1024 px; password fields use three columns at ≥1280, two at 1024–1279 and one below. Measurements are evidence, not new requirements: see [ui-measurements.md](ui-measurements.md).
 
 ## 4. Tokens and primitives
 
@@ -75,7 +88,7 @@ Keep a visible text label; color alone is insufficient. Saved enabled/disabled a
 - Select visible and the truthful count stay available; bulk action buttons appear after selection with JS. No-JS forms remain usable. A bulk delete confirms the operation, never deletes hidden selections.
 - Rows retain client identity/IP, saved and runtime statuses, handshake, traffic, limits/quota, quick CONF/QR/VPN exports and one management disclosure. Management has a visible label on mobile and wide desktops, accessible name and tooltip on compact layouts.
 - No trash action next to routine configuration exports. Management contains access/metadata, limits/quota, facts, and a separate last delete action. Confirmation uses the client name; no-JS disclosure shows the consequence and named submit button. Management opens on errors and on `#manage-ID` with JS.
-- `/clients?status=online` initializes the online filter only with known runtime. An anchored client management link opens the requested row and clears filters only if that row would otherwise be hidden.
+- `/clients?status=online` initializes the online filter only with known runtime. An anchored client management link opens the requested row and clears filters only if that row would otherwise be hidden. A change of hash closes the previous hash-target disclosure without closing independently opened rows. Clearing/changing the online filter removes its query parameter; selecting online adds it without adding a history entry.
 - Keep the seven-column ARIA roster at ≥768 px, cards below. Native traffic and quota disclosures keep full values accessible without covering neighboring cells. Rows may expand in flow. Mobile delivery and delete controls target 44×44 px.
 - CONF/ZIP links validate response type and attachment with JS. QR/VPN dialogs preserve native link fallback; invalid or redirected responses never become exported files or clipboard text. Session expiry goes to Login; close/reopen invalidates obsolete requests.
 
@@ -84,14 +97,14 @@ Keep a visible text label; color alone is insufficient. Saved enabled/disabled a
 - Readiness chips group Config, Interface, Endpoint and Restart; display observed facts rather than claiming end-to-end availability. Endpoint edit links to its field. Below 768 px use a 2×2 layout.
 - Basic settings group Publication and export (Endpoint, UDP port, DNS) and Interface (Address, MTU). Endpoint is first. Keep programmatically linked hints; **show UDP publication consequences visibly**. Address/MTU restart acknowledgement remains in the form, with stronger warning when needed.
 - Advanced AWG is closed by default, opens on errors, and includes the server-side S1–S4/H1–H4 compatibility acknowledgement. The Basic and Advanced apply buttons explicitly identify their scope.
-- HeaderProtectionKey has an independent disclosure below Advanced; the key-set status remains visible while the destructive form is collapsed. Open on errors. Keep the required confirmation, consequences and native/JS fallback. Never expose private keys or HPK in diagnostics.
+- HeaderProtectionKey is a named section with a real h2 outside its independent disclosure below Advanced; the key-set status remains visible while the destructive form is collapsed. Open on errors. Keep the required confirmation, consequences and native/JS fallback. Never expose private keys or HPK in diagnostics.
 - Diagnostics is last, closed by default; only the masked config and known version are shown.
 
 ### 6.4 Monitoring
 
 - Current interface, online/total, rates/totals and freshness; keep counter timestamps separate from snapshot generation time.
 - Network traffic graph: visible range, peak/latest, two distinguishable series, Mbps axis and accessible text summary. Technical point count and interval live in Chart details. Refresh is a recognizable secondary button.
-- Client names link to their management disclosure; use stable IDs so polling preserves focused links. The table keeps status, handshake, traffic and speed; mobile cards preserve labels. 
+- Client names link to their management disclosure; use stable IDs so polling preserves focused links. The server-rendered table keeps status, handshake, traffic and speed; mobile cards preserve labels. Polling replaces the same server fragment, with no separate client-side row template. 
 - Poll `GET /monitoring/fragment` at 5–15 s; at most two active requests, 45 s deadline with abort/XHR fallback. Reject old or invalid fragments, keep last good values, and mark stale independently when age reaches twice the polling interval. Age updates while a request hangs. Keep focus and both page/table scroll. Parse server HTML safely; do not inject response text with innerHTML.
 - Without JS, show the initial server snapshot and text chart summary. Refresh remains a regular GET.
 
@@ -108,7 +121,7 @@ Minimal centered form; clear error and recovery action. Never show secrets in er
 
 ## 7. Progressive enhancement and no-JS contract
 
-All navigation, regular GET exports, forms, required fields, gates, native disclosures and initial server snapshots work without JS. Filtering, sorting, instant theme, dialogs, hash opening and polling are enhancements. No-JS navigation to a client reaches its management summary; the user can open it. Keep errors attached to their source form, echo safe values, and open the containing disclosure. Do not clear form inputs unnecessarily.
+All navigation, regular GET exports, forms, required fields, gates, native disclosures and initial server snapshots work without JS. Filtering, sorting, instant theme, dialogs, hash opening and polling are enhancements. No-JS navigation to a client reaches its management summary; the user can open it. Keep errors attached to their source form, echo safe values, and open the containing disclosure. Do not clear form inputs unnecessarily. Without JS: logout and mutations remain native POSTs; export links lead directly to their GET responses; flash messages remain visible (dismissal is a JS enhancement); system theme uses CSS; chart summary and live data are a server snapshot. Required mutation fields are present in HTML: create name, bulk action/id, restart_ack, compatibility_ack, confirm=regenerate and confirm=restore. Delete disclosures include a visible consequence and named submit button; no-JS does not provide window.confirm. With JS, QR/VPN dialogs and clipboard fallback are enhancements, not replacements for the underlying links. Runtime-unavailable online/offline filters never claim unknown clients are offline.
 
 ## 8. Data presentation
 
@@ -121,6 +134,13 @@ All navigation, regular GET exports, forms, required fields, gates, native discl
 ## 9. Accessibility
 
 Keep landmarks, skip link, focus indication, native keyboard behavior, reduced motion and semantic headings. Controls have accessible names; client-specific actions include the client name. Field errors use `aria-invalid` and linked descriptions. Statuses have text, not color alone. Verify contrast in both themes. Target ≥24×24 px controls and ≥44×44 px mobile export/delete actions. Do not hide navigation labels on narrow phones. Keep dialogs labeled with a native close action and fallbacks. Preserve focus during polling, and scroll positions during table replacement.
+
+- Each page has one h1; named sections use h2 and aria-labelledby, nested groups h3. Main navigation is a named landmark, main has id=main and tabindex=-1; skip link comes first. Focus-visible uses the 2px accent outline and contrasting ring on primary controls.
+- Form controls have visible labels, required gate checkboxes have a visible ack-row label, errors have unique IDs referenced by aria-describedby, and form errors use role=alert. Basic field hints remain programmatically linked. Distinguish disclosure and submit accessible names.
+- Semantic text uses --text; semantic colors are conveyed through dots, borders or background tints. Links use accent-text (dark: accent-hover), primary fill uses accent-fill. Disabled buttons have visible disabled styling. Normal text contrast target ≥4.5:1; verify both themes and all relevant states.
+- Flash uses role=status or alert for errors. Dialogs use aria-labelledby and native dialog close forms, with native link/form fallback. Chart has role=img with a descriptive label, aria-hidden SVG and text range/peak/latest. Totals remain accessible. Decorative arrows have sr-only upload/download labels.
+- Monitoring table uses th scope=col and named, focusable table-wrap region. Clients uses seven columnheader/cell roles and aria-owns linking management to actions. Accessible names of row checkbox, quota, QR, delete and manage include client name; selected count is aria-live=polite. Forms are never nested.
+- Respect prefers-reduced-motion. Preserve labels in mobile cards and accessible names in tablet icon-only navigation. Verify actual touch areas, not only CSS declarations.
 
 ## 10. Verification
 
