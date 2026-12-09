@@ -1,18 +1,6 @@
-# UI presentation contract v2 (redesign + compact/simplification passes)
+# UI presentation contract
 
-**Status:** documentation contract for the presentation layer after the redesign
-(P0–P4, polish), the compact pass ("dense operations console") and the
-simplification pass (visible Clients/Server hints removed, the visible quota
-flag replaced by bar tone, client deletion — per-row, bulk-popover —
-button-only, Dashboard — no traffic card). Dashboard metrics — **variant A
-(user decision 2026-12-09):** disk — a compact row in the section header,
-below it three cards CPU / RAM / Network. **Zone owner:**
-`internal/web/templates/*.html`,
-`internal/web/static/css/panel.css`, `internal/web/static/js/*.js`.
-The functional contract is [`templates-contract.md`](templates-contract.md)
-(binding): routes, methods, field names, redirects/flash, auth/sessions, domain.
-This document does not replace or change it. Compact-layout measurements and
-evidence boundaries — [`ui-measurements.md`](ui-measurements.md).
+The panel is a compact operations console. This document governs layout, visual hierarchy, states, accessibility and progressive enhancement in `internal/web`. The [functional contract](templates-contract.md) owns routes, forms, sessions and domain behavior. [Verification and measurements](ui-measurements.md) records evidence; historical measurements cited below refer to its linked archive, not current validation.
 
 ## 1. Scope and authority
 
@@ -723,9 +711,9 @@ Rules:
     152px); `.conf` (a link with
     `download`), a QR thumbnail (without JS — navigation to the image), `vpn://` and
     **per-row delete** `.row-delete-form` (POST `/clients/{id}/delete`):
-    the `.row-delete` button 24×24 ≥768px / 28×24 in the card (≥24), the `.ic-trash` icon
+    the `.row-delete` button 24×24 ≥768px / minimum 44×44 in the mobile card, the `.ic-trash` icon
     (SVG via mask), `aria-label`/`title` "Delete <name>",
-    `data-confirm` on the form. Visible `conf`/`vpn` are decorative, accessible
+    `data-confirm` on the form. With JS, selecting the trash icon submits through the single confirmation; without JS, the disclosure exposes the named delete button. Visible `conf`/`vpn` are decorative, accessible
     names include the client name. RX/TX labels are explained by the traffic header
     `title` (`clients.rx_note`), not by a bottom footnote.
   - Data for JS: `data-search/data-name/data-ip/data-enabled/data-online/
@@ -969,8 +957,8 @@ remains only for the group legend and the versions' `.kv dt`. Document height �
    `current_password`/`new_password`/`confirm_password`, matching `autocomplete`).
 2. **Appearance and language** — the segmented theme switcher
    (`.segmented`, buttons `name="theme" value="light|dark|system"` with
-   `aria-pressed`; with JS — immediate cookie + `data-theme` + fetch
-   `POST /settings/theme`, without JS — a regular POST) and language selection
+   `aria-pressed`; with JS — immediate cookie + `data-theme`, without JS — a regular
+   `POST /settings/theme`) and language selection
    (`POST /settings/lang`).
 3. **Monitoring and retention** — `POST /settings/monitoring`: the
    `Online threshold` field (sec), history retention and max points, event retention
@@ -1029,7 +1017,7 @@ remains only for the group legend and the versions' `.kv dt`. Document height �
 
 - instant theme without a reload and flash closing (`panel.js`); Dashboard HTMX polling;
   search/filter/sorting/counters/indeterminate/bulk button blocking,
-  per-row delete and `window.confirm` (`clients.js`); readable export
+  per-row delete with a single `window.confirm` (`clients.js`); readable export
   errors, the QR dialog, the `vpn://` dialog with copying (clipboard + `execCommand`
   fallback for HTTP outside a secure context); the HPK confirmation dialog and dirty
   Address/MTU highlighting (`server.js`); polling and the SVG chart + freshness age
@@ -1111,14 +1099,14 @@ rows off as "offline". The status column remains truthful ("No polling").
 - **Skip link** first in the tree → `#main` (`tabindex="-1"`); focus
   `:focus-visible` — a 2px `--accent` outline, on the primary/active segment —
   a light outline with an accent ring.
-- **Touch targets:** the minimum hit area is **24×24px** (WCAG 2.2 AA):
+- **Touch targets:** the minimum hit area is **24×24px** (WCAG 2.2 AA); mobile client delivery actions target 44×44px:
   `.btn-sm`, the `.row-check` label, `.bulk-check`, `.bulk-danger > summary`,
   `.qr-thumb`, `.row-delivery .btn` (conf/vpn), `.row-delete`,
   `.flash-close`, `.ack-row`, `.hpk-risk > summary`, `.adv-summary`, the link
   inside `.server-chip`. Native checkboxes remain 13–14px and sit inside the
-  24px label; `.row-delivery .btn` in card mode — 38×24 / 32×24 (conf/vpn),
-  `.row-delete` — 28×24 (≥24). This is measured in Chromium (`ui-measurements.md`), not
-  assumed from CSS.
+  24px label; mobile delivery buttons, QR and delete confirmation target at least
+  44×44px. Verify actual hit areas in a browser; earlier measurements in
+  `ui-measurements.md` are historical.
 - **Forms:** a field is a control inside `label.field` with a visible
   label (`.field-label`); gating checkboxes — inside a visible `label.ack-row`;
   a field error — `aria-invalid="true"` + `aria-describedby` →

@@ -34,6 +34,22 @@
 
   function fallbackText(el) { return (el && attr(el, 'data-fallback')) || ''; }
 
+  function responseType(res) {
+    return (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  }
+
+  function requireSession(res) {
+    if (res.status === 401 || (res.redirected && new URL(res.url, location.href).pathname === '/login')) {
+      location.assign('/login?next=%2Fclients');
+      throw new Error('Session expired');
+    }
+    if (res.redirected) throw new Error('Unexpected redirect');
+  }
+
+  function exportFailure(res, fallback) {
+    return responseType(res) === 'text/plain' ? res.text() : Promise.resolve(fallback);
+  }
+
   function showExportError(text) {
     if (!exportError) return;
     // Сначала показываем узел, потом меняем текст: live-region успевает
@@ -207,6 +223,17 @@
   /* ---------- 5. Подтверждение удаления (необратимо, §4.1) ---------- */
 
   document.addEventListener('click', function (ev) {
+    var summary = ev.target && ev.target.closest ? ev.target.closest('.row-delete-disclosure > summary') : null;
+    if (summary) {
+      var deleteForm = summary.parentElement.querySelector('.row-delete-form');
+      // The submit handler supplies the single confirmation. Without JS or
+      // requestSubmit, the existing two-step disclosure remains available.
+      if (deleteForm && typeof deleteForm.requestSubmit === 'function') {
+        ev.preventDefault();
+        deleteForm.requestSubmit();
+        return;
+      }
+    }
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-confirm]') : null;
     if (!el || el.tagName === 'FORM') return;
     if (!window.confirm(attr(el, 'data-confirm') || '')) ev.preventDefault();
@@ -226,8 +253,14 @@
     if (exportError) exportError.hidden = true;
     fetch(attr(a, 'href'), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
+        requireSession(res);
         if (!res.ok) {
-          return res.text().then(function (text) { showExportError(text); });
+          return exportFailure(res, fallbackText(exportError)).then(showExportError);
+        }
+        var expected = attr(a, 'data-export') === 'zip' ? 'application/zip' : 'text/plain';
+        if (responseType(res) !== expected ||
+            !/^attachment\b/i.test(res.headers.get('Content-Disposition') || '')) {
+          throw new Error('Unexpected export response');
         }
         return res.blob().then(function (blob) {
           var url = URL.createObjectURL(blob);
@@ -260,7 +293,11 @@
 
   function readQRFailure(url, opening) {
     return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (res) { return res.text(); })
+      .then(function (res) {
+        if (opening !== qrOpening) return '';
+        requireSession(res);
+        return !res.ok ? exportFailure(res, fallbackText(qrError)) : fallbackText(qrError);
+      })
       .catch(function () { return fallbackText(qrError); })
       .then(function (text) {
         if (opening === qrOpening) showQRDialogError(text);
@@ -353,13 +390,18 @@
     setVPNStatus(vpnMsg('loading'), false);
     fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
+        if (pendingVPN !== requestID) return;
+        requireSession(res);
         if (!res.ok) {
-          return res.text().then(function (text) {
+          return exportFailure(res, vpnMsg('failed')).then(function (text) {
             if (pendingVPN === requestID) setVPNStatus(text || vpnMsg('failed'), true);
           });
         }
+        if (responseType(res) !== 'text/plain') throw new Error('Unexpected VPN response');
         return res.text().then(function (text) {
           if (pendingVPN !== requestID) return;
+          text = text.trim();
+          if (!/^vpn:\/\/\S+$/.test(text)) throw new Error('Invalid VPN response');
           if (vpnLink) vpnLink.value = text;
           copyVPN(text, requestID);
         });

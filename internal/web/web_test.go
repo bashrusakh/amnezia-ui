@@ -2558,7 +2558,7 @@ function fetch(path, options) {
 const windowState = {scrollX: 7, scrollY: 11, addEventListener(event, fn) { if (event === 'resize') this.resize = fn; },
   scrollTo(x, y) { this.lastScroll = [x, y]; }};
 new Function('document','window','fetch','setInterval','AbortController','setTimeout','clearTimeout','XMLHttpRequest',src)(
-  document, windowState, fetch, (fn, ms) => {tick = fn; intervalMs = ms;},
+  document, windowState, fetch, (fn, ms) => {if (ms !== 1000) {tick = fn; intervalMs = ms;}},
   abort ? AC : undefined, global.setTimeout, global.clearTimeout, XHR);
 const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
 const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00:00:' + String(second).padStart(2, '0') + 'Z',
@@ -3988,11 +3988,15 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 		{"mtu", "MTU", i18n.T(i18n.LangRU, "server.hint.mtu"), "mtu", "hint-basic-mtu"},
 	}
 	for _, tc := range cases {
+		hintClass := "sr-only"
+		if tc.field == "listen_port" {
+			hintClass = "field-hint"
+		}
 		mustContain(t, "server/hint/"+tc.field, basicForm, []string{
 			`name="` + tc.field + `"`,
 			`aria-label="` + tc.label + `"`,
 			`aria-describedby="` + tc.describedBy + `"`,
-			`<span class="sr-only" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
+			`<span class="` + hintClass + `" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
 		})
 	}
 
@@ -5071,8 +5075,8 @@ function open(url){const a={getAttribute(k){return k==='data-vpn'?url:null;}};le
  document.listeners.click.forEach(fn=>fn(event));
  if(!prevented)throw Error('dialog open did not intercept VPN link');
 }
-function response(text){return {ok:true,text:()=>Promise.resolve(text)};}
-function failure(text){return {ok:false,text:()=>Promise.resolve(text)};}
+function response(text, type='text/plain'){return {ok:true,headers:{get:()=>type},text:()=>Promise.resolve(text)};}
+function failure(text){return {ok:false,headers:{get:()=> 'text/plain'},text:()=>Promise.resolve(text)};}
 function check(ok,msg){if(!ok)throw Error(msg);}
 let stage='start';
 (async()=>{
@@ -5158,6 +5162,12 @@ let stage='start';
   const finalIndex=clipboardCalls.length-1, finalStatus=status.textContent;
   dialog.close(); clipboardCalls[finalIndex].reject(Error('closed clipboard rejection')); await flush();
  check(fallbackCopies===fallbackBeforeManualReject+1&&status.textContent===finalStatus,'closed clipboard rejection invoked fallback/changed status');
+  stage='unexpected-response';
+  const beforeInvalid=clipboardCalls.length;
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('<html>login</html>','text/html')); await flush();
+  check(linkField.value===''&&clipboardCalls.length===beforeInvalid&&status.classList.contains('is-error'),'HTML was accepted as VPN link');
+  open('/clients/a/vpn'); requests[requests.length-1].resolve(response('not a VPN link')); await flush();
+  check(linkField.value===''&&clipboardCalls.length===beforeInvalid&&status.classList.contains('is-error'),'invalid plain-text link was accepted');
  check(clipboardCalls.every(c=>c.text.startsWith('vpn://')),'unexpected clipboard payload');
 })().catch(err=>{console.error(stage,err);process.exitCode=1;});
 `
@@ -5201,7 +5211,7 @@ function check(v,m){if(!v)throw Error(m);}
 function click(url){const a={getAttribute(k){return k==='data-qr'?url:null;}};let prevented=false;
  const ev={target:{closest(s){return s==='[data-qr]'?a:null;}},preventDefault(){prevented=true;}};
  document.listeners.click.forEach(fn=>fn(ev));return prevented;}
-function response(text){return {text:()=>Promise.resolve(text)};}
+function response(text,ok=false,type='text/plain'){return {ok,headers:{get:()=>type},text:()=>Promise.resolve(text)};}
 let stage='start';
 (async()=>{
  stage='open-A';check(click('/clients/a/qr'),'QR link did not open dialog');
@@ -5230,7 +5240,7 @@ let stage='start';
  check(error.textContent==='active diagnostic'&&!error.hidden&&current.hidden,'active diagnostic was not displayed');
  stage='active-success';
  click('/clients/a/qr');check(error.hidden&&!current.hidden,'reopen did not clear prior error');
- const before=requests.length;current.listeners.error();requests[before].resolve(response(''));await flush();
+ const before=requests.length;current.listeners.error();requests[before].resolve(response('PNG binary',true,'image/png'));await flush();
  check(error.textContent==='Localized fallback'&&!error.hidden&&current.hidden,'empty active diagnostic did not use localized fallback');
  // URL with an existing query preserves endpoint parameters and uses & cache bust.
  stage='query-cache-bust';
@@ -5352,6 +5362,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"grid-template-columns: 24px minmax(0, 1fr) auto;",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
+		".row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("767px clients block lacks %q", want)
@@ -5779,7 +5790,8 @@ func TestAccessibilityFixes(t *testing.T) {
 			"htmx:before:swap", "htmx:beforeSwap",
 			"htmx:after:swap", "htmx:afterSwap",
 			"preventScroll", "details[open]", "htmx:after:request",
-			"htmx:error", "ctx.response.raw.status", "ev.preventDefault",
+			"htmx:error", "dashboardResponseInvalid(ctx)", "raw.status",
+			"raw.redirected", "rejectDashboardErrorSwap", "ev.preventDefault",
 			"data-dash-refresh-error",
 		} {
 			if !strings.Contains(src, want) {

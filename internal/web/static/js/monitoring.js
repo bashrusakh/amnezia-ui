@@ -28,6 +28,7 @@
 
   var none = updated.getAttribute('data-none') || '—';
   var lastSuccess = null;
+  var freshnessState = 'offline';
   var lastAcceptedRequestId = 0;
   var lastHistory = [];
   var lastInterval = parseInt(chart.getAttribute('data-interval'), 10) || 10;
@@ -120,6 +121,7 @@
 
   function setFreshness(state, ts) {
     if (!freshness) return;
+    freshnessState = state;
     var text = state === 'stale' ? freshness.getAttribute('data-stale')
       : state === 'offline' ? freshness.getAttribute('data-offline')
       : freshness.getAttribute('data-updated');
@@ -512,4 +514,14 @@
 
   fetchData();
   setInterval(fetchData, every);
+  // A hung request must not keep an old snapshot marked fresh. Preserve
+  // explicit failure states until a successful snapshot is accepted.
+  setInterval(function () {
+    if (!lastSuccess) return;
+    if (freshnessState === 'fresh' && Date.now() - lastSuccess.getTime() >= 2 * every) {
+      setFreshness('stale', lastSuccess);
+    } else if (ageEl) {
+      set(ageEl, ageText(lastSuccess));
+    }
+  }, 1000);
 })();

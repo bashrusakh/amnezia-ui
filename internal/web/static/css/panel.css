@@ -2103,13 +2103,14 @@ summary.btn::-webkit-details-marker { display: none; }
   .row-quota { flex: 1 1 140px; }
   .row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }
   .row-delivery .btn {
-    min-width: 24px; min-height: 24px;
+    min-width: 44px; min-height: 44px;
     padding: 4px 6px;
   }
   .qr-thumb {
-    min-width: 24px; min-height: 24px;
+    min-width: 44px; min-height: 44px;
     display: inline-flex; align-items: center; justify-content: center;
   }
+  .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
   .qr-thumb img { width: 24px; height: 24px; }
   .row-manage > summary {
     position: static; width: auto; height: auto;

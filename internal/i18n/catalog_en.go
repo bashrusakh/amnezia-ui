@@ -114,6 +114,7 @@ var catalogEN = map[string]string{
 	"err.server.dns":            "DNS: enter one or two IP addresses separated by commas.",
 	"err.server.endpoint":       "Endpoint: a host or host:port, for example vpn.example.com:55424.",
 	"err.server.required":       "This parameter is required: enter an explicit value (e.g. 0 or off).",
+	"err.server.compatibility_ack": "Confirm changes to S1–S4 or H1–H4: previously issued configurations must be updated.",
 	"err.server.restart_ack":    "This change requires restarting the awg0 interface: confirm to apply.",
 	"err.server.jc":             "Jc: an integer from 0 to 128.",
 	"err.server.junk_size":      "Jmin/Jmax: an integer from 0 to 1280, with Jmin ≤ Jmax.",
@@ -335,7 +336,7 @@ var catalogEN = map[string]string{
 
 	"server.field.listen_port": "UDP port",
 	"server.field.address":     "VPN subnet (server address)",
-	"server.hint.listen_port":  "Applied to the live interface without a restart; the container's published port stays unchanged.",
+	"server.hint.listen_port":  "When changing the port, update Docker UDP publication and the client endpoint; otherwise connections may stop working.",
 	"server.hint.address":      "Format a.b.c.d/n. Only the server address inside the current subnet can be changed: the network and prefix length are fixed by the container's firewall rules.",
 	"server.hint.mtu":          "Empty means the awg-quick default; otherwise an integer from 576 to 9000. Requires an interface restart.",
 	"server.hint.dns":          "One or two IP addresses separated by commas; used in client configurations. Empty means 8.8.8.8, 8.8.4.4.",
@@ -350,6 +351,7 @@ var catalogEN = map[string]string{
 	"server.config_hint":  "The [Interface] section of the current awg0.conf: PrivateKey and HeaderProtectionKey are shown as (hidden).",
 	"server.config.empty": "The awg0.conf file does not exist yet.",
 
+	"server.advanced.compatibility_ack": "I confirm changes to S1–S4 or H1–H4: existing clients will need updated configurations.",
 	"server.advanced_hint": "Extended AWG 3.x parameters are applied to the live interface via syncconf — no restart.",
 	"server.group.junk":    "Junk and padding",
 	"server.group.headers": "Headers (H1–H4)",

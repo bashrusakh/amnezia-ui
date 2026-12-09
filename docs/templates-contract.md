@@ -1,6 +1,6 @@
-# Panel template contract (package 2.2 → 2.3)
+# Panel functional contract
 
-**Status:** binding contract for the presentation layer of Stage 2. **Owners:** `internal/web` and `internal/i18n` were created by package 2.2; package 2.3 mounts routes, sessions, validation and business logic using only the entities described here. Mutations are POST only (GET changes nothing, technical specification §7.3).
+**Scope:** routes, template data, validation, sessions and functional invariants. Mutations are POST only; GET does not change application state.
 
 **Companion:** the presentation contract v2 after the redesign — [`ui-presentation-contract.md`](ui-presentation-contract.md): `panel.css` classes, state vocabulary, screen contracts, responsiveness, accessibility and no-JS. It describes only **how** things are rendered and does not authorize functional changes; functional truth (routes, methods, fields, redirects/flash, auth/domain) is this document.
 
@@ -116,7 +116,7 @@ Template funcs: `t` (translation), `bytes` (volume → **decimal MB/GB adaptive*
 | `theme` | `light\|dark\|system` | `system` | `path=/`, `SameSite=Lax`, **not HttpOnly** (written by `panel.js`), `Secure` — by scheme/`SECURE_COOKIE` (2.3) |
 | `lang` | `ru\|en` | `ru` | `path=/`, `SameSite=Lax`; HttpOnly is acceptable (only the server writes it) |
 
-FOUC-free mechanics: the server renders `<html data-theme="{cookie}">`; `system` works in CSS through `prefers-color-scheme` **without JS**; the switcher is `panel.js` (cookie + immediate attribute + `aria-pressed`, then a fetch POST) with a regular form POST as the no-JS fallback. `panel.js` also closes flash messages.
+FOUC-free mechanics: the server renders `<html data-theme="{cookie}">`; `system` works in CSS through `prefers-color-scheme` **without JS**; the switcher is `panel.js` (cookie + immediate attribute + `aria-pressed`; no duplicate network write) with a regular form POST as the no-JS fallback. `panel.js` also closes flash messages.
 
 ## 7. i18n discipline
 
@@ -143,9 +143,9 @@ Served centrally: `notFound` (a path missing from the mux; `GET /setup` after se
 - A failure to render the error page degrades to plain text with the same code (a response is sent in any case).
 - Other errors remain plain text: 409 (repeat `/setup`), 429 (rate limit), 403 (cross-origin).
 
-## 10. Not covered by package 2.2 (zone 2.3)
+## 10. HTTP integration
 
-`http.ServeMux` routing, SCS sessions, login rate limiting, argon2 hashes, `http.CrossOriginProtection`, field validation, bootstrap/login/logout/password-change logic, Dashboard fact assembly (`awg` probe + store → `DashboardData`/`EventItem`), flash through the session, trusted proxy/`Secure` cookie, `log/slog`, render error logging (`RenderPage` returns an error — no response is written). 404/500 serving is implemented (§9); page templates and i18n catalogs remain zone 2.2. The form/route/cookie names above are mandatory for integration; changing any of them returns the contract to the owner (2.2).
+Authentication, sessions, routing, middleware, validation and error handling are owned by `internal/panel`; templates and translations by `internal/web` and `internal/i18n`. Preserve the route, form and cookie names when changing presentation.
 
 ## 11. Clients (Stage 3, package 3.1)
 
@@ -208,9 +208,9 @@ Mutation error classes (a single rule for the table rows above):
 
 New types (registry `store.AllEventTypes`; the linkage "type ↔ `event.<Type>` key in BOTH catalogs, exactly one `%s`" is checked by a test): `client_updated`, `client_enabled`, `client_disabled`, `peer_orphan` (section without a record), `peer_missing` (enabled record without a section), `peer_runtime_drift` (peer in the interface without a section), `peer_not_applied` (section without a peer in the interface), `config_apply_failed` (application failure, detail = operation name; for the recognized cause class "interface unavailable" — `operation|interface_unavailable`: rendering selects the key `event.config_apply_failed_interface_unavailable` (also exactly one `%s` — the operation name) and names the cause class; a detail without the marker is rendered by the key `event.config_apply_failed` as before). Reconciliation writes events only for ITEMS that appeared compared to the previous check (snapshot — the store setting `clients.reconcile_drift`): a repeated start does not pollute the log.
 
-### 11.5 Not covered by package 3.1 (zone 3.2 / adjacent stages)
+### 11.5 Integration and verification
 
-The HTML template for `/clients` (table, forms, QR/`.conf`/`vpn://` buttons, rendering of `Errors` and columns) — package 3.2, including the QR button in the UI. Server settings and DNS override — Stage 4; the online threshold is edited by a store setting, its UI form (together with the history/log retention policy) appeared in Stage 5 — `POST /settings/monitoring`, §14.3. Live import of `vpn://` by the official client remains open question §16.8.
+The Clients UI follows the presentation contract. Server settings and monitoring preferences are described in §12 and §14.3. Live import of `vpn://` in the official client requires separate verification.
 
 ## 12. Server (Stage 4, package 4.1)
 
@@ -276,13 +276,15 @@ Rules/clarifications:
 
 **Firewall idempotency:** a restart performs ONLY `awg-quick down/up` and does not touch `start.sh`/`iptables`. The official 8 rules (6 filter + 2 nat) remain identical and are not duplicated — `iptables -A` in the official `start.sh` is not idempotent, while `upstream/awg/*` is unchanged (byte-for-byte). Proof — e2e: 8 rules before and after an MTU change, client peers intact (`.conf` byte-for-byte).
 
-**Stage 5 hook (§16.7):** `server.Options.AfterRestart` — an empty call site after a successful interface recreation (currently `nil`, `tc` is not implemented); a hook failure does not roll back applied settings but writes the event `server_apply_failed` (detail `after_restart_hook`).
+**Traffic limits after restart:** `server.Options.AfterRestart` invokes `traffic.RestoreAfterRestart`; a hook failure does not roll back applied settings but writes `server_apply_failed` (detail `after_restart_hook`). See §13.3 for restoration behavior.
 
 **Subnet policy:** changing the NETWORK/prefix length is rejected (`err.server.subnet_locked`): the container's firewall rules contain a subnet literal substituted at image build time (integration-decisions §2/§5), and `start.sh` cannot be changed/repeated. Only the server address can be changed **within the same subnet** (`10.8.1.0/24 → 10.8.1.1/24`) — the host part is excluded from allocation by the client allocator.
 
 **Server address occupancy:** changing `Address` is rejected (`err.server.address_in_use`, field `address`) if the new address is occupied by any client — a store record, `AllowedIPs` of an awg0.conf `[Peer]` section, or (when polling succeeded) a live interface peer: a collision between the interface address and a peer route silently breaks the client (Stage 3 invariant, reverse direction M1). The check uses **the same mechanism as the allocator** (`clients.UsedIPs`, §11.1, including the boundary "an unavailable runtime poll does not add participants") — occupancy policy is not duplicated by a second owner. It triggers only on an actual `Address` change: occupancy of the effective address does not block editing other form fields. The config/store/poll snapshot is consistent under the shared `confMu` (as in `Create`/`Reconcile`, §3.4); a refusal — validation class (200 with `Errors`, §11.2), the file and interface are not touched.
 
 ### 12.4 Validation (before application; catalog keys in BOTH languages)
+
+Changing a shared `S1`–`S4` or `H1`–`H4` parameter requires `compatibility_ack=1` in the Advanced form. The domain service rejects an unconfirmed change before writing configuration or calling `syncconf`. Existing clients must update their configuration. Other Advanced edits do not require this acknowledgement.
 
 Field values are not substituted into error texts (§13). The code registry is `server.AllValidationCodes`; the linkage "code ↔ key in both catalogs" is checked by a test.
 
@@ -334,9 +336,9 @@ New types (registry `store.AllEventTypes`; the linkage "type ↔ `event.<Type>` 
 | `interface_restarted` | warning | parameters that required a restart (`Address,MTU`) |
 | `server_apply_failed` | error | operation name (`settings`, `advanced`, `hpk_apply`, `after_restart_hook`, …) |
 
-### 12.8 Not covered by package 4.1 (zone 4.2 / Stage 5)
+### 12.8 Deployment boundaries
 
-The `/server` HTML template (Basic/Advanced forms, mode switch §5.1, `restart_ack` checkbox, HPK regeneration warning, `Config` view block, field labels) — package 4.2. Speed/quota/`tc` limits (restoring shaping after a restart — hook §12.3) — Stage 5. Container recreation, publishing a new UDP port and `start.sh` regen on subnet change — Stage 6/deploy.
+The panel does not recreate the Docker container or change its published port. Shaping restoration is described in §13.3. See integration decisions for the subnet and firewall constraints.
 
 ## 13. Limits/Quota (Stage 5, package 5.1)
 
@@ -554,17 +556,9 @@ in one transaction); an invalid setting value → the default (policy does not
 break). Dashboard receives `TrafficStats` from the tick snapshot (`CountersOK` =
 poll freshness, §14.1).
 
-### 14.4 Not covered by package 5.1 (zone 5.2)
+### 14.4 Presentation integration
 
-HTML templates for `/monitoring` and edits to `/clients`/`/settings` for the new model
-fields (limits/quota columns, `Percent` badge, `AutoDisabled`/`Warned` badges,
-row forms, monitoring settings forms), field labels/hints (Stage 5 UI strings
-were added to BOTH i18n catalogs — parity and `{{t}}`-key coverage
-remain tested; the obsolete stubs `clients.limits_stage5` and
-`monitoring.stage` were removed, some labels reuse existing
-`clients.col.*`, `clients.status.*`, `monitoring.*`, `settings.*`, `field.*`), the history
-chart and the polling script. The current UI polling uses
-`GET /monitoring/fragment`.
+The Monitoring page polls `GET /monitoring/fragment`. The Clients and Settings forms and localized UI states follow the presentation contract.
 
 ## 15. Backup (Stage 6, package 6.1c)
 
@@ -726,10 +720,7 @@ application refusal is post-redirect (§15.5: sessions terminated, form unavaila
 its UX is carried by `login.apply_failed_hint` via the query marker `apply_failed=1`, and
 the key has no `_form` slot.
 
-### 15.8 Not covered by package 6.1c (zone 6.2 / 6.1d)
+### 15.8 Verification
 
-HTML templates for the backup/restore section on `/settings` (download button,
-multipart form with `file`+`confirm`, rendering `Restore.Errors["_form"]`) and
-static hints on `/login` from `LoginData.Restored`/`ApplyFailed` —
-package 6.2; typing of environment errors beyond 409 `err.no_config` and doc cleanup —
-package 6.1d. The E2E migration scenario to a new instance — `tests/e2e-stage6.sh`.
+The Settings restore form uses `file` and `confirm` and displays `Restore.Errors["_form"]`; Login renders restored/apply-failed state. Migration scenario: `tests/e2e-stage6.sh`.
+
