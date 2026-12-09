@@ -354,13 +354,15 @@ func TestPagesRender(t *testing.T) {
 			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
-			`class="dash-status-strip"`, "События", "Предупреждение", "Ошибка",
+			`class="dash-status-strip"`, `href="/clients?status=online"`,
+			`aria-label="Показать клиентов онлайн: 3 из 5"`,
+			`<noscript><span class="dash-strip-value mono">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
 			// P3: ростер строк вместо 12-колоночной таблицы + форма создания
 			// как disclosure в шапке и экспорт ZIP ссылкой.
-			`id="create-client"`, `id="clients-roster"`, `class="roster"`,
+			`id="create-client"`, `id="clients-roster"`, `class="roster"`, `id="clients-bulk-actions"`, `class="manage-delete"`,
 			`data-client-row`, `action="/clients"`, `action="/clients/bulk"`, `href="/clients/zip"`,
 			// Visible compact composition: headers + row values. Manage-only
 			// fields have dedicated form tests and are not used as proof here.
@@ -382,7 +384,7 @@ func TestPagesRender(t *testing.T) {
 		{PageServer, func(lang string) any { return sampleServer(lang) }, []string{
 			`action="/server/basic"`, `action="/server/advanced"`, `action="/server/hpk"`,
 			`name="listen_port"`, `name="address"`, `name="mtu"`, `name="dns"`,
-			`name="endpoint"`, `name="restart_ack" value="1"`,
+			`name="endpoint"`, `name="restart_ack" value="1"`, `name="compatibility_ack" value="1"`,
 			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
 			`type="checkbox" name="confirm" value="regenerate" required`,
 			"Основные параметры", "Advanced AWG 3.x",
@@ -408,6 +410,7 @@ func TestPagesRender(t *testing.T) {
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
 			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
 			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
+			`href="/clients#manage-0123456789abcdef"`, `id="mon-client-0123456789abcdef"`, `class="chart-details"`,
 		}},
 		{PageSettings, func(lang string) any {
 			b := NewBase(PageSettings, lang, ThemeDark)
@@ -425,7 +428,8 @@ func TestPagesRender(t *testing.T) {
 			`action="/settings/theme"`, `value="dark"`, `aria-pressed="true"`,
 			`action="/settings/lang"`, `name="lang"`, `value="en"`,
 			"0.2.0", "1.0.20261101", "Пароль слишком простой.",
-			`id="err-new-password"`,
+			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
+			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
 			`<form class="form" method="post" action="/settings/monitoring">`,
 			// Форма настроек мониторинга (контракт §14).
@@ -1471,7 +1475,7 @@ func TestClientsPageStates(t *testing.T) {
 			`<span title="203.0.113.7:55424">203.0.113.7</span>`,
 			i18n.T(i18n.LangRU, "clients.allowed_ips"),
 		})
-		// Per-row delete lives in the delivery cell, not in the manage body.
+		// Per-row delete is separated from routine export actions.
 		mustContain(t, "clients/row-delete", html, []string{
 			`<details class="row-delete-disclosure">`,
 			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`,
@@ -1479,12 +1483,17 @@ func TestClientsPageStates(t *testing.T) {
 			`aria-label="Удалить alice"`,
 			`title="Удалить alice"`,
 		})
-		// Структурное размещение: форма удаления — внутри .row-delivery и вне
+		// Delete lives in management, outside
 		// массовой формы (нельзя вкладывать формы, а bulk не должен её содержать).
 		rowDeleteForm := `<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`
 		delivery := extractTagBlock(t, html, `class="row-delivery"`, "</div>")
-		if !strings.Contains(delivery, rowDeleteForm) {
-			t.Error("row delete form must live inside .row-delivery")
+		if strings.Contains(delivery, rowDeleteForm) {
+			t.Error("row delete must not sit beside export actions")
+		}
+		manageAt := strings.Index(html, `id="manage-0123456789abcdef"`)
+		deleteActionAt := strings.Index(html, rowDeleteForm)
+		if manageAt < 0 || deleteActionAt < manageAt || !strings.Contains(html[manageAt:deleteActionAt], `class="manage-delete"`) {
+			t.Error("management must contain a separate delete action")
 		}
 		bulkAt := strings.Index(html, `id="clients-bulk"`)
 		bulkEnd := -1
@@ -2056,9 +2065,16 @@ func TestClientsManageCompactStructure(t *testing.T) {
 	mustContain(t, "clients/manage-ip-ru", manage, []string{"IP клиента"})
 	en := mustRenderClients(t, sampleClients(i18n.LangEN))
 	mustContain(t, "clients/manage-ip-en", en, []string{"Client IP"})
-	if strings.Contains(manage, `class="field-hint"`) {
-		t.Error("manage must not retain the removed visible hints")
+	deleteAt := strings.Index(manage, `class="manage-delete"`)
+	if deleteAt < 0 {
+		t.Fatal("management delete action missing")
 	}
+	if strings.Contains(manage[:deleteAt], `class="field-hint"`) {
+		t.Error("access/limits/facts must not retain the removed visible hints")
+	}
+	mustContain(t, "clients/delete-native-warning", manage[deleteAt:], []string{
+		`<noscript><p class="field-hint">`, i18n.T(i18n.LangRU, "clients.delete_confirm", "alice"),
+	})
 	headAt := strings.Index(manage, `class="manage-block-head"`)
 	if headAt < 0 {
 		t.Fatal("access manage-block-head missing")
@@ -3219,11 +3235,11 @@ func TestSettingsCompactLayout(t *testing.T) {
 		t.Errorf("settings field grids = %d, want 3 (account + two monitoring fieldsets)", n)
 	}
 
-	// Порядок секций сохранён: account → appearance → monitoring → backup →
+	// Appearance first, then account → monitoring → backup →
 	// restore → versions.
 	order := []string{
-		`class="settings-section settings-account"`,
 		`class="settings-section settings-appearance"`,
+		`class="settings-section settings-account"`,
 		`class="settings-section settings-span settings-monitoring"`,
 		`class="settings-section settings-span settings-backup"`,
 		`class="danger-zone settings-section settings-span settings-restore"`,
@@ -4303,7 +4319,7 @@ func TestServerErrorsAndHPK(t *testing.T) {
 			`id="hpk-dialog"`, `id="hpk-form"`, `action="/server/hpk"`,
 			`type="checkbox" name="confirm" value="regenerate" required`, `form="hpk-form"`,
 			`class="btn btn-destructive"`,
-			`id="hpk-section"`, // P4: HPK — отдельная видимая секция
+			`id="hpk-section" open`, // Error opens the independent HPK disclosure.
 			i18n.T(i18n.LangRU, "server.hpk.status_set"),
 			i18n.T(i18n.LangRU, "server.hpk.dialog_title"),
 			i18n.T(i18n.LangRU, "server.hpk.confirm"),
@@ -4513,8 +4529,7 @@ func TestServerReadinessCompactLocalizedLabels(t *testing.T) {
 	}
 }
 
-// TestServerHPKSeparateSection — P4: HeaderProtectionKey живёт в отдельной
-// видимой секции ниже Advanced (не внутри <details>), а диагностика — внизу
+// TestServerHPKSeparateSection — HPK has its own disclosure below Advanced; diagnostics stay at the bottom
 // страницы после неё.
 func TestServerHPKSeparateSection(t *testing.T) {
 	html := renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU))
@@ -4541,7 +4556,9 @@ func TestServerHPKSeparateSection(t *testing.T) {
 		t.Error("diagnostics must follow the HPK section at the bottom of the page")
 	}
 	mustContain(t, "server/hpk-separate", html, []string{
-		`<section class="hpk-row" id="hpk-section"`,
+		`<section class="hpk-section" aria-labelledby="hpk-section-title">`,
+		`<h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>`,
+		`<details class="hpk-disclosure disclosure" id="hpk-section"`,
 		`id="hpk-form"`, `type="checkbox" name="confirm" value="regenerate" required`,
 		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
 		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
@@ -4895,9 +4912,8 @@ func TestDashboardStatusStripNotFactBand(t *testing.T) {
 	}
 }
 
-// TestMonitoringCellDataLabels — карточный режим ≤639px: каждая ячейка строки
-// клиента и <template id="mon-row-template"> несут data-label своей колонки
-// (JS-строки создаются клоном шаблона); пустая строка остаётся colspan-ячейкой.
+// TestMonitoringCellDataLabels verifies labels on server-rendered rows.
+// Polling replaces the live fragment; there is no client-side row template.
 func TestMonitoringCellDataLabels(t *testing.T) {
 	keys := map[string]string{
 		"client":    "monitoring.col_client",
@@ -4908,20 +4924,19 @@ func TestMonitoringCellDataLabels(t *testing.T) {
 	}
 	data := sampleMonitoring(i18n.LangRU)
 	html := renderMonitoringPage(t, data)
-	want := len(data.Clients) + 1 // серверные строки + шаблон
+	want := len(data.Clients)
 	for name, key := range keys {
 		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
 		if n := strings.Count(html, attr); n != want {
-			t.Errorf("%s: %s appears %d times, want %d (rows + template)", name, attr, n, want)
+			t.Errorf("%s: %s appears %d times, want %d (server rows)", name, attr, n, want)
 		}
 	}
-	tpl := extractIDBlock(t, html, "mon-row-template", "</template>")
-	for name, key := range keys {
-		attr := `data-label="` + i18n.T(i18n.LangRU, key) + `"`
-		if !strings.Contains(tpl, attr) {
-			t.Errorf("row template lacks %s for %s", attr, name)
-		}
+	if strings.Contains(html, `id="mon-row-template"`) {
+		t.Error("unused client-side row template must not be rendered")
 	}
+	mustContain(t, "monitoring/client-link", html, []string{
+		`id="mon-client-0123456789abcdef"`, `href="/clients#manage-0123456789abcdef"`,
+	})
 	if !strings.Contains(html, `<td class="empty" colspan="5">`) {
 		t.Error("empty row must stay a colspan cell without a column label")
 	}
@@ -4960,11 +4975,11 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 		return rest
 	}
 
-	// Иконочный режим: подписи скрыты clip-техникой (остаются доступным именем).
+	// Narrow phone navigation keeps readable labels below icons.
 	block519 := mediaBlock(0, "@media (max-width: 519px)")
-	for _, want := range []string{".nav-label", "clip: rect(0 0 0 0)", ".nav-item"} {
+	for _, want := range []string{".nav-label", "white-space: normal", "flex-direction: column", ".nav-item"} {
 		if !strings.Contains(block519, want) {
-			t.Errorf("519px icon-only block lacks %q", want)
+			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
 	}
 	// Старый порог 379px больше не управляет подписями навигации.
@@ -5758,7 +5773,7 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
 		".form-error, .flash, .callout, .empty-state {\n  border-width: 1px;\n  border-left-width: 3px;\n  border-style: solid;\n  border-radius: var(--radius-sm);\n  padding: 7px 10px;\n}",
 		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
-		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
+		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: start;\n  align-items: center; gap: 8px;\n}",
 		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
 		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
 		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",
@@ -5896,7 +5911,7 @@ func TestAccessibilityFixes(t *testing.T) {
 		}
 		// N8: без JS кнопка закрытия flash не показывается.
 		mustContain(t, "a11y/static", sb.String(), []string{
-			`<noscript><style>.flash-close{display:none}</style></noscript>`,
+			`<noscript><style>.flash-close,.dash-online-link{display:none}</style></noscript>`,
 		})
 		html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
 		mustContain(t, "a11y/freshness", html, []string{

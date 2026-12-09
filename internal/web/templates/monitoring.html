@@ -4,7 +4,7 @@
 <header class="page-head mon-head">
   <h1>{{t "monitoring.title"}}</h1>
   <div class="page-actions">
-    <a class="btn btn-ghost btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
+    <a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
   </div>
 </header>
 {{template "monitoring-warning" .}}
@@ -39,8 +39,11 @@
   <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mono" id="mon-latest">—</span></span>
 {{end}}
 </div>
+  <details class="chart-details">
+    <summary>{{t "monitoring.history_details"}}</summary>
   <p class="chart-meta" id="mon-history-meta"
      data-meta="{{t "monitoring.history_meta" "%s" "%s"}}">{{t "monitoring.history_meta" (printf "%d" (len .History)) (printf "%.0f" .HistoryInterval.Seconds)}}</p>
+  </details>
 </section>
 
 {{template "monitoring-clients" .}}

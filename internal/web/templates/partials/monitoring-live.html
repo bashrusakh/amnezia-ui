@@ -96,7 +96,7 @@
 {{range .Clients}}
         <tr data-mon-row data-id="{{.ID}}">
           <td class="client-cell" data-label="{{t "monitoring.col_client"}}">
-            <span class="client-name" data-mon="name">{{if .Name}}{{.Name}}{{else}}{{t "monitoring.unnamed"}}{{end}}</span>
+            <a class="client-name mon-client-link" id="mon-client-{{.ID}}" data-mon="name" href="/clients#manage-{{.ID}}" aria-label="{{t "clients.manage"}}: {{if .Name}}{{.Name}}{{else}}{{t "monitoring.unnamed"}}{{end}}">{{if .Name}}{{.Name}}{{else}}{{t "monitoring.unnamed"}}{{end}}</a>
             <span class="client-ip mono" data-mon="ip">{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</span>
           </td>
           <td class="client-status" data-mon="status" data-label="{{t "clients.col.status"}}">
@@ -127,17 +127,5 @@
       </tbody>
     </table>
   </div>
-  <template id="mon-row-template">
-    <tr data-mon-row data-id="">
-      <td class="client-cell" data-label="{{t "monitoring.col_client"}}">
-        <span class="client-name" data-mon="name"></span>
-        <span class="client-ip mono" data-mon="ip"></span>
-      </td>
-      <td class="client-status" data-mon="status" data-label="{{t "clients.col.status"}}"></td>
-      <td class="mono" data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}"></td>
-      <td class="num mono" data-mon="traffic" data-label="{{t "monitoring.col_traffic"}}"></td>
-      <td class="num mono" data-mon="speed" data-label="{{t "monitoring.col_speed"}}"></td>
-    </tr>
-  </template>
 </section>
 {{end}}

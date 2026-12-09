@@ -8,36 +8,6 @@
      резервные копии → о программе), без пяти одинаковых карточек. -->
 <div class="settings-page">
   <div class="settings-row">
-    <section class="settings-section settings-account" aria-labelledby="set-account-title">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title" id="set-account-title">{{t "settings.section.account"}}</h2>
-          <p class="section-desc">{{t "settings.current_user"}}: <span class="mono">{{if .Username}}{{.Username}}{{else}}—{{end}}</span></p>
-        </div>
-      </div>
-      <form class="form" method="post" action="/settings/password">
-        {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-        <div class="form-grid settings-fields">
-          <label class="field">
-            <span class="field-label">{{t "field.current_password"}}</span>
-            <input class="input" type="password" name="current_password" autocomplete="current-password" required{{if fieldError .Errors "current_password"}} aria-invalid="true" aria-describedby="err-current-password"{{end}}>
-            {{with fieldError .Errors "current_password"}}<span class="field-error" id="err-current-password">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "field.new_password"}}</span>
-            <input class="input" type="password" name="new_password" autocomplete="new-password" required{{if fieldError .Errors "new_password"}} aria-invalid="true" aria-describedby="err-new-password"{{end}}>
-            {{with fieldError .Errors "new_password"}}<span class="field-error" id="err-new-password">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "field.confirm_password"}}</span>
-            <input class="input" type="password" name="confirm_password" autocomplete="new-password" required{{if fieldError .Errors "confirm_password"}} aria-invalid="true" aria-describedby="err-confirm-password"{{end}}>
-            {{with fieldError .Errors "confirm_password"}}<span class="field-error" id="err-confirm-password">{{.}}</span>{{end}}
-          </label>
-        </div>
-        <button class="btn btn-primary" type="submit">{{t "settings.password_submit"}}</button>
-      </form>
-    </section>
-
     <section class="settings-section settings-appearance" aria-labelledby="set-appearance-title">
       <div class="section-head">
         <h2 class="section-title" id="set-appearance-title">{{t "settings.section.appearance"}}</h2>
@@ -68,6 +38,39 @@
           </form>
         </div>
       </div>
+    </section>
+
+    <section class="settings-section settings-account" aria-labelledby="set-account-title">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="set-account-title">{{t "settings.section.account"}}</h2>
+          <p class="section-desc">{{t "settings.current_user"}}: <span class="mono">{{if .Username}}{{.Username}}{{else}}—{{end}}</span></p>
+        </div>
+      </div>
+      <details class="settings-disclosure" id="settings-password"{{if .Errors}} open{{end}}>
+      <summary>{{t "settings.password_open"}}</summary>
+      <form class="form" method="post" action="/settings/password">
+        {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+        <div class="form-grid settings-fields">
+          <label class="field">
+            <span class="field-label">{{t "field.current_password"}}</span>
+            <input class="input" type="password" name="current_password" autocomplete="current-password" required{{if fieldError .Errors "current_password"}} aria-invalid="true" aria-describedby="err-current-password"{{end}}>
+            {{with fieldError .Errors "current_password"}}<span class="field-error" id="err-current-password">{{.}}</span>{{end}}
+          </label>
+          <label class="field">
+            <span class="field-label">{{t "field.new_password"}}</span>
+            <input class="input" type="password" name="new_password" autocomplete="new-password" required{{if fieldError .Errors "new_password"}} aria-invalid="true" aria-describedby="err-new-password"{{end}}>
+            {{with fieldError .Errors "new_password"}}<span class="field-error" id="err-new-password">{{.}}</span>{{end}}
+          </label>
+          <label class="field">
+            <span class="field-label">{{t "field.confirm_password"}}</span>
+            <input class="input" type="password" name="confirm_password" autocomplete="new-password" required{{if fieldError .Errors "confirm_password"}} aria-invalid="true" aria-describedby="err-confirm-password"{{end}}>
+            {{with fieldError .Errors "confirm_password"}}<span class="field-error" id="err-confirm-password">{{.}}</span>{{end}}
+          </label>
+        </div>
+        <button class="btn btn-primary" type="submit">{{t "settings.password_submit"}}</button>
+      </form>
+      </details>
     </section>
   </div>
 
@@ -153,6 +156,8 @@
         <p class="section-desc restore-consequence">{{t "settings.restore_consequence"}}</p>
       </div>
     </div>
+    <details class="settings-disclosure" id="settings-restore-form"{{if .Backup.Restore.Errors}} open{{end}}>
+    <summary>{{t "settings.restore_open"}}</summary>
     <form class="form" method="post" action="/settings/restore" enctype="multipart/form-data">
       {{with fieldError .Backup.Restore.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
@@ -166,6 +171,7 @@
       <p class="field-hint">{{t "settings.restore_detail"}}</p>
       <button class="btn btn-destructive" type="submit">{{t "settings.backup_restore"}}</button>
     </form>
+    </details>
   </section>
 
   <section class="settings-section settings-span settings-about" aria-labelledby="set-about-title">

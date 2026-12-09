@@ -2,7 +2,7 @@
 
 **Scope:** routes, template data, validation, sessions and functional invariants. Mutations are POST only; GET does not change application state.
 
-**Companion:** the presentation contract v2 after the redesign — [`ui-presentation-contract.md`](ui-presentation-contract.md): `panel.css` classes, state vocabulary, screen contracts, responsiveness, accessibility and no-JS. It describes only **how** things are rendered and does not authorize functional changes; functional truth (routes, methods, fields, redirects/flash, auth/domain) is this document.
+**Companion:** the active presentation contract — [`ui-presentation-contract.md`](ui-presentation-contract.md): `panel.css` classes, state vocabulary, screen contracts, responsiveness, accessibility and no-JS. It describes only **how** things are rendered and does not authorize functional changes; functional truth (routes, methods, fields, redirects/flash, auth/domain) is this document.
 
 ## 1. Go API
 

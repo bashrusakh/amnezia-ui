@@ -23,6 +23,7 @@
   var selectAll = document.getElementById('clients-all');
   var selectVisible = document.getElementById('clients-select-visible');
   var bulkForm = document.getElementById('clients-bulk');
+  var bulkActions = document.getElementById('clients-bulk-actions');
   var selectedOut = document.getElementById('clients-selected');
   var exportError = document.getElementById('export-error');
   var bulkButtons = bulkForm
@@ -104,6 +105,13 @@
     }
     applyCountTpl(selectedOut, checked, checked);
     bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
+    if (bulkActions) {
+      bulkActions.hidden = checked === 0;
+      if (checked === 0) {
+        var danger = bulkActions.querySelector('details');
+        if (danger) danger.open = false;
+      }
+    }
   }
 
   function applyFilters() {
@@ -135,13 +143,47 @@
     updateSelection();
   }
 
+  // Only the online filter is represented in the URL. Remember its last
+  // observed value so a hash-only traversal does not reset unrelated filters.
+  var lastOnlineQuery = null;
+
+  function restoreOnlineQuery() {
+    if (!filter || typeof location === 'undefined' || typeof URLSearchParams !== 'function') return false;
+    var online = new URLSearchParams(location.search).get('status') === 'online';
+    if (online === lastOnlineQuery) return false;
+    lastOnlineQuery = online;
+    filter.value = online && attr(roster, 'data-runtime') === '1' ? 'online' : 'all';
+    return true;
+  }
+
+  // Keep the dashboard's online deep link consistent with the chosen filter.
+  function syncOnlineQuery() {
+    if (!filter || typeof location === 'undefined' || typeof history === 'undefined' ||
+        typeof URLSearchParams !== 'function' || !history.replaceState) return;
+    var params = new URLSearchParams(location.search);
+    lastOnlineQuery = filter.value === 'online' && attr(roster, 'data-runtime') === '1';
+    if (lastOnlineQuery) {
+      if (params.get('status') === 'online') return;
+      params.set('status', 'online');
+    } else {
+      if (params.get('status') !== 'online') return;
+      params.delete('status');
+    }
+    var query = params.toString();
+    history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+  }
+
   on(search, 'input', applyFilters);
-  on(filter, 'change', applyFilters);
+  on(filter, 'change', function () {
+    applyFilters();
+    syncOnlineQuery();
+  });
 
   on(resetBtn, 'click', function () {
     if (search) search.value = '';
     if (filter) filter.value = 'all';
     applyFilters();
+    syncOnlineQuery();
     if (search) search.focus();
   });
 
@@ -231,6 +273,15 @@
       if (deleteForm && typeof deleteForm.requestSubmit === 'function') {
         ev.preventDefault();
         deleteForm.requestSubmit();
+        return;
+      }
+    }
+    var bulkSummary = ev.target && ev.target.closest ? ev.target.closest('.bulk-danger > summary') : null;
+    if (bulkSummary && bulkForm && typeof bulkForm.requestSubmit === 'function') {
+      var deleteButton = bulkSummary.parentElement.querySelector('button[name="action"][value="delete"]');
+      if (deleteButton && !deleteButton.disabled) {
+        ev.preventDefault();
+        if (window.confirm(attr(deleteButton, 'data-confirm') || '')) bulkForm.requestSubmit(deleteButton);
         return;
       }
     }
@@ -431,10 +482,50 @@
   /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт
      счётчиков/выбора ---------- */
 
+  var hashManaged = null;
+  var lastNavigationHash = null;
+
+  function openClientFromHash() {
+    if (typeof location === 'undefined') return;
+    lastNavigationHash = location.hash;
+    var details = /^#manage-[a-fA-F0-9]{16}$/.test(location.hash)
+      ? document.getElementById(location.hash.slice(1)) : null;
+    // Close only the previous hash target, not independently opened rows.
+    if (hashManaged && hashManaged !== details) hashManaged.open = false;
+    hashManaged = details;
+    if (!details) return;
+    var row = details.closest('[data-client-row]');
+    if (row && row.hidden) {
+      if (search) search.value = '';
+      if (filter) filter.value = 'all';
+      applyFilters();
+      syncOnlineQuery();
+    }
+    details.open = true;
+    if (details.scrollIntoView) details.scrollIntoView({block: 'nearest'});
+  }
+
+  function restoreNavigation() {
+    var changed = restoreOnlineQuery();
+    if (changed) applyFilters();
+    // A traversal may fire both popstate and hashchange. Process the target
+    // once, after restoring the filter, and retain unrelated local filters
+    // on hash-only transitions.
+    if (changed || (typeof location !== 'undefined' && location.hash !== lastNavigationHash)) {
+      openClientFromHash();
+    }
+  }
+
+  restoreOnlineQuery();
   applySort((sortSel && sortSel.value) || 'created-desc');
   // These controls depend on script-maintained state; reveal only after the
   // first calculation below has produced a truthful selection count.
   applyFilters();
   if (selectVisible) selectVisible.hidden = false;
   if (selectedOut) selectedOut.hidden = false;
+  openClientFromHash();
+  if (window.addEventListener) {
+    window.addEventListener('popstate', restoreNavigation);
+    window.addEventListener('hashchange', restoreNavigation);
+  }
 })();
