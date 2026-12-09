@@ -1193,7 +1193,7 @@ summary.btn::-webkit-details-marker { display: none; }
 /* Narrow phones: stack labels under icons instead of hiding navigation names. */
 @media (max-width: 519px) {
   .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
-  .nav-label { font-size: 11px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+  .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 }
 
 /* Совсем узкие: имя аккаунта ужимается, чтобы строка бренда не переполнялась. */
@@ -1853,7 +1853,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .manage-delete { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 8px; }
 .manage-delete .row-delete { gap: 6px; padding: 4px 8px; min-height: 28px; }
 .manage-delete .row-delete-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .clients-panel { --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 214px; }
   .row-delivery { padding-right: 98px; }
   .row-manage > summary { width: 94px; }
@@ -1975,8 +1975,6 @@ summary.btn::-webkit-details-marker { display: none; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   align-items: start; gap: 8px 16px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
 }
 .hpk-info { min-width: 0; }
 .hpk-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }

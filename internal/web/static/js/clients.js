@@ -242,6 +242,15 @@
         return;
       }
     }
+    var bulkSummary = ev.target && ev.target.closest ? ev.target.closest('.bulk-danger > summary') : null;
+    if (bulkSummary && bulkForm && typeof bulkForm.requestSubmit === 'function') {
+      var deleteButton = bulkSummary.parentElement.querySelector('button[name="action"][value="delete"]');
+      if (deleteButton && !deleteButton.disabled) {
+        ev.preventDefault();
+        if (window.confirm(attr(deleteButton, 'data-confirm') || '')) bulkForm.requestSubmit(deleteButton);
+        return;
+      }
+    }
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-confirm]') : null;
     if (!el || el.tagName === 'FORM') return;
     if (!window.confirm(attr(el, 'data-confirm') || '')) ev.preventDefault();

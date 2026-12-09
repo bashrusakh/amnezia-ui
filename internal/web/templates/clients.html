@@ -78,6 +78,7 @@
     <details class="bulk-danger">
       <summary class="btn btn-sm btn-destructive">{{t "clients.delete"}}</summary>
       <div class="bulk-danger-body">
+        <noscript><p class="field-hint">{{t "clients.bulk_confirm"}}</p></noscript>
         <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}">{{t "clients.delete"}}</button>
       </div>
     </details>

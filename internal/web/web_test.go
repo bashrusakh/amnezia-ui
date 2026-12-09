@@ -354,13 +354,13 @@ func TestPagesRender(t *testing.T) {
 			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
-			`class="dash-status-strip"`, "События", "Предупреждение", "Ошибка",
+			`class="dash-status-strip"`, `href="/clients?status=online"`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
 			// P3: ростер строк вместо 12-колоночной таблицы + форма создания
 			// как disclosure в шапке и экспорт ZIP ссылкой.
-			`id="create-client"`, `id="clients-roster"`, `class="roster"`,
+			`id="create-client"`, `id="clients-roster"`, `class="roster"`, `id="clients-bulk-actions"`, `class="manage-delete"`,
 			`data-client-row`, `action="/clients"`, `action="/clients/bulk"`, `href="/clients/zip"`,
 			// Visible compact composition: headers + row values. Manage-only
 			// fields have dedicated form tests and are not used as proof here.
@@ -382,7 +382,7 @@ func TestPagesRender(t *testing.T) {
 		{PageServer, func(lang string) any { return sampleServer(lang) }, []string{
 			`action="/server/basic"`, `action="/server/advanced"`, `action="/server/hpk"`,
 			`name="listen_port"`, `name="address"`, `name="mtu"`, `name="dns"`,
-			`name="endpoint"`, `name="restart_ack" value="1"`,
+			`name="endpoint"`, `name="restart_ack" value="1"`, `name="compatibility_ack" value="1"`,
 			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
 			`type="checkbox" name="confirm" value="regenerate" required`,
 			"Основные параметры", "Advanced AWG 3.x",
@@ -408,6 +408,7 @@ func TestPagesRender(t *testing.T) {
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
 			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
 			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
+			`href="/clients#manage-0123456789abcdef"`, `id="mon-client-0123456789abcdef"`, `class="chart-details"`,
 		}},
 		{PageSettings, func(lang string) any {
 			b := NewBase(PageSettings, lang, ThemeDark)
@@ -425,7 +426,7 @@ func TestPagesRender(t *testing.T) {
 			`action="/settings/theme"`, `value="dark"`, `aria-pressed="true"`,
 			`action="/settings/lang"`, `name="lang"`, `value="en"`,
 			"0.2.0", "1.0.20261101", "Пароль слишком простой.",
-			`id="err-new-password"`,
+			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
 			// Форма настроек мониторинга (контракт §14): только POST.
 			`<form class="form" method="post" action="/settings/monitoring">`,
 			// Форма настроек мониторинга (контракт §14).
@@ -1486,7 +1487,9 @@ func TestClientsPageStates(t *testing.T) {
 		if strings.Contains(delivery, rowDeleteForm) {
 			t.Error("row delete must not sit beside export actions")
 		}
-		if !strings.Contains(html, `class="manage-delete"`) {
+		manageAt := strings.Index(html, `id="manage-0123456789abcdef"`)
+		deleteActionAt := strings.Index(html, rowDeleteForm)
+		if manageAt < 0 || deleteActionAt < manageAt || !strings.Contains(html[manageAt:deleteActionAt], `class="manage-delete"`) {
 			t.Error("management must contain a separate delete action")
 		}
 		bulkAt := strings.Index(html, `id="clients-bulk"`)
@@ -4306,7 +4309,7 @@ func TestServerErrorsAndHPK(t *testing.T) {
 			`id="hpk-dialog"`, `id="hpk-form"`, `action="/server/hpk"`,
 			`type="checkbox" name="confirm" value="regenerate" required`, `form="hpk-form"`,
 			`class="btn btn-destructive"`,
-			`id="hpk-section"`, // P4: HPK — отдельная видимая секция
+			`id="hpk-section" open`, // Error opens the independent HPK disclosure.
 			i18n.T(i18n.LangRU, "server.hpk.status_set"),
 			i18n.T(i18n.LangRU, "server.hpk.dialog_title"),
 			i18n.T(i18n.LangRU, "server.hpk.confirm"),

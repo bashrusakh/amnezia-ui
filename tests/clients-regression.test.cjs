@@ -46,7 +46,7 @@ class Element {
   }
 }
 
-function harness(initialRows, runtime = '1') {
+function harness(initialRows, runtime = '1', initialLocation = { hash: '', search: '' }) {
   const row = (data) => {
     const el = new Element(data);
     el.checkbox = new Element();
@@ -81,12 +81,21 @@ function harness(initialRows, runtime = '1') {
     'clients-select-visible': selectVisible,
     'clients-selected': selected,
   };
+  const management = {};
+  rows.forEach(row => {
+    const id = row.getAttribute('data-id');
+    if (!id) return;
+    const details = { open: false, closest() { return row; }, scrollIntoView() { this.scrolled = true; } };
+    ids['manage-' + id] = details;
+    management[id] = details;
+  });
+  const listeners = {};
   const document = {
     getElementById(id) { return ids[id] || null; },
     addEventListener() {},
   };
-  vm.runInNewContext(script, { document, window: {}, navigator: {} });
-  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, bulkActions };
+  vm.runInNewContext(script, { document, window: { addEventListener(type, fn) { listeners[type] = fn; } }, navigator: {}, location: initialLocation, URLSearchParams });
+  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, bulkActions, management, listeners, location: initialLocation };
 }
 
 const record = (id, fields = {}) => ({
@@ -200,4 +209,30 @@ test('runtime-off online/offline filters never claim unknown states are offline'
   h.filter.value = 'all';
   h.filter.dispatch('change');
   assert.equal(h.rows[0].hidden, false);
+});
+
+
+test('dashboard online link applies filter only when runtime is known', () => {
+  const fixtures = [record('online'), record('offline', { 'data-online': '0' })];
+  const h = harness(fixtures, '1', { hash: '', search: '?status=online' });
+  assert.equal(h.filter.value, 'online');
+  assert.equal(h.rows[0].hidden, false);
+  assert.equal(h.rows[1].hidden, true);
+  const unknown = harness(fixtures, '0', { hash: '', search: '?status=online' });
+  assert.equal(unknown.filter.value, 'all');
+  assert.equal(unknown.rows[1].hidden, false);
+});
+
+test('monitoring client links open the matching management disclosure', () => {
+  const id = '0123456789abcdef';
+  const h = harness([record('alice', { 'data-id': id, 'data-online': '0' }), record('bob')], '1',
+    { hash: '#manage-' + id, search: '?status=online' });
+  assert.equal(h.management[id].open, true);
+  assert.equal(h.management[id].scrolled, true);
+  assert.equal(h.rows[0].hidden, false);
+  assert.equal(h.filter.value, 'all');
+  h.management[id].open = false;
+  h.location.hash = '#manage-' + id;
+  h.listeners.hashchange();
+  assert.equal(h.management[id].open, true);
 });
