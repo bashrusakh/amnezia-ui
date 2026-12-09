@@ -27,18 +27,12 @@
     var themeBtn = target.closest('[data-theme-set]');
     if (themeBtn) {
       // Без JS форма отправляется обычным POST (значения в name/value кнопок);
-      // с JS — мгновенный отклик, серверу уходит тот же POST отдельным запросом.
+      // с JS — cookie является единственным источником сохранённой темы.
       ev.preventDefault();
       var value = themeBtn.getAttribute('data-theme-set');
       applyTheme(value);
       var group = themeBtn.closest('.segmented');
       if (group) markPressed(group, themeBtn);
-      fetch('/settings/theme', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'theme=' + encodeURIComponent(value),
-        credentials: 'same-origin'
-      }).catch(function () { /* состояние уже применено cookie+атрибутом */ });
       return;
     }
 
@@ -70,12 +64,22 @@
       if (notice) notice.hidden = !stale;
     }
 
+    function dashboardResponseInvalid(ctx) {
+      var raw = ctx && ctx.response && ctx.response.raw;
+      if (!raw) return true;
+      if (raw.status === 401 ||
+          (raw.redirected && raw.url && new URL(raw.url, location.href).pathname === '/login')) {
+        location.assign('/login?next=%2Fdashboard');
+        return true;
+      }
+      return raw.redirected || raw.status < 200 || raw.status >= 300;
+    }
+
     // HTMX 4 emits after:request before swapping even an HTTP error response.
     document.addEventListener('htmx:after:request', function (ev) {
       var ctx = ev && ev.detail && ev.detail.ctx;
       if (!ctx || !ctx.target || ctx.target.id !== 'dash-status') return;
-      var status = ctx.response && ctx.response.raw && ctx.response.raw.status;
-      setDashboardStale(status < 200 || status >= 400);
+      setDashboardStale(dashboardResponseInvalid(ctx));
     });
 
     // Preserve the last good fragment; htmx:error covers fetch/transport failures.
@@ -88,9 +92,8 @@
 
     function rejectDashboardErrorSwap(ev) {
       var ctx = ev && ev.detail && ev.detail.ctx;
-      var status = ctx && ctx.response && ctx.response.raw && ctx.response.raw.status;
       if (ctx && ctx.target && ctx.target.id === 'dash-status' &&
-          status >= 400 && ev.preventDefault) ev.preventDefault();
+          dashboardResponseInvalid(ctx) && ev.preventDefault) ev.preventDefault();
     }
     ['htmx:before:swap', 'htmx:beforeSwap'].forEach(function (type) {
       document.addEventListener(type, rejectDashboardErrorSwap);
