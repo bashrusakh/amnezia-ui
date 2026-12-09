@@ -5362,6 +5362,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"grid-template-columns: 24px minmax(0, 1fr) auto;",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
+		".row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("767px clients block lacks %q", want)
@@ -5789,7 +5790,8 @@ func TestAccessibilityFixes(t *testing.T) {
 			"htmx:before:swap", "htmx:beforeSwap",
 			"htmx:after:swap", "htmx:afterSwap",
 			"preventScroll", "details[open]", "htmx:after:request",
-			"htmx:error", "ctx.response.raw.status", "ev.preventDefault",
+			"htmx:error", "dashboardResponseInvalid(ctx)", "raw.status",
+			"raw.redirected", "rejectDashboardErrorSwap", "ev.preventDefault",
 			"data-dash-refresh-error",
 		} {
 			if !strings.Contains(src, want) {
