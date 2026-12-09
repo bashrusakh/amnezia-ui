@@ -82,7 +82,7 @@
       {{with fieldError .Basic.Errors "restart_ack"}}<span class="field-error" id="err-basic-restart_ack">{{.}}</span>{{end}}
     </div>
 
-    <button class="btn btn-primary btn-sm" type="submit">{{t "action.apply"}}</button>
+    <button class="btn btn-primary btn-sm" type="submit">{{t "server.apply_basic"}}</button>
   </form>
 </section>
 
@@ -262,16 +262,17 @@
       <span>{{t "server.advanced.compatibility_ack"}}</span>
     </label>
     {{with fieldError .Advanced.Errors "compatibility_ack"}}<span class="field-error" id="err-adv-compatibility_ack">{{.}}</span>{{end}}
-    <button class="btn btn-primary btn-sm" type="submit">{{t "action.apply"}}</button>
+    <button class="btn btn-primary btn-sm" type="submit">{{t "server.apply_advanced"}}</button>
   </form>
 </details>
 
-<section class="hpk-row" id="hpk-section" aria-labelledby="hpk-section-title">
+<details class="hpk-section disclosure" id="hpk-section"{{if .HPK.Errors}} open{{end}}>
+  <summary class="hpk-head">
+    <span class="hpk-title">HeaderProtectionKey</span>
+    <span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span>
+  </summary>
+  <div class="hpk-row">
   <div class="hpk-info">
-    <div class="hpk-head">
-      <h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>
-      <span class="badge {{if .HPKSet}}badge-ok{{else}}badge-off{{end}}">{{if .HPKSet}}{{t "server.hpk.status_set"}}{{else}}{{t "server.hpk.status_unset"}}{{end}}</span>
-    </div>
     <details class="hpk-risk">
       <summary>{{t "server.hpk.risk"}}</summary>
       <p class="field-hint">{{t "server.hpk.warning"}}</p>
@@ -288,7 +289,8 @@
       <button class="btn btn-destructive btn-sm" type="submit">{{t "server.hpk.regenerate"}}</button>
     </form>
   </div>
-</section>
+  </div>
+</details>
 
 <details class="disclosure card diag-details" id="server-diagnostics">
   <summary>{{t "server.diag.title"}}</summary>

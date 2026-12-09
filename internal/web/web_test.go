@@ -1471,7 +1471,7 @@ func TestClientsPageStates(t *testing.T) {
 			`<span title="203.0.113.7:55424">203.0.113.7</span>`,
 			i18n.T(i18n.LangRU, "clients.allowed_ips"),
 		})
-		// Per-row delete lives in the delivery cell, not in the manage body.
+		// Per-row delete is separated from routine export actions.
 		mustContain(t, "clients/row-delete", html, []string{
 			`<details class="row-delete-disclosure">`,
 			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`,
@@ -1479,12 +1479,15 @@ func TestClientsPageStates(t *testing.T) {
 			`aria-label="Удалить alice"`,
 			`title="Удалить alice"`,
 		})
-		// Структурное размещение: форма удаления — внутри .row-delivery и вне
+		// Delete lives in management, outside
 		// массовой формы (нельзя вкладывать формы, а bulk не должен её содержать).
 		rowDeleteForm := `<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`
 		delivery := extractTagBlock(t, html, `class="row-delivery"`, "</div>")
-		if !strings.Contains(delivery, rowDeleteForm) {
-			t.Error("row delete form must live inside .row-delivery")
+		if strings.Contains(delivery, rowDeleteForm) {
+			t.Error("row delete must not sit beside export actions")
+		}
+		if !strings.Contains(html, `class="manage-delete"`) {
+			t.Error("management must contain a separate delete action")
 		}
 		bulkAt := strings.Index(html, `id="clients-bulk"`)
 		bulkEnd := -1
@@ -3219,11 +3222,11 @@ func TestSettingsCompactLayout(t *testing.T) {
 		t.Errorf("settings field grids = %d, want 3 (account + two monitoring fieldsets)", n)
 	}
 
-	// Порядок секций сохранён: account → appearance → monitoring → backup →
+	// Appearance first, then account → monitoring → backup →
 	// restore → versions.
 	order := []string{
-		`class="settings-section settings-account"`,
 		`class="settings-section settings-appearance"`,
+		`class="settings-section settings-account"`,
 		`class="settings-section settings-span settings-monitoring"`,
 		`class="settings-section settings-span settings-backup"`,
 		`class="danger-zone settings-section settings-span settings-restore"`,
@@ -4513,8 +4516,7 @@ func TestServerReadinessCompactLocalizedLabels(t *testing.T) {
 	}
 }
 
-// TestServerHPKSeparateSection — P4: HeaderProtectionKey живёт в отдельной
-// видимой секции ниже Advanced (не внутри <details>), а диагностика — внизу
+// TestServerHPKSeparateSection — HPK has its own disclosure below Advanced; diagnostics stay at the bottom
 // страницы после неё.
 func TestServerHPKSeparateSection(t *testing.T) {
 	html := renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU))
@@ -4541,7 +4543,7 @@ func TestServerHPKSeparateSection(t *testing.T) {
 		t.Error("diagnostics must follow the HPK section at the bottom of the page")
 	}
 	mustContain(t, "server/hpk-separate", html, []string{
-		`<section class="hpk-row" id="hpk-section"`,
+		`<details class="hpk-section disclosure" id="hpk-section"`,
 		`id="hpk-form"`, `type="checkbox" name="confirm" value="regenerate" required`,
 		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
 		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
@@ -4960,11 +4962,11 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 		return rest
 	}
 
-	// Иконочный режим: подписи скрыты clip-техникой (остаются доступным именем).
+	// Narrow phone navigation keeps readable labels below icons.
 	block519 := mediaBlock(0, "@media (max-width: 519px)")
-	for _, want := range []string{".nav-label", "clip: rect(0 0 0 0)", ".nav-item"} {
+	for _, want := range []string{".nav-label", "white-space: normal", "flex-direction: column", ".nav-item"} {
 		if !strings.Contains(block519, want) {
-			t.Errorf("519px icon-only block lacks %q", want)
+			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
 	}
 	// Старый порог 379px больше не управляет подписями навигации.
@@ -5758,7 +5760,7 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
 		".form-error, .flash, .callout, .empty-state {\n  border-width: 1px;\n  border-left-width: 3px;\n  border-style: solid;\n  border-radius: var(--radius-sm);\n  padding: 7px 10px;\n}",
 		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
-		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: space-between;\n  align-items: center; gap: 2px;\n}",
+		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: start;\n  align-items: center; gap: 8px;\n}",
 		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
 		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
 		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",

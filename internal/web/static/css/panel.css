@@ -1012,6 +1012,8 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .settings-section .section-desc { margin-top: 3px; font-size: 11px; line-height: 1.4; }
 .settings-section .form { gap: 9px; }
+.settings-disclosure > summary, .chart-details > summary { cursor: pointer; min-height: 28px; padding-block: 4px; font-size: var(--type-xs); }
+.settings-disclosure[open] > summary { margin-bottom: 8px; }
 .settings-section .field { gap: 4px; }
 .settings-section .field-label { font-size: 11px; }
 .settings-section .field-hint { margin-top: 0; font-size: 10px; line-height: 1.4; }
@@ -1188,20 +1190,10 @@ summary.btn::-webkit-details-marker { display: none; }
   .clients-count { margin-left: 0; }
 }
 
-/* Узкие экраны: иконки без визуальных подписей, доступные имена остаются.
-   Ниже ~520px пять вкладок обрезают подписи («Кли…», «Сер…», «Мон…»),
-   поэтому порог переведён с 379px на 519px; 520–639px — подписи целиком. */
+/* Narrow phones: stack labels under icons instead of hiding navigation names. */
 @media (max-width: 519px) {
-  .nav-label {
-    position: absolute;
-    width: 1px; height: 1px;
-    padding: 0; margin: -1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  .nav-item { gap: 0; padding: 10px 4px; }
+  .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
+  .nav-label { font-size: 11px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 }
 
 /* Совсем узкие: имя аккаунта ужимается, чтобы строка бренда не переполнялась. */
@@ -1278,6 +1270,8 @@ summary.btn::-webkit-details-marker { display: none; }
   vertical-align: middle;
 }
 .event-warning .event-sev::before { background: var(--warn); }
+.event-warning .event-sev, .event-error .event-sev { font-weight: 650; }
+.dash-online-link, .mon-client-link { text-decoration: underline; text-underline-offset: 3px; }
 .event-error .event-sev::before { background: var(--err); }
 .event-msg { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 .system-facts { margin-top: 10px; }
@@ -1607,6 +1601,9 @@ summary.btn::-webkit-details-marker { display: none; }
   display: flex; flex-direction: column; gap: 7px;
 }
 .clients-grid { min-width: 0; }
+.clients-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.clients-actions .create-client:not([open]) { width: auto; }
+.bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .clients-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
 }
@@ -1853,6 +1850,15 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .row-manage[open] .manage-mark { transform: rotate(225deg); }
 .manage-label { display: none; }
+.manage-delete { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 8px; }
+.manage-delete .row-delete { gap: 6px; padding: 4px 8px; min-height: 28px; }
+.manage-delete .row-delete-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+@media (min-width: 1024px) {
+  .clients-panel { --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 214px; }
+  .row-delivery { padding-right: 98px; }
+  .row-manage > summary { width: 94px; }
+  .manage-label { display: inline; }
+}
 .manage-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1901,8 +1907,8 @@ summary.btn::-webkit-details-marker { display: none; }
 .server-chips {
   grid-column: 1; display: grid;
   grid-template-columns: repeat(4, max-content);
-  justify-content: space-between;
-  align-items: center; gap: 2px;
+  justify-content: start;
+  align-items: center; gap: 8px;
 }
 .server-chip {
   display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 1px;
@@ -1962,6 +1968,9 @@ summary.btn::-webkit-details-marker { display: none; }
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 6px 10px;
 }
+.hpk-section { border-top: 1px solid var(--border); padding-top: 8px; }
+.hpk-section > summary { min-height: 32px; cursor: pointer; }
+.hpk-section[open] > summary { margin-bottom: 8px; }
 .hpk-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
@@ -2111,6 +2120,9 @@ summary.btn::-webkit-details-marker { display: none; }
     display: inline-flex; align-items: center; justify-content: center;
   }
   .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
+  .manage-delete .row-delete { min-width: 44px; min-height: 44px; }
+  #clients-search { flex: 1 0 100%; min-width: 0; }
+  #clients-filter, #clients-sort { flex: 1 1 130px; min-width: 0; }
   .qr-thumb img { width: 24px; height: 24px; }
   .row-manage > summary {
     position: static; width: auto; height: auto;

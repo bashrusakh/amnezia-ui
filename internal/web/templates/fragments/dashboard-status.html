@@ -8,7 +8,7 @@
     </span>
     <span class="dash-strip-item" title="{{t "dash.clients_total_enabled" .Clients.Total .Clients.Active}}">
       <span class="dash-strip-label">{{t "monitoring.online"}}</span>
-{{if .Clients.RuntimeOK}}      <span class="dash-strip-value mono">{{.Clients.Online}} / {{.Clients.Total}}</span>
+{{if .Clients.RuntimeOK}}      <a class="dash-strip-value mono dash-online-link" href="/clients?status=online" aria-label="{{t "clients.filter_online"}}: {{.Clients.Online}} / {{.Clients.Total}}">{{.Clients.Online}} / {{.Clients.Total}}</a>
 {{else}}      <span class="dash-strip-muted">{{t "monitoring.no_poll"}}</span>
 {{end}}    </span>
     <span class="dash-strip-item dash-strip-rates">

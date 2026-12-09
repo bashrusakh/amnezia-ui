@@ -332,6 +332,8 @@ var catalogEN = map[string]string{
 	"server.title":    "Server",
 	"server.sub":      "Server and AWG parameters",
 	"server.basic":    "Basic settings",
+	"server.apply_basic": "Apply basic settings",
+	"server.apply_advanced": "Apply advanced settings",
 	"server.advanced": "Advanced AWG 3.x",
 
 	"server.field.listen_port": "UDP port",
@@ -405,7 +407,8 @@ var catalogEN = map[string]string{
 	"monitoring.title":               "Monitoring",
 	"monitoring.sub":                 "Traffic, who consumes it, and who is offline",
 	"monitoring.speed":               "Current speed",
-	"monitoring.history":             "Short history",
+	"monitoring.history":             "Network traffic",
+	"monitoring.history_details":     "Chart details",
 	"monitoring.handshake":           "Handshake",
 	"monitoring.empty":               "Data will appear here.",
 	"monitoring.runtime_off":         "AWG polling is unavailable: status and traffic are unknown.",

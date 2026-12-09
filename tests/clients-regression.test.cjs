@@ -70,13 +70,14 @@ function harness(initialRows, runtime = '1') {
   const selectVisible = new Element();
   selectVisible.hidden = true;
   const bulkForm = new Element();
+  const bulkActions = new Element();
   const buttons = [new Element(), new Element()];
   buttons.forEach((btn) => { btn.attrs = { name: 'action' }; });
   bulkForm.querySelectorAll = () => buttons;
   const ids = {
     'clients-roster': roster, 'clients-search': search, 'clients-filter': filter,
     'clients-sort': sort, 'clients-count': count, 'clients-no-match': noMatch,
-    'clients-all': selectAll, 'clients-bulk': bulkForm,
+    'clients-all': selectAll, 'clients-bulk': bulkForm, 'clients-bulk-actions': bulkActions,
     'clients-select-visible': selectVisible,
     'clients-selected': selected,
   };
@@ -85,7 +86,7 @@ function harness(initialRows, runtime = '1') {
     addEventListener() {},
   };
   vm.runInNewContext(script, { document, window: {}, navigator: {} });
-  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons };
+  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, bulkActions };
 }
 
 const record = (id, fields = {}) => ({
@@ -177,13 +178,18 @@ test('script-managed bulk selection controls appear with a truthful initial coun
   assert.equal(h.selectVisible.hidden, false);
   assert.equal(h.selected.hidden, false);
   assert.equal(h.selected.textContent, '0 selected');
+  assert.equal(h.bulkActions.hidden, true);
   h.rows[1].checkbox.checked = true;
   h.roster.dispatch('change', h.rows[1].checkbox);
   assert.equal(h.selected.textContent, '1 selected');
+  assert.equal(h.bulkActions.hidden, false);
   h.selectAll.checked = true;
   h.selectAll.dispatch('change');
   assert.deepEqual(h.roster.children.filter((r) => r.checkbox.checked).map((r) => r.getAttribute('data-name')), ['one', 'two']);
   assert.equal(h.selected.textContent, '2 selected');
+  h.selectAll.checked = false;
+  h.selectAll.dispatch('change');
+  assert.equal(h.bulkActions.hidden, true);
 });
 
 test('runtime-off online/offline filters never claim unknown states are offline', () => {

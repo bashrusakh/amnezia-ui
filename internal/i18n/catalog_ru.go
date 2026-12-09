@@ -333,6 +333,8 @@ var catalogRU = map[string]string{
 	"server.title":    "Сервер",
 	"server.sub":      "Параметры сервера и AWG",
 	"server.basic":    "Основные параметры",
+	"server.apply_basic": "Применить основные",
+	"server.apply_advanced": "Применить расширенные",
 	"server.advanced": "Advanced AWG 3.x",
 
 	"server.field.listen_port": "UDP-порт",
@@ -406,7 +408,8 @@ var catalogRU = map[string]string{
 	"monitoring.title":               "Мониторинг",
 	"monitoring.sub":                 "Трафик, кто его потребляет и кто офлайн",
 	"monitoring.speed":               "Текущая скорость",
-	"monitoring.history":             "Короткая история",
+	"monitoring.history":             "Сетевой трафик",
+	"monitoring.history_details":     "Параметры графика",
 	"monitoring.handshake":           "Handshake",
 	"monitoring.empty":               "Данные появятся здесь.",
 	"monitoring.runtime_off":         "Опрос AWG недоступен: статусы и трафик неизвестны.",

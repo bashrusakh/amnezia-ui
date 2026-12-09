@@ -6,9 +6,6 @@
 {{$hasClients := gt (len .Clients) 0}}
 <header class="page-head">
   <h1>{{t "clients.title"}}</h1>
-  <div class="page-actions">
-    <a class="btn btn-sm" href="/clients/zip" download="amnezia-clients.zip" data-export="zip" data-filename="amnezia-clients.zip">{{t "clients.export_zip"}}</a>
-  </div>
 </header>
 
 {{if not $rt}}<div class="callout">{{t "clients.runtime_off"}}</div>{{end}}
@@ -18,6 +15,7 @@
 
   <noscript><p class="state-note">{{t "clients.no_js"}}</p></noscript>
 
+  <div class="clients-actions">
   <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
     <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
     <form class="form" method="post" action="/clients">
@@ -35,6 +33,8 @@
       <button class="btn btn-primary btn-sm" type="submit">{{t "clients.create_submit"}}</button>
     </form>
   </details>
+    <a class="btn btn-sm" href="/clients/zip" download="amnezia-clients.zip" data-export="zip" data-filename="amnezia-clients.zip">{{t "clients.export_zip"}}</a>
+  </div>
 
   <div class="clients-toolbar">
     <input class="input" type="search" id="clients-search" placeholder="{{t "clients.search_placeholder"}}" aria-label="{{t "clients.search_label"}}" autocomplete="off">
@@ -71,15 +71,17 @@
       <input type="checkbox" id="clients-all" form="clients-bulk" aria-label="{{t "clients.select_visible"}}">
       <span class="bulk-label">{{t "clients.select_visible"}}</span>
     </label>
+    <span class="bulk-selected" id="clients-selected" aria-live="polite" data-count-tpl="{{t "clients.selected"}}" hidden>{{t "clients.selected" 0}}</span>
+    <div class="bulk-actions" id="clients-bulk-actions">
     <button class="btn btn-sm" type="submit" name="action" value="enable">{{t "clients.enable"}}</button>
     <button class="btn btn-sm" type="submit" name="action" value="disable">{{t "clients.disable"}}</button>
-    <span class="bulk-selected" id="clients-selected" aria-live="polite" data-count-tpl="{{t "clients.selected"}}" hidden>{{t "clients.selected" 0}}</span>
     <details class="bulk-danger">
       <summary class="btn btn-sm btn-destructive">{{t "clients.delete"}}</summary>
       <div class="bulk-danger-body">
         <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}">{{t "clients.delete"}}</button>
       </div>
     </details>
+    </div>
   </form>
 
   <div class="clients-grid" id="clients-table" role="table" aria-label="{{t "clients.list_title"}}">
@@ -168,12 +170,6 @@
             <img src="/clients/{{.ID}}/qr" alt="" width="22" height="22" loading="lazy">
           </a>
           <a class="btn btn-sm" href="/clients/{{.ID}}/vpn" data-vpn="/clients/{{.ID}}/vpn" aria-label="{{t "clients.export_vpn"}} {{.Name}}" title="{{t "clients.export_vpn"}}"><span class="mono" aria-hidden="true">vpn</span></a>
-          <details class="row-delete-disclosure">
-            <summary class="btn btn-sm btn-destructive row-delete" aria-label="{{t "clients.delete"}} {{.Name}}" title="{{t "clients.delete"}} {{.Name}}"><span class="ic ic-trash" aria-hidden="true"></span></summary>
-            <form class="row-delete-form" method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}">
-              <button class="btn btn-sm btn-destructive row-delete-confirm" type="submit">{{t "clients.delete"}} {{.Name}}</button>
-            </form>
-          </details>
         </div>
       </div>
 
@@ -181,7 +177,7 @@
            this full-width disclosure to the actions cell for AT while the
            body stays below the compact grid. -->
       <details class="row-manage disclosure"{{if or $edit $limEdit $quotaEdit}} open{{end}} id="manage-{{.ID}}">
-        <summary aria-label="{{t "clients.manage"}} {{.Name}}"><span class="manage-mark" aria-hidden="true"></span><span class="manage-label" aria-hidden="true">{{t "clients.manage"}}</span><span class="sr-only">{{t "clients.manage"}} {{.Name}}</span></summary>
+        <summary aria-label="{{t "clients.manage"}} {{.Name}}" title="{{t "clients.manage"}} {{.Name}}"><span class="manage-mark" aria-hidden="true"></span><span class="manage-label" aria-hidden="true">{{t "clients.manage"}}</span><span class="sr-only">{{t "clients.manage"}} {{.Name}}</span></summary>
         <div class="manage-body">
           <section class="manage-block">
             <div class="manage-block-head">
@@ -262,7 +258,15 @@
               <dd class="mono">{{if .AllowedIPs}}{{.AllowedIPs}}{{else}}—{{end}}</dd>
             </dl>
           </section>
-
+          <div class="manage-delete">
+          <details class="row-delete-disclosure">
+            <summary class="btn btn-sm btn-destructive row-delete" aria-label="{{t "clients.delete"}} {{.Name}}" title="{{t "clients.delete"}} {{.Name}}"><span class="ic ic-trash" aria-hidden="true"></span><span>{{t "clients.delete"}}</span></summary>
+            <form class="row-delete-form" method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}">
+              <noscript><p class="field-hint">{{t "clients.delete_confirm" .Name}}</p></noscript>
+              <button class="btn btn-sm btn-destructive row-delete-confirm" type="submit">{{t "clients.delete"}} {{.Name}}</button>
+            </form>
+          </details>
+          </div>
         </div>
       </details>
     </li>

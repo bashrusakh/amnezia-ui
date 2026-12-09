@@ -23,6 +23,7 @@
   var selectAll = document.getElementById('clients-all');
   var selectVisible = document.getElementById('clients-select-visible');
   var bulkForm = document.getElementById('clients-bulk');
+  var bulkActions = document.getElementById('clients-bulk-actions');
   var selectedOut = document.getElementById('clients-selected');
   var exportError = document.getElementById('export-error');
   var bulkButtons = bulkForm
@@ -104,6 +105,13 @@
     }
     applyCountTpl(selectedOut, checked, checked);
     bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
+    if (bulkActions) {
+      bulkActions.hidden = checked === 0;
+      if (checked === 0) {
+        var danger = bulkActions.querySelector('details');
+        if (danger) danger.open = false;
+      }
+    }
   }
 
   function applyFilters() {
@@ -431,10 +439,31 @@
   /* ---------- 9. Инициализация: сортировка по умолчанию + первый расчёт
      счётчиков/выбора ---------- */
 
+  function openClientFromHash() {
+    if (typeof location === 'undefined' || !/^#manage-[a-f0-9]{16}$/.test(location.hash)) return;
+    var details = document.getElementById(location.hash.slice(1));
+    if (!details) return;
+    var row = details.closest('[data-client-row]');
+    if (row && row.hidden) {
+      if (search) search.value = '';
+      if (filter) filter.value = 'all';
+      applyFilters();
+    }
+    details.open = true;
+    if (details.scrollIntoView) details.scrollIntoView({block: 'nearest'});
+  }
+
+  if (typeof location !== 'undefined' && typeof URLSearchParams === 'function' &&
+      filter && attr(roster, 'data-runtime') === '1' &&
+      new URLSearchParams(location.search).get('status') === 'online') {
+    filter.value = 'online';
+  }
   applySort((sortSel && sortSel.value) || 'created-desc');
   // These controls depend on script-maintained state; reveal only after the
   // first calculation below has produced a truthful selection count.
   applyFilters();
   if (selectVisible) selectVisible.hidden = false;
   if (selectedOut) selectedOut.hidden = false;
+  openClientFromHash();
+  if (window.addEventListener) window.addEventListener('hashchange', openClientFromHash);
 })();
