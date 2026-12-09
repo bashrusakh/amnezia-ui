@@ -276,7 +276,7 @@ Rules/clarifications:
 
 **Firewall idempotency:** a restart performs ONLY `awg-quick down/up` and does not touch `start.sh`/`iptables`. The official 8 rules (6 filter + 2 nat) remain identical and are not duplicated — `iptables -A` in the official `start.sh` is not idempotent, while `upstream/awg/*` is unchanged (byte-for-byte). Proof — e2e: 8 rules before and after an MTU change, client peers intact (`.conf` byte-for-byte).
 
-**Stage 5 hook (§16.7):** `server.Options.AfterRestart` — an empty call site after a successful interface recreation (currently `nil`, `tc` is not implemented); a hook failure does not roll back applied settings but writes the event `server_apply_failed` (detail `after_restart_hook`).
+**Traffic limits after restart:** `server.Options.AfterRestart` invokes `traffic.RestoreAfterRestart`; a hook failure does not roll back applied settings but writes `server_apply_failed` (detail `after_restart_hook`). See §13.3 for restoration behavior.
 
 **Subnet policy:** changing the NETWORK/prefix length is rejected (`err.server.subnet_locked`): the container's firewall rules contain a subnet literal substituted at image build time (integration-decisions §2/§5), and `start.sh` cannot be changed/repeated. Only the server address can be changed **within the same subnet** (`10.8.1.0/24 → 10.8.1.1/24`) — the host part is excluded from allocation by the client allocator.
 
