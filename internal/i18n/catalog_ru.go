@@ -115,6 +115,7 @@ var catalogRU = map[string]string{
 	"err.server.dns":            "DNS: укажите от одного до двух IP-адресов через запятую.",
 	"err.server.endpoint":       "Endpoint: хост или хост:порт, например vpn.example.com:55424.",
 	"err.server.required":       "Параметр обязателен: укажите явное значение (например 0 или off).",
+	"err.server.compatibility_ack": "Подтвердите изменение S1–S4 или H1–H4: ранее выданные конфигурации потребуется обновить.",
 	"err.server.restart_ack":    "Изменение требует перезапуска интерфейса awg0: подтвердите применение.",
 	"err.server.jc":             "Jc: целое число от 0 до 128.",
 	"err.server.junk_size":      "Jmin/Jmax: целое число от 0 до 1280, при этом Jmin ≤ Jmax.",
@@ -336,7 +337,7 @@ var catalogRU = map[string]string{
 
 	"server.field.listen_port": "UDP-порт",
 	"server.field.address":     "VPN subnet (адрес сервера)",
-	"server.hint.listen_port":  "Применяется к живому интерфейсу без перезапуска; порт публикации Docker-контейнера остаётся прежним.",
+	"server.hint.listen_port":  "При смене порта обновите публикацию UDP в Docker и Endpoint клиентов; иначе подключения могут перестать работать.",
 	"server.hint.address":      "Формат a.b.c.d/n. Менять можно только адрес сервера внутри текущей подсети: сеть и длина префикса закреплены правилами firewall контейнера.",
 	"server.hint.mtu":          "Пусто — значение по умолчанию awg-quick; иначе целое от 576 до 9000. Требует перезапуска интерфейса.",
 	"server.hint.dns":          "Один или два IP-адреса через запятую; попадает в клиентские конфигурации. Пусто — 8.8.8.8, 8.8.4.4.",
@@ -351,6 +352,7 @@ var catalogRU = map[string]string{
 	"server.config_hint":  "Секция [Interface] текущего awg0.conf: PrivateKey и HeaderProtectionKey показаны как (hidden).",
 	"server.config.empty": "Файл awg0.conf ещё не создан.",
 
+	"server.advanced.compatibility_ack": "Подтверждаю изменение S1–S4 или H1–H4: существующим клиентам потребуется обновить конфигурацию.",
 	"server.advanced_hint": "Расширенные параметры AWG 3.x применяются к живому интерфейсу через syncconf — без перезапуска.",
 	"server.group.junk":    "Junk и padding",
 	"server.group.headers": "Заголовки (H1–H4)",
