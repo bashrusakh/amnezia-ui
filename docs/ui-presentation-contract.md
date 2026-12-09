@@ -1,18 +1,6 @@
-# UI presentation contract v2 (redesign + compact/simplification passes)
+# UI presentation contract
 
-**Status:** documentation contract for the presentation layer after the redesign
-(P0–P4, polish), the compact pass ("dense operations console") and the
-simplification pass (visible Clients/Server hints removed, the visible quota
-flag replaced by bar tone, client deletion — per-row, bulk-popover —
-button-only, Dashboard — no traffic card). Dashboard metrics — **variant A
-(user decision 2026-12-09):** disk — a compact row in the section header,
-below it three cards CPU / RAM / Network. **Zone owner:**
-`internal/web/templates/*.html`,
-`internal/web/static/css/panel.css`, `internal/web/static/js/*.js`.
-The functional contract is [`templates-contract.md`](templates-contract.md)
-(binding): routes, methods, field names, redirects/flash, auth/sessions, domain.
-This document does not replace or change it. Compact-layout measurements and
-evidence boundaries — [`ui-measurements.md`](ui-measurements.md).
+The panel is a compact operations console. This document governs layout, visual hierarchy, states, accessibility and progressive enhancement in `internal/web`. The [functional contract](templates-contract.md) owns routes, forms, sessions and domain behavior. [Verification and measurements](ui-measurements.md) records evidence; historical measurements cited below refer to its linked archive, not current validation.
 
 ## 1. Scope and authority
 
@@ -969,8 +957,8 @@ remains only for the group legend and the versions' `.kv dt`. Document height �
    `current_password`/`new_password`/`confirm_password`, matching `autocomplete`).
 2. **Appearance and language** — the segmented theme switcher
    (`.segmented`, buttons `name="theme" value="light|dark|system"` with
-   `aria-pressed`; with JS — immediate cookie + `data-theme` + fetch
-   `POST /settings/theme`, without JS — a regular POST) and language selection
+   `aria-pressed`; with JS — immediate cookie + `data-theme`, without JS — a regular
+   `POST /settings/theme`) and language selection
    (`POST /settings/lang`).
 3. **Monitoring and retention** — `POST /settings/monitoring`: the
    `Online threshold` field (sec), history retention and max points, event retention
