@@ -42,6 +42,7 @@ const (
 	FieldDNS        = "dns"
 	FieldEndpoint   = "endpoint"
 	FieldRestartAck = "restart_ack"
+	FieldCompatibilityAck = "compatibility_ack"
 )
 
 // Ошибки домена (классы контракта §11.2/§12).
@@ -145,6 +146,7 @@ const (
 	CodeEndpoint     = "err.server.endpoint"
 	CodeRequired     = "err.server.required"
 	CodeRestartAck   = "err.server.restart_ack"
+	CodeCompatibilityAck = "err.server.compatibility_ack"
 	CodeJC           = "err.server.jc"
 	CodeJunkSize     = "err.server.junk_size"
 	CodePadding      = "err.server.padding"
@@ -159,7 +161,7 @@ const (
 // AllValidationCodes — реестр ключей (тест паритета каталогов).
 var AllValidationCodes = []string{
 	CodePort, CodeAddress, CodeSubnetLock, CodeAddressInUse, CodeMTU, CodeDNS,
-	CodeEndpoint, CodeRequired, CodeRestartAck, CodeJC, CodeJunkSize, CodePadding,
+	CodeEndpoint, CodeRequired, CodeRestartAck, CodeCompatibilityAck, CodeJC, CodeJunkSize, CodePadding,
 	CodeSMin, CodeHeader, CodeRange, CodeToggle, CodeCPS, CodeHPKConfirm,
 }
 
