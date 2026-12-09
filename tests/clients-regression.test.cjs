@@ -59,6 +59,8 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   roster.children = rows.slice();
   rows.forEach((item) => { item.parentNode = roster; });
   const search = new Element();
+  search.focus = () => {};
+  const reset = new Element();
   const filter = new Element();
   filter.value = 'all';
   const sort = new Element();
@@ -71,14 +73,15 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   selectVisible.hidden = true;
   const bulkForm = new Element();
   const bulkActions = new Element();
-  const buttons = [new Element(), new Element()];
-  buttons.forEach((btn) => { btn.attrs = { name: 'action' }; });
+  const buttons = ['enable', 'disable', 'delete'].map(value => new Element({ name: 'action', value }));
+  const deleteButton = buttons[2];
+  deleteButton.attrs['data-confirm'] = 'Delete selected?';
   bulkForm.querySelectorAll = () => buttons;
   const ids = {
     'clients-roster': roster, 'clients-search': search, 'clients-filter': filter,
     'clients-sort': sort, 'clients-count': count, 'clients-no-match': noMatch,
     'clients-all': selectAll, 'clients-bulk': bulkForm, 'clients-bulk-actions': bulkActions,
-    'clients-select-visible': selectVisible,
+    'clients-select-visible': selectVisible, 'clients-reset': reset,
     'clients-selected': selected,
   };
   const management = {};
@@ -90,12 +93,51 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
     management[id] = details;
   });
   const listeners = {};
+  const documentEvents = {};
   const document = {
     getElementById(id) { return ids[id] || null; },
-    addEventListener() {},
+    addEventListener(type, fn) { (documentEvents[type] ||= []).push(fn); },
   };
-  vm.runInNewContext(script, { document, window: { addEventListener(type, fn) { listeners[type] = fn; } }, navigator: {}, location: initialLocation, URLSearchParams });
-  return { rows, roster, search, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, bulkActions, management, listeners, location: initialLocation };
+  function dispatchDocument(type, target, submitter) {
+    const ev = { target, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    for (const fn of documentEvents[type] || []) fn(ev);
+    return ev;
+  }
+  const location = { pathname: '/clients', ...initialLocation };
+  const history = {
+    state: { marker: 'keep' },
+    replaceState(state, title, url) {
+      this.state = state;
+      const match = /^(.*?)(\?[^#]*)?(#.*)?$/.exec(url);
+      location.pathname = match[1]; location.search = match[2] || ''; location.hash = match[3] || '';
+    },
+  };
+  const prompts = [], submissions = [];
+  let decision = false;
+  function submit(form, submitter) {
+    if (!dispatchDocument('submit', form, submitter).defaultPrevented) {
+      submissions.push(form === bulkForm
+        ? { action: submitter && submitter.getAttribute('value'), ids: rows.filter(r => r.checkbox.checked).map(r => r.getAttribute('data-name')) }
+        : { action: 'row-delete' });
+    }
+  }
+  bulkForm.hasAttribute = name => bulkForm.getAttribute(name) !== null;
+  bulkForm.requestSubmit = submitter => submit(bulkForm, submitter);
+  const rowForm = new Element({ 'data-confirm': 'Delete alice?' });
+  rowForm.tagName = 'FORM';
+  rowForm.hasAttribute = name => rowForm.getAttribute(name) !== null;
+  rowForm.requestSubmit = () => submit(rowForm);
+  const rowSummary = { parentElement: { querySelector: sel => sel === '.row-delete-form' ? rowForm : null } };
+  const bulkSummary = { parentElement: { querySelector: sel => sel === 'button[name="action"][value="delete"]' ? deleteButton : null } };
+  const click = (selector, node) => dispatchDocument('click', { closest: sel => sel === selector ? node : null });
+  vm.runInNewContext(script, { document, window: {
+    addEventListener(type, fn) { listeners[type] = fn; },
+    confirm(message) { prompts.push(message); return decision; },
+  }, navigator: {}, location, history, URLSearchParams });
+  return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons,
+    bulkActions, management, listeners, location, history, prompts, submissions,
+    rowForm, rowSummary, bulkForm, bulkSummary, deleteButton, click, submit,
+    decide(value) { decision = value; } };
 }
 
 const record = (id, fields = {}) => ({
@@ -235,4 +277,85 @@ test('monitoring client links open the matching management disclosure', () => {
   h.location.hash = '#manage-' + id;
   h.listeners.hashchange();
   assert.equal(h.management[id].open, true);
+});
+
+
+test('single delete confirmation: cancellation and acceptance use the actual document handlers', () => {
+  const h = harness([record('alice')]);
+  h.decide(false);
+  assert.equal(h.click('.row-delete-disclosure > summary', h.rowSummary).defaultPrevented, true);
+  assert.deepEqual(h.prompts, ['Delete alice?']);
+  assert.deepEqual(h.submissions, []);
+  h.decide(true);
+  assert.equal(h.click('.row-delete-disclosure > summary', h.rowSummary).defaultPrevented, true);
+  assert.deepEqual(h.prompts, ['Delete alice?', 'Delete alice?']);
+  assert.deepEqual(h.submissions, [{ action: 'row-delete' }]);
+  // Browser without requestSubmit: let native disclosure open, then guard submit.
+  h.rowForm.requestSubmit = undefined;
+  assert.equal(h.click('.row-delete-disclosure > summary', h.rowSummary).defaultPrevented, false);
+  h.decide(false);
+  h.submit(h.rowForm);
+  assert.equal(h.submissions.length, 1);
+  assert.equal(h.prompts.length, 3);
+});
+
+test('bulk delete confirmation submits only selected IDs, once, and never on cancellation', () => {
+  const h = harness([record('alice'), record('bob')]);
+  assert.equal(h.deleteButton.disabled, true);
+  assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, false);
+  assert.deepEqual(h.prompts, []);
+  h.rows[1].checkbox.checked = true;
+  h.roster.dispatch('change', h.rows[1].checkbox);
+  assert.equal(h.deleteButton.disabled, false);
+  h.decide(false);
+  assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, true);
+  assert.deepEqual(h.prompts, ['Delete selected?']);
+  assert.deepEqual(h.submissions, []);
+  h.decide(true);
+  assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, true);
+  assert.deepEqual(h.prompts, ['Delete selected?', 'Delete selected?']);
+  assert.deepEqual(h.submissions, [{ action: 'delete', ids: ['bob'] }]);
+  // Native fallback uses the actual submit button's click guard.
+  h.bulkForm.requestSubmit = undefined;
+  assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, false);
+  h.decide(false);
+  assert.equal(h.click('[data-confirm]', h.deleteButton).defaultPrevented, true);
+  assert.equal(h.submissions.length, 1);
+  h.decide(true);
+  if (!h.click('[data-confirm]', h.deleteButton).defaultPrevented) h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 4);
+  assert.deepEqual(h.submissions[1], { action: 'delete', ids: ['bob'] });
+});
+
+test('hash navigation closes only previous hash target, including back to an empty hash', () => {
+  const a = '0123456789abcdef', b = 'fedcba9876543210', c = '1111111111111111';
+  const h = harness([record('alice', { 'data-id': a }), record('bob', { 'data-id': b }), record('carol', { 'data-id': c })],
+    '1', { hash: '#manage-' + a, search: '' });
+  h.management[c].open = true;
+  h.location.hash = '#manage-' + b; h.listeners.hashchange();
+  assert.equal(h.management[a].open, false);
+  assert.equal(h.management[b].open, true);
+  assert.equal(h.management[c].open, true);
+  h.location.hash = '#manage-' + a; h.listeners.hashchange();
+  assert.equal(h.management[b].open, false);
+  assert.equal(h.management[a].open, true);
+  h.location.hash = ''; h.listeners.hashchange();
+  assert.equal(h.management[a].open, false);
+  assert.equal(h.management[c].open, true);
+});
+
+test('clearing online filter removes only its query parameter and keeps hash/history state', () => {
+  const id = '0123456789abcdef';
+  const h = harness([record('alice', { 'data-id': id }), record('bob', { 'data-online': '0' })],
+    '1', { hash: '#manage-' + id, search: '?status=online&keep=1' });
+  assert.equal(h.filter.value, 'online');
+  h.filter.value = 'all'; h.filter.dispatch('change');
+  assert.equal(h.location.search, '?keep=1');
+  assert.equal(h.location.hash, '#manage-' + id);
+  assert.equal(h.history.state.marker, 'keep');
+  h.filter.value = 'online'; h.filter.dispatch('change');
+  assert.equal(new URLSearchParams(h.location.search).get('status'), 'online');
+  h.reset.dispatch('click');
+  assert.equal(h.location.search, '?keep=1');
+  assert.equal(h.filter.value, 'all');
 });
