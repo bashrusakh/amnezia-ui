@@ -57,16 +57,7 @@ jobs:
           set -eu
           image="ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
           docker pull "$image"
-          docker run --rm --entrypoint /bin/sh "$image" -ec '
-            test -x /opt/amnezia/bin/awg-panel
-            test -x /opt/amnezia/start.sh
-            test -x /usr/local/bin/replace-vars
-            test -s /opt/amnezia/upstream/template.conf
-            test -s /opt/amnezia/upstream/configure_container.sh
-            code=0
-            /opt/amnezia/bin/awg-panel --help || code=$?
-            test "$code" = 2
-          '
+          sh scripts/ci-smoke-test.sh "$image"
       - name: Publish tested image tags
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
