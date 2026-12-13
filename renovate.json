@@ -2,5 +2,34 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "automerge": false,
+  "prConcurrentLimit": 5,
+  "packageRules": [
+    {
+      "matchDatasources": [
+        "golang-version"
+      ],
+      "rangeStrategy": "bump",
+      "groupName": "Go toolchain"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "golang"
+      ],
+      "groupName": "Go toolchain"
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/bashrusakh/amnezia-ui"
+      ],
+      "enabled": false
+    }
+  ],
+  "postUpdateOptions": [
+    "gomodTidy"
   ]
 }
