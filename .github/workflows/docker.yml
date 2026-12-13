@@ -4,6 +4,12 @@ on:
   push:
     branches: [master]
     tags: ["v*"]
+    paths-ignore:
+      - README.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - AGENTS.md
+      - 'docs/**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -30,11 +36,12 @@ jobs:
             type=raw,value=0.2.0,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+      - name: Build and stage image by digest
+        id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           # metadata-action derives a repository-level license label from the
           # repo LICENSE; the explicit label must stay after it so the later
           # duplicate --label wins and the composite license is advertised.
@@ -42,7 +49,27 @@ jobs:
             ${{ steps.meta.outputs.labels }}
             org.opencontainers.image.licenses=MIT AND GPL-2.0-only AND GPL-3.0-only
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
+      - name: Test staged image by digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
+          docker pull "$image"
+          sh scripts/ci-smoke-test.sh "$image"
+      - name: Publish tested image tags
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -eu
+          args=()
+          while IFS= read -r tag; do
+            [ -z "$tag" ] || args+=(--tag "$tag")
+          done <<< "$TAGS"
+          test "${#args[@]}" -gt 0
+          docker buildx imagetools create "${args[@]}" "ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
       - name: Make GHCR package public
         continue-on-error: true
         run: gh api --method PATCH /user/packages/container/amnezia-ui -f visibility=public
