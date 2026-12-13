@@ -10,7 +10,7 @@
 # =============================================================================
 
 # PROJECT: multi-stage builder; Go 1.26.0 (ТЗ §2.1)
-FROM golang:1.26.0-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 WORKDIR /src
 # PROJECT: go.mod/go.sum отдельным слоем — кэш модулей не сгорает на правках кода
 COPY go.mod go.sum ./
