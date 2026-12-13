@@ -1,6 +1,6 @@
 module amnezia-ui
 
-go 1.26.0
+go 1.27.5
 
 require (
 	github.com/alexedwards/scs/v2 v2.9.0
