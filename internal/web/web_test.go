@@ -1876,9 +1876,9 @@ func TestClientsRosterAccessibility(t *testing.T) {
 	// aria-owns attaches it to the actions cell in the accessibility tree.
 	mustContain(t, "clients/actions-and-manage-name", html, []string{
 		`role="cell" aria-label="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` alice" aria-owns="manage-0123456789abcdef"`,
-		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice">`,
+		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice" title="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice">`,
 		`<span class="sr-only">` + i18n.T(i18n.LangRU, "clients.manage") + ` alice</span>`,
-		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob">`,
+		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob" title="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob">`,
 	})
 }
 
