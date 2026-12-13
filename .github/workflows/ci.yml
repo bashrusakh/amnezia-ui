@@ -76,10 +76,18 @@ jobs:
 
   docker-build:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    # The publication workflow builds and tests the actual image on master pushes.
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
       - name: Build image without publishing
-        run: docker build --tag amnezia-ui:ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: amnezia-ui:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
