@@ -5,6 +5,7 @@ on:
     branches: [master]
     tags: ["v*"]
     paths-ignore:
+      - renovate.json
       - README.md
       - CHANGELOG.md
       - CONTRIBUTING.md
