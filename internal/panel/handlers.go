@@ -80,12 +80,32 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	}
 	items := make([]web.EventItem, 0, len(events))
 	lang := a.lang(r)
+	knownClients := make(map[string]bool, len(clients.Rows))
+	for _, row := range clients.Rows {
+		knownClients[row.Client.ID] = true
+	}
 	for _, ev := range events {
-		items = append(items, web.EventItem{
+		item := web.EventItem{
 			Ts:       ev.Ts,
 			Severity: ev.Severity,
 			Message:  eventMessage(lang, ev),
-		})
+		}
+		if ev.Severity == store.SeverityWarning || ev.Severity == store.SeverityError {
+			if ev.ClientID != "" && knownClients[ev.ClientID] {
+				item.ActionHref = "/clients#manage-" + ev.ClientID
+				item.ActionLabel = tText(lang, "clients.manage")
+			} else {
+				switch ev.Type {
+				case store.EventServerApplyFailed, store.EventConfigApplyFailed, store.EventPeerRuntimeDrift, store.EventPeerNotApplied:
+					item.ActionHref = "/server"
+					item.ActionLabel = tText(lang, "nav.server")
+				case store.EventBackupApplyFailed:
+					item.ActionHref = "/settings#settings-restore-form"
+					item.ActionLabel = tText(lang, "nav.settings")
+				}
+			}
+		}
+		items = append(items, item)
 	}
 
 	// Действующий endpoint: настройка store, иначе SERVER_ENDPOINT процесса

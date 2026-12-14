@@ -165,6 +165,8 @@ type EventItem struct {
 	Ts       time.Time
 	Severity string // info | warning | error
 	Message  string
+	ActionHref string
+	ActionLabel string
 }
 
 // ChartBucket — один столбец серверной мини-диаграммы (без JS). Height —

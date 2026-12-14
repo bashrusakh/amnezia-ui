@@ -51,6 +51,11 @@
   if (document.getElementById('dash-status') && window.htmx) {
     var savedFocusPath = null;
     var savedOpenPaths = [];
+    var lastDashboardSwap = Date.now();
+    // HTMX already bounds requests; mark an old snapshot stale independently.
+    window.setInterval(function () {
+      if (Date.now() - lastDashboardSwap >= 20000) setDashboardStale(true);
+    }, 1000);
 
     function swapTarget(ev) {
       var detail = (ev && ev.detail) || {};
@@ -72,14 +77,24 @@
         location.assign('/login?next=%2Fdashboard');
         return true;
       }
-      return raw.redirected || raw.status < 200 || raw.status >= 300;
+      if (raw.redirected || raw.status < 200 || raw.status >= 300 || typeof ctx.text !== 'string') return true;
+      try {
+        var doc = new DOMParser().parseFromString(ctx.text, 'text/html');
+        var root = doc.body.firstElementChild;
+        return doc.body.children.length !== 1 || !root || !root.classList.contains('dash-stack') ||
+          !root.querySelector('.dash-status-strip') || !root.querySelector('#dash-metrics-title') ||
+          !root.querySelector('#dash-events-title');
+      } catch (_) { return true; }
     }
 
     // HTMX 4 emits after:request before swapping even an HTTP error response.
     document.addEventListener('htmx:after:request', function (ev) {
       var ctx = ev && ev.detail && ev.detail.ctx;
       if (!ctx || !ctx.target || ctx.target.id !== 'dash-status') return;
-      setDashboardStale(dashboardResponseInvalid(ctx));
+      if (dashboardResponseInvalid(ctx)) {
+        setDashboardStale(true);
+        ev.preventDefault();
+      }
     });
 
     // Preserve the last good fragment; htmx:error covers fetch/transport failures.
@@ -146,6 +161,8 @@
     function onAfterSwap(ev) {
       var target = swapTarget(ev);
       if (!target) return;
+      lastDashboardSwap = Date.now();
+      setDashboardStale(false);
       for (var i = 0; i < savedOpenPaths.length; i++) {
         var d = findPath(target, savedOpenPaths[i]);
         if (d && d.tagName === 'DETAILS') d.open = true;
