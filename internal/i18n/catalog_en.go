@@ -17,6 +17,7 @@ var catalogEN = map[string]string{
 	"action.save":    "Save",
 	"action.close":   "Close",
 	"action.cancel":  "Cancel",
+	"action.pending": "Working…",
 	"lang.ru":        "Русский",
 	"lang.en":        "English",
 	"theme.label":    "Theme",

@@ -26,7 +26,7 @@
 
 <section class="card server-basic" id="server-basic" aria-labelledby="server-basic-title">
   <h2 class="sr-only" id="server-basic-title">{{t "server.basic"}}</h2>
-  <form class="form" method="post" action="/server/basic">
+  <form class="form" method="post" action="/server/basic" data-submit-pending="{{t "action.pending"}}">
     {{with fieldError .Basic.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
     <fieldset class="form-group">
@@ -89,7 +89,7 @@
 <details class="card adv-details" id="server-advanced"{{if .Advanced.Errors}} open{{end}}>
   <summary class="adv-summary">{{t "server.advanced"}}</summary>
   <p class="hint">{{t "server.advanced_hint"}}</p>
-  <form class="form" method="post" action="/server/advanced">
+  <form class="form" method="post" action="/server/advanced" data-submit-pending="{{t "action.pending"}}">
     {{with fieldError .Advanced.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
     <fieldset class="adv-group">
@@ -283,7 +283,7 @@
   </div>
   <div class="hpk-action">
     {{with fieldError .HPK.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-    <form id="hpk-form" class="hpk-form" method="post" action="/server/hpk">
+    <form id="hpk-form" class="hpk-form" method="post" action="/server/hpk" data-submit-pending="{{t "action.pending"}}">
       <label class="ack-row">
         <input type="checkbox" name="confirm" value="regenerate" required>
         <span>{{t "server.hpk.confirm_ack"}}</span>

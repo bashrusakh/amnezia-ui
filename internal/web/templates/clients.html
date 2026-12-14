@@ -18,7 +18,7 @@
   <div class="clients-actions">
   <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
     <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
-    <form class="form" method="post" action="/clients">
+    <form class="form" method="post" action="/clients" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
         <span class="field-label">{{t "field.name"}}</span>

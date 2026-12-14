@@ -18,6 +18,7 @@ var catalogRU = map[string]string{
 	"action.save":    "Сохранить",
 	"action.close":   "Закрыть",
 	"action.cancel":  "Отмена",
+	"action.pending": "Выполняется…",
 	"lang.ru":        "Русский",
 	"lang.en":        "English",
 	"theme.label":    "Тема",
