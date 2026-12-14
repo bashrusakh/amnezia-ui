@@ -32,6 +32,10 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Test Go cache policy
+        run: |
+          bash .github/scripts/go-ci-cache.test.sh
+          bash .github/scripts/go-docker-cache.test.sh
       - name: Classify changes
         id: diff
         shell: bash
@@ -93,11 +97,65 @@ jobs:
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         with:
           go-version-file: go.mod
+          cache: false
+      - name: Identify Go CI cache
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        id: go-ci-cache
+        env:
+          DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/go-ci-cache.sh key "$DEPS" >> "$GITHUB_OUTPUT"
+      - name: Restore Go CI cache
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        id: go-ci-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-ci-cache.outputs.mod }}
+            ${{ steps.go-ci-cache.outputs.build }}
+            .ci-go-cache/manifest
+          key: ${{ steps.go-ci-cache.outputs.key }}
+          restore-keys: |
+            ${{ steps.go-ci-cache.outputs.prefix }}-
+            ${{ steps.go-ci-cache.outputs.toolchain-prefix }}-
+      - name: Inspect restored Go CI cache
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        id: go-ci-plan
+        env:
+          MOD: ${{ steps.go-ci-cache.outputs.mod }}
+          BUILD: ${{ steps.go-ci-cache.outputs.build }}
+          PREFIX: ${{ steps.go-ci-cache.outputs.prefix }}
+          MATCHED: ${{ steps.go-ci-restore.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/go-ci-cache.sh plan "$MOD" "$BUILD" .ci-go-cache/manifest "$PREFIX" "$MATCHED" >> "$GITHUB_OUTPUT"
       - name: Run Go tests
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         env:
           GOTOOLCHAIN: local
         run: go test -race ./...
+      - name: Validate populated Go CI cache
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        id: go-ci-final
+        env:
+          MOD: ${{ steps.go-ci-cache.outputs.mod }}
+          BUILD: ${{ steps.go-ci-cache.outputs.build }}
+          NEEDS_SAVE: ${{ steps.go-ci-plan.outputs.needs-save }}
+          OLD_MODULES: ${{ steps.go-ci-plan.outputs.modules }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/go-ci-cache.sh finalize "$MOD" "$BUILD" .ci-go-cache/manifest "$NEEDS_SAVE" "$OLD_MODULES" >> "$GITHUB_OUTPUT"
+      - name: Save populated Go CI cache
+        if: ${{ needs.changes.outputs.skip_app != 'true' && steps.go-ci-final.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.go-ci-cache.outputs.mod }}
+            ${{ steps.go-ci-cache.outputs.build }}
+            .ci-go-cache/manifest
+          key: ${{ steps.go-ci-cache.outputs.key }}
       - uses: actions/setup-node@v7
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         with:
@@ -131,7 +189,16 @@ jobs:
       - uses: actions/checkout@v7
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
       - uses: docker/setup-buildx-action@v4
+        id: buildx
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
+      - name: Prepare Go Docker caches
+        id: go-cache
+        if: ${{ needs.changes.outputs.skip_app == 'false' }}
+        continue-on-error: true
+        uses: ./.github/actions/go-docker-cache
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          platform: amd64
       - name: Build image without publishing
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
         uses: docker/build-push-action@v7
@@ -139,11 +206,27 @@ jobs:
           context: .
           load: true
           tags: amnezia-ui:ci
-          cache-from: type=gha
+          build-args: |
+            GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
+            GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
+          cache-from: |
+            type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64
+            type=gha
           cache-to: type=gha,mode=max,ignore-error=true
       - name: Smoke-test image
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
         run: sh scripts/ci-smoke-test.sh amnezia-ui:ci
+      - name: Save populated Go Docker caches
+        if: ${{ steps.go-cache.outputs.needs-save == 'true' }}
+        continue-on-error: true
+        uses: ./.github/actions/go-docker-cache-save
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          platform: amd64
+          toolchain: ${{ steps.go-cache.outputs.toolchain }}
+          key: ${{ steps.go-cache.outputs.key }}
+          prefix: ${{ steps.go-cache.outputs.prefix }}
+
 
   publish-image:
     name: Publish tested image
@@ -164,6 +247,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: docker/setup-buildx-action@v4
+        id: buildx
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -178,20 +262,32 @@ jobs:
             type=raw,value=0.2.0,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
+      - name: Prepare Go Docker caches
+        id: go-cache
+        continue-on-error: true
+        uses: ./.github/actions/go-docker-cache
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          platform: amd64
       - name: Build and stage image by digest
         id: build
         uses: docker/build-push-action@v7
         with:
           context: .
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
+            GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
           # metadata-action derives a repository-level license label from the
           # repo LICENSE; the explicit label must stay after it so the later
           # duplicate --label wins and the composite license is advertised.
           labels: |
             ${{ steps.meta.outputs.labels }}
             org.opencontainers.image.licenses=MIT AND GPL-2.0-only AND GPL-3.0-only
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
+          cache-from: |
+            type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64
+            type=gha
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64,mode=max,ignore-error=true' || '' }}
       - name: Test staged image by digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -200,6 +296,16 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
           docker pull "$image"
           sh scripts/ci-smoke-test.sh "$image"
+      - name: Save populated Go Docker caches
+        if: ${{ steps.go-cache.outputs.needs-save == 'true' }}
+        continue-on-error: true
+        uses: ./.github/actions/go-docker-cache-save
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          platform: amd64
+          toolchain: ${{ steps.go-cache.outputs.toolchain }}
+          key: ${{ steps.go-cache.outputs.key }}
+          prefix: ${{ steps.go-cache.outputs.prefix }}
       - name: Publish tested image tags
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
