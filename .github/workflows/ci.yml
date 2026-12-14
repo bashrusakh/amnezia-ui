@@ -82,11 +82,11 @@ jobs:
         if: ${{ needs.changes.result != 'success' }}
         run: exit 1
       - uses: actions/checkout@v7
+      # Go web tests also invoke Node.js; install the pinned version once before both checks.
       - uses: actions/setup-node@v7
-        if: ${{ needs.changes.outputs.validate_config == 'true' }}
+        if: ${{ needs.changes.outputs.validate_config == 'true' || needs.changes.outputs.skip_app != 'true' }}
         with:
-          node-version: '26'
-          check-latest: true
+          node-version-file: .node-version
           package-manager-cache: false
       - name: Validate Renovate configuration
         if: ${{ needs.changes.outputs.validate_config == 'true' }}
@@ -156,11 +156,6 @@ jobs:
             ${{ steps.go-ci-cache.outputs.build }}
             .ci-go-cache/manifest
           key: ${{ steps.go-ci-cache.outputs.key }}
-      - uses: actions/setup-node@v7
-        if: ${{ needs.changes.outputs.skip_app != 'true' }}
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
       - name: Check JavaScript syntax
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         run: |
