@@ -4454,7 +4454,7 @@ func TestServerReadinessStates(t *testing.T) {
 			},
 			[]string{
 				i18n.T(i18n.LangRU, "server.ready.iface_ok"),
-				"down", // отсутствие опроса не объявляется обрывом
+				">down<", // отсутствие опроса не объявляется обрывом
 			}},
 		{"restart-required", true, true, "vpn.example.org", true,
 			[]string{i18n.T(i18n.LangRU, "server.ready.restart_required")},
