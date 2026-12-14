@@ -4,3 +4,7 @@
 # Container state and local environment files (contain private keys and secrets)
 /amnezia-data/
 /env
+
+# Local CI cache archives
+.ci-cache/
+.ci-go-cache/

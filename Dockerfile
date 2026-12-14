@@ -10,14 +10,51 @@
 # =============================================================================
 
 # PROJECT: multi-stage builder; Go 1.26.0 (ТЗ §2.1)
-FROM golang:1.27.5-alpine AS builder
+FROM golang:1.27.5-alpine AS go-toolchain
+ENV GOTOOLCHAIN=local
+RUN set -eu; \
+    go version > /tmp/go-toolchain; \
+    apk info -v >> /tmp/go-toolchain; \
+    sort /tmp/go-toolchain | sha256sum | cut -d ' ' -f 1 > /go-cache-toolchain; \
+    rm /tmp/go-toolchain
+
+FROM scratch AS go-cache-identity
+COPY --from=go-toolchain /go-cache-toolchain /toolchain
+
+FROM go-toolchain AS go-builder
 WORKDIR /src
 # PROJECT: go.mod/go.sum отдельным слоем — кэш модулей не сгорает на правках кода
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/awg-panel ./cmd/panel
+ARG GO_CACHE_SEED
+ARG GO_CACHE_TOOLCHAIN
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; \
+    key="$(cat /go-cache-toolchain)"; \
+    if [ -n "${GO_CACHE_TOOLCHAIN:-}" ]; then test "$GO_CACHE_TOOLCHAIN" = "$key"; fi; \
+    : "${GO_CACHE_SEED:-}"; \
+    export GOCACHE="/root/.cache/go-build/$key"; \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/awg-panel ./cmd/panel
+
+# Export populated cache mounts separately; never include them in the image.
+FROM go-toolchain AS go-cache-collect
+ARG GO_CACHE_SEED
+ARG GO_CACHE_TOOLCHAIN
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; \
+    key="$(cat /go-cache-toolchain)"; \
+    test "$GO_CACHE_TOOLCHAIN" = "$key"; \
+    test -n "$GO_CACHE_SEED"; \
+    mkdir -p /export/go-mod "/export/go-build/$key"; \
+    cp -a /go/pkg/mod/. /export/go-mod/; \
+    cp -a "/root/.cache/go-build/$key/." "/export/go-build/$key/"
+
+FROM scratch AS go-cache-export
+COPY --from=go-cache-collect /export/ /
 
 # UPSTREAM: строка 1 + фиксация digest базового образа на момент сборки (ТЗ §3.1)
 FROM amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd
@@ -100,7 +137,7 @@ RUN replace-vars /opt/amnezia/start.sh.upstream /opt/amnezia/awg-defaults.env \
  && rm -f /opt/amnezia/start.sh.upstream
 
 # PROJECT: Go-приложение — foreground process под dumb-init (ТЗ §3.3)
-COPY --from=builder /out/awg-panel /opt/amnezia/bin/awg-panel
+COPY --from=go-builder /out/awg-panel /opt/amnezia/bin/awg-panel
 
 # PROJECT: лицензии и сторонние уведомления в составе распространяемого образа
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/amnezia-ui/
