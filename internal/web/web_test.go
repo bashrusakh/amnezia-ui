@@ -5043,7 +5043,7 @@ func TestClientsVPNRequestLifecycleGuards(t *testing.T) {
 		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        setVPNStatus(vpnMsg('copied'), false);",
 		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        manualCopy();",
 		"on(vpnDialog, 'close', function () {\n    pendingVPN += 1;",
-		"fetch(url, { credentials: 'same-origin', cache: 'no-store' })",
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("VPN request lifecycle lacks guard %q", want)
@@ -5099,8 +5099,10 @@ let stage='start';
  // must neither replace displayed content nor initiate a clipboard write.
  stage='same-url'; open('/clients/a/vpn'); open('/clients/a/vpn');
  check(requests.length===2&&requests.every(r=>r.options.cache==='no-store'),'same-client requests/no-store');
+ check(copyButton.disabled===true,'copy enabled before link loaded');
  requests[1].resolve(response('vpn://new-endpoint')); await flush();
  check(linkField.value==='vpn://new-endpoint'&&clipboardCalls[0].text==='vpn://new-endpoint','new response not displayed/copied');
+ check(copyButton.disabled===false,'copy disabled after valid link');
  requests[0].resolve(response('vpn://old-endpoint')); await flush();
  check(linkField.value==='vpn://new-endpoint'&&clipboardCalls.length===1,'late old success replaced/copied');
  clipboardCalls[0].resolve(); await flush();

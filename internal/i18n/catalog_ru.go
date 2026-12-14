@@ -275,6 +275,8 @@ var catalogRU = map[string]string{
 	"clients.export_vpn":     "Ссылка vpn://",
 	"clients.export_zip":     "ZIP всех клиентов",
 	"clients.export_failed":  "Не удалось получить данные экспорта.",
+	"clients.export_loading": "Получаем конфигурацию…",
+	"clients.export_retry": "Повторить",
 	"clients.qr_hint":        "Отсканируйте код камерой телефона: Amnezia Client и AmneziaWG импортируют конфигурацию.",
 	"clients.vpn_hint":       "Ссылка для поля импорта официального Amnezia Client.",
 	"clients.vpn_link_label": "Строка ссылки",
