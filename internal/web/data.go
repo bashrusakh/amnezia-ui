@@ -74,6 +74,8 @@ type Flash struct {
 // Ошибки полей: token, username, password, confirm, "_form".
 type SetupData struct {
 	Base
+	RestoreWarnings bool
+	ApplyFailed bool
 	Token    string // сохранённое значение токена (пароли не сохраняются)
 	Username string
 	Errors   map[string]string
@@ -93,6 +95,7 @@ type LoginData struct {
 	// awg0 не применилась (303 → /login?restored=1&apply_failed=1; событие
 	// backup_apply_failed; контракт §15).
 	ApplyFailed bool
+	RestoreWarnings bool
 	Errors      map[string]string
 }
 
@@ -393,8 +396,7 @@ type BackupInfo struct {
 // мутаций. Errors — карта ошибок ИМЕННО этой формы (§5): "_form" — сообщение
 // над формой; значения уже переведены вызывающей стороной.
 type RestoreForm struct {
-	Confirm bool
-	Errors  map[string]string
+	Errors map[string]string
 }
 
 // SettingsMonitoringForm — POST /settings/monitoring (контракт §14).
@@ -480,6 +482,7 @@ type ServerData struct {
 type ErrorData struct {
 	Base
 	Status int // 404 | 500
+	RestoreIncomplete bool
 }
 
 // ---------- Monitoring (Этап 5, §10; контракт §14) ----------

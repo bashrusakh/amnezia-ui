@@ -21,7 +21,7 @@ func (a *App) handleSetupGet(w http.ResponseWriter, r *http.Request) {
 		a.notFound(w, r)
 		return
 	}
-	data := web.SetupData{Base: a.baseFor(r, web.PageSetup)}
+	data := web.SetupData{Base: a.baseFor(r, web.PageSetup), RestoreWarnings: r.URL.Query().Get("restore_warnings") == "1", ApplyFailed: r.URL.Query().Get("apply_failed") == "1"}
 	if err := a.site.RenderPage(w, http.StatusOK, web.PageSetup, a.lang(r), data); err != nil {
 		a.internalError(w, r, err)
 	}
@@ -148,6 +148,7 @@ func (a *App) handleLoginGet(w http.ResponseWriter, r *http.Request) {
 		ShowSetupHint: !a.bootstrapped.Load(),
 		Restored:      r.URL.Query().Get("restored") == "1",
 		ApplyFailed:   r.URL.Query().Get("apply_failed") == "1",
+		RestoreWarnings: r.URL.Query().Get("restore_warnings") == "1",
 	}
 	if err := a.site.RenderPage(w, http.StatusOK, web.PageLogin, a.lang(r), data); err != nil {
 		a.internalError(w, r, err)

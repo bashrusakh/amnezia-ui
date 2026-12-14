@@ -3082,15 +3082,17 @@ func TestSettingsBackupRestore(t *testing.T) {
 
 	t.Run("form-error", func(t *testing.T) {
 		d := base()
-		d.Backup.Restore.Confirm = true // echo чекбокса при отказе
 		d.Backup.Restore.Errors = map[string]string{
 			"_form": i18n.T(i18n.LangRU, "err.restore_invalid"),
 		}
 		form := extractForm(t, render(d), "/settings/restore")
+		if strings.Contains(form, `name="confirm" value="restore" checked`) {
+			t.Fatal("restore requires a fresh acknowledgement")
+		}
 		mustContain(t, "settings/backup-form-error", form, []string{
 			`role="alert"`,
 			i18n.T(i18n.LangRU, "err.restore_invalid"),
-			`name="confirm" value="restore" checked`, // ввод не теряется
+			`name="confirm" value="restore">`, // require fresh acknowledgement
 		})
 	})
 }

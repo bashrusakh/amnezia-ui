@@ -9,6 +9,8 @@
       <h1 class="auth-title">{{t "setup.title"}}</h1>
       <p class="sub">{{t "setup.sub"}}</p>
     </header>
+    {{if .ApplyFailed}}<div class="callout callout-warning" role="status">{{t "login.apply_failed_hint"}}</div>
+    {{else if .RestoreWarnings}}<div class="callout callout-warning" role="status">{{t "login.restore_warnings_hint"}}</div>{{end}}
     <form class="form" method="post" action="/setup">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">

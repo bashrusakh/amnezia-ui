@@ -101,7 +101,15 @@ func (a *App) bootstrapGate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		dest := "/setup"
+		if path == "/login" && r.URL.Query().Get("restored") == "1" {
+			if r.URL.Query().Get("apply_failed") == "1" {
+				dest += "?apply_failed=1"
+			} else if r.URL.Query().Get("restore_warnings") == "1" {
+				dest += "?restore_warnings=1"
+			}
+		}
+		http.Redirect(w, r, dest, http.StatusSeeOther)
 	})
 }
 

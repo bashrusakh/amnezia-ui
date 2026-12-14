@@ -205,7 +205,6 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 	p := a.preflightRestore(r)
 	if p.code != "" {
 		a.renderSettings(w, r, nil, web.RestoreForm{
-			Confirm: p.confirm,
 			Errors:  restoreErrs(a.lang(r), p.code),
 		}, a.monitoringFormValues())
 		return
@@ -222,14 +221,14 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 		a.confLock.Unlock()
 		// Честный отказ до применения архива: store не тронут, часть extras
 		// могла уже удалиться (остаточное окно, контракт §15); сессии живы.
-		a.internalError(w, r, err)
+		a.restoreIncomplete(w, r, err)
 		return
 	}
 	if err := backup.Restore(data, a.st, a.awgDir); err != nil {
 		a.confLock.Unlock()
 		// Остаточное окно backup.Restore (файлы/store частично новые);
 		// сессии ещё не погашены, retry идемпотентен (контракт §15).
-		a.internalError(w, r, err)
+		a.restoreIncomplete(w, r, err)
 		return
 	}
 
@@ -242,13 +241,13 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 	// перезапуска. Сбой шага — честный 500 при живых сессиях, retry идемпотентен.
 	if err := EnsureBootstrapToken(a.st, a.tokenPath, a.log); err != nil {
 		a.confLock.Unlock()
-		a.internalError(w, r, err)
+		a.restoreIncomplete(w, r, err)
 		return
 	}
 	adminFound, err := a.hasAdmin()
 	if err != nil {
 		a.confLock.Unlock()
-		a.internalError(w, r, err)
+		a.restoreIncomplete(w, r, err)
 		return
 	}
 	a.bootstrapped.Store(adminFound)
@@ -280,7 +279,9 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 	// Восстановление tc-цепочки существующим хуком AfterRestart (новой
 	// tc-logic нет); отказ не откатывает применённое — цепочку доделает тик
 	// ReconcileTC, событие tc_restore_failed пишет сам домен traffic.
+	warnings := false
 	if err := a.traffic.RestoreAfterRestart(ctx); err != nil {
+		warnings = true
 		a.log.Warn("restore: tc chain restore failed (tick will retry)",
 			"component", "panel", "operation", "restore", "result", "warn",
 			"error", err.Error())
@@ -289,6 +290,7 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 	// Реконсиляция peer ↔ конфиг (существующий механизм; берёт общий confMu
 	// сама — ПОСЛЕ снятия нашего lock). Дрейф-события пишет она сама.
 	if _, err := a.clients.Reconcile(ctx); err != nil {
+		warnings = true
 		a.log.Warn("restore: reconciliation failed",
 			"component", "panel", "operation", "restore", "result", "warn",
 			"error", err.Error())
@@ -311,7 +313,24 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 		"clients", detail)
 	// Все сессии погашены: flash невозможен → query-маркер без секретов;
 	// статичную подсказку на /login рисует пакет 6.2 по LoginData (§15).
-	http.Redirect(w, r, "/login?restored=1", http.StatusSeeOther)
+	dest := "/login?restored=1"
+	if warnings {
+		dest += "&restore_warnings=1"
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+// Once destructive restoration begins, an error cannot promise unchanged state.
+func (a *App) restoreIncomplete(w http.ResponseWriter, r *http.Request, err error) {
+	a.log.Error("restore incomplete", "component", "panel", "operation", "restore", "result", "error", "error", err.Error())
+	lang := a.lang(r)
+	if wantsHTML(r) {
+		data := web.ErrorData{Base: web.NewBase(web.PageError, lang, a.theme(r)), Status: http.StatusInternalServerError, RestoreIncomplete: true}
+		if renderErr := a.site.RenderPage(w, http.StatusInternalServerError, web.PageError, lang, data); renderErr == nil {
+			return
+		}
+	}
+	http.Error(w, tText(lang, "err.restore_incomplete"), http.StatusInternalServerError)
 }
 
 // dropExtraStateFiles — точная замена управляемого набора (контракт §15):
