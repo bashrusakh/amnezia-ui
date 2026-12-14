@@ -36,10 +36,17 @@ jobs:
         id: diff
         shell: bash
         env:
-          BASE_SHA: ${{ github.ref_type == 'tag' && '' || github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
           FULL_CI: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
         run: |
           set -eu
+          if [ "$PUBLISH_REQUESTED" = true ]; then
+            case "$GITHUB_REF" in
+              refs/heads/master|refs/tags/v*) ;;
+              *) echo 'Publication requires master or a version tag'; exit 1 ;;
+            esac
+          fi
           # Unknown history or an empty diff: validate config and run full CI.
           skip_app=true
           validate_config=false
@@ -166,10 +173,8 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
-          flavor: |
-            latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
+            type=raw,value=latest,enable={{is_default_branch}}
             type=raw,value=0.2.0,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
