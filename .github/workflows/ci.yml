@@ -354,7 +354,7 @@ jobs:
           # before moving mutable tags. Documentation-only advances are safe.
           current="$(bash .github/scripts/release-current.sh)"
           if [ "$GITHUB_REF" = refs/heads/master ] && [ "$current" != true ]; then
-            echo "Refusing stale master publication: $GITHUB_SHA (master $master_sha)"
+            echo "Refusing stale master publication: $GITHUB_SHA (newer image inputs on master)"
             exit 1
           fi
           args=()
