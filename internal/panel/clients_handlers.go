@@ -195,7 +195,7 @@ func (a *App) handleClientMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.client_updated"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, "/clients#manage-"+id, http.StatusSeeOther)
 }
 
 // renderClientMeta — страница с ошибками формы метаданных: сообщения уходят в
@@ -240,7 +240,7 @@ func (a *App) handleClientSetEnabled(enabled bool) http.HandlerFunc {
 			msg = "flash.client_enabled"
 		}
 		a.setFlash(r, "success", tText(lang, msg))
-		http.Redirect(w, r, "/clients", http.StatusSeeOther)
+		http.Redirect(w, r, "/clients#manage-"+id, http.StatusSeeOther)
 	}
 }
 
@@ -281,7 +281,23 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 	case len(res.Failed) > 0:
 		level = "warning"
 	}
-	a.setFlash(r, level, tText(lang, bulkFlashKey(res), len(res.Succeeded), res.Requested))
+	message := tText(lang, bulkFlashKey(res), len(res.Succeeded), res.Requested)
+	for i, id := range res.Failed {
+		name := id
+		if client, found, err := a.st.GetClient(id); err == nil && found {
+			name = client.Name + " (" + id + ")"
+		}
+		key := "err.apply_failed"
+		if i < len(res.FailedErrs) {
+			if errors.Is(res.FailedErrs[i], store.ErrClientNotFound) {
+				key = "clients.bulk_not_found"
+			} else if cause := envErrorKey(res.FailedErrs[i]); cause != "" {
+				key = cause
+			}
+		}
+		message += " • " + name + ": " + tText(lang, key)
+	}
+	a.setFlash(r, level, message)
 	http.Redirect(w, r, "/clients", http.StatusSeeOther)
 }
 

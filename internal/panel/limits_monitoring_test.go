@@ -296,8 +296,8 @@ func TestClientLimitsAndQuotaRoutes(t *testing.T) {
 	// Успех: 303 → /clients, store обновлён, flash.saved, событие limits_changed.
 	rec = e.do("POST", "/clients/"+id+"/limits",
 		url.Values{"down_mbps": {"5"}, "up_mbps": {"3"}}, sess)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/clients" {
-		t.Fatalf("limits POST = %d loc %q, want 303 /clients", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/clients#manage-"+id {
+		t.Fatalf("limits POST = %d loc %q, want 303 /clients#manage-ID", rec.Code, rec.Header().Get("Location"))
 	}
 	lim, ok, err := e.st.GetLimits(id)
 	if err != nil || !ok || lim.DownMbps != 5 || lim.UpMbps != 3 || !lim.Enabled || lim.ClassID == 0 {

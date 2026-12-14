@@ -248,6 +248,8 @@ var catalogEN = map[string]string{
 	"clients.delete":         "Delete",
 	"clients.delete_confirm": "Delete client “%s”? This cannot be undone.",
 	"clients.bulk_confirm":   "Delete the selected clients? This cannot be undone.",
+	"clients.bulk_confirm_count": "Delete %s selected clients? This cannot be undone.",
+	"clients.bulk_not_found": "Client no longer exists.",
 
 	"clients.search_label":       "Search",
 	"clients.search_placeholder": "Name, IP or notes",

@@ -86,6 +86,7 @@
     });
   }
 
+  var selectedCount = 0;
   function updateSelection() {
     var checked = 0;
     var visTotal = 0;
@@ -103,6 +104,7 @@
       selectAll.checked = visTotal > 0 && visChecked === visTotal;
       selectAll.indeterminate = visChecked > 0 && visChecked < visTotal;
     }
+    selectedCount = checked;
     applyCountTpl(selectedOut, checked, checked);
     bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
     if (bulkActions) {
@@ -262,6 +264,11 @@
     if (input && input.focus) input.focus();
   });
 
+  function confirmationText(button) {
+    var countText = attr(button, 'data-confirm-count');
+    return countText ? countText.replace('%d', String(selectedCount)) : (attr(button, 'data-confirm') || '');
+  }
+
   /* ---------- 5. Подтверждение удаления (необратимо, §4.1) ---------- */
 
   document.addEventListener('click', function (ev) {
@@ -281,13 +288,13 @@
       var deleteButton = bulkSummary.parentElement.querySelector('button[name="action"][value="delete"]');
       if (deleteButton && !deleteButton.disabled) {
         ev.preventDefault();
-        if (window.confirm(attr(deleteButton, 'data-confirm') || '')) bulkForm.requestSubmit(deleteButton);
+        if (window.confirm(confirmationText(deleteButton))) bulkForm.requestSubmit(deleteButton);
         return;
       }
     }
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-confirm]') : null;
     if (!el || el.tagName === 'FORM') return;
-    if (!window.confirm(attr(el, 'data-confirm') || '')) ev.preventDefault();
+    if (!window.confirm(confirmationText(el))) ev.preventDefault();
   });
   document.addEventListener('submit', function (ev) {
     var form = ev.target;
@@ -516,7 +523,34 @@
     }
   }
 
+  // Restore one-shot context only for a matching client mutation result.
+  var contextKey = 'amnezia.clients.mutation-context';
+  document.addEventListener('submit', function (ev) {
+    if (ev.defaultPrevented || typeof sessionStorage === 'undefined') return;
+    var action = attr(ev.target, 'action') || '';
+    var match = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/.exec(action);
+    if (!match) return;
+    try {
+      sessionStorage.setItem(contextKey, JSON.stringify({
+        id: match[1], search: search ? search.value : '', filter: filter ? filter.value : 'all',
+        sort: sortSel ? sortSel.value : 'created-desc'
+      }));
+    } catch (_) {}
+  });
+
   restoreOnlineQuery();
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(contextKey) || 'null');
+      sessionStorage.removeItem(contextKey);
+      if (saved && location.hash === '#manage-' + saved.id) {
+        if (search) search.value = saved.search;
+        if (filter && Array.from(filter.options).some(function (option) { return option.value === saved.filter && !option.disabled; })) filter.value = saved.filter;
+        if (sortSel && Array.from(sortSel.options).some(function (option) { return option.value === saved.sort; })) sortSel.value = saved.sort;
+        syncOnlineQuery();
+      }
+    } catch (_) {}
+  }
   applySort((sortSel && sortSel.value) || 'created-desc');
   // These controls depend on script-maintained state; reveal only after the
   // first calculation below has produced a truthful selection count.

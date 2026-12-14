@@ -43,7 +43,7 @@ func (a *App) handleClientLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.saved"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, "/clients#manage-"+id, http.StatusSeeOther)
 }
 
 // handleClientQuota — POST /clients/{id}/quota: поля quota_gb, period
@@ -61,7 +61,7 @@ func (a *App) handleClientQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.saved"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, "/clients#manage-"+id, http.StatusSeeOther)
 }
 
 // handleClientQuotaRestore — POST /clients/{id}/quota/restore: ручное
@@ -75,7 +75,7 @@ func (a *App) handleClientQuotaRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.client_enabled"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, "/clients#manage-"+id, http.StatusSeeOther)
 }
 
 // limitsError — единое правило классов ошибок трёх мутаций ограничений.
