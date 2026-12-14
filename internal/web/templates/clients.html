@@ -13,7 +13,7 @@
 <section class="clients-panel" aria-labelledby="clients-list-title">
   <h2 class="sr-only" id="clients-list-title">{{t "clients.list_title"}}</h2>
 
-  <noscript><p class="state-note">{{t "clients.no_js"}}</p></noscript>
+  <noscript><style>#clients-search,#clients-filter,#clients-sort{display:none}</style><p class="state-note">{{t "clients.no_js"}}</p></noscript>
 
   <div class="clients-actions">
   <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
@@ -106,7 +106,7 @@
         data-peer="{{if .PeerPresent}}1{{else}}0{{end}}"
         data-created="{{.CreatedAt.Unix}}"
         data-handshake="{{if .HandshakeOK}}{{.LastHandshake.Seconds}}{{else}}-1{{end}}"
-        data-rx="{{.RXBytes}}" data-tx="{{.TXBytes}}">
+        data-rx="{{.RXBytes}}" data-tx="{{.TXBytes}}" data-counters-ok="{{if .CountersOK}}1{{else}}0{{end}}">
       <div class="row-summary" role="presentation">
         <label class="row-check" role="cell">
           <input type="checkbox" form="clients-bulk" name="id" value="{{.ID}}" aria-label="{{t "clients.select_one"}} {{.Name}}">
@@ -158,7 +158,7 @@
               <span class="quota-full-value"><span>{{t "clients.quota_limit_bytes"}}:</span> <bdi>{{.Quota.LimitBytes}}</bdi></span>
             </details>
             <span class="quota-percent mono">{{.Quota.Percent}}%</span>
-{{if or .Quota.Warned .Quota.AutoDisabled}}              <span class="sr-only">{{if .Quota.Warned}}{{t "clients.quota_warned"}}. {{end}}{{if .Quota.AutoDisabled}}{{t "clients.quota_auto_disabled"}}{{end}}</span>
+{{if or .Quota.Warned .Quota.AutoDisabled}}              <span class="quota-reason">{{if .Quota.Warned}}{{t "clients.quota_warned"}}. {{end}}{{if .Quota.AutoDisabled}}{{t "clients.quota_auto_disabled"}}{{end}}</span>
 {{end}}
             <progress class="quota-bar{{if .Quota.AutoDisabled}} quota-bar-err{{else if .Quota.Warned}} quota-bar-warn{{end}}" max="100" value="{{if gt .Quota.Percent 100}}100{{else}}{{.Quota.Percent}}{{end}}" aria-label="{{t "clients.col.quota"}} {{.Name}}"></progress>
           </span>

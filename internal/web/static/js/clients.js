@@ -201,6 +201,7 @@
       var age = parseFloat(attr(row, 'data-handshake'));
       return isNaN(age) || age < 0 ? null : age;
     }
+    if ((key === 'traffic' || key === 'rx' || key === 'tx') && attr(row, 'data-counters-ok') === '0') return null;
     if (key === 'traffic') return num(attr(row, 'data-rx')) + num(attr(row, 'data-tx'));
     return num(attr(row, 'data-' + key));
   }
@@ -214,10 +215,8 @@
     rows.sort(function (a, b) {
       var va = sortValue(a, key);
       var vb = sortValue(b, key);
-      if (key === 'handshake') {
-        if (va === null) return vb === null ? 0 : 1;
-        if (vb === null) return -1;
-      }
+      if (va === null) return vb === null ? 0 : 1;
+      if (vb === null) return -1;
       var cmp = key === 'name'
         ? String(va).toLowerCase().localeCompare(String(vb).toLowerCase())
         : va - vb;
