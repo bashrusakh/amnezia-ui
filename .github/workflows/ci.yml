@@ -93,6 +93,16 @@ jobs:
         run: |
           test -f renovate.json
           npx --yes --package renovate@45.30.1 -- renovate-config-validator --no-global renovate.json
+      - name: Check JavaScript syntax
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        run: |
+          set -euo pipefail
+          for file in internal/web/static/js/*.js; do
+            node --check "$file"
+          done
+      - name: Run JavaScript regression tests
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        run: node --test tests/*.test.cjs
       - uses: actions/setup-go@v7
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         with:
@@ -156,16 +166,6 @@ jobs:
             ${{ steps.go-ci-cache.outputs.build }}
             .ci-go-cache/manifest
           key: ${{ steps.go-ci-cache.outputs.key }}
-      - name: Check JavaScript syntax
-        if: ${{ needs.changes.outputs.skip_app != 'true' }}
-        run: |
-          set -euo pipefail
-          for file in internal/web/static/js/*.js; do
-            node --check "$file"
-          done
-      - name: Run JavaScript regression tests
-        if: ${{ needs.changes.outputs.skip_app != 'true' }}
-        run: node --test tests/*.test.cjs
 
   docker-build:
     needs: [changes, tests]
@@ -223,10 +223,53 @@ jobs:
           prefix: ${{ steps.go-cache.outputs.prefix }}
 
 
+  ci-gate:
+    name: CI gate
+    needs: [changes, tests, docker-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    outputs:
+      release-current: ${{ steps.freshness.outputs.current }}
+    steps:
+      - name: Require all applicable checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          TESTS: ${{ needs.tests.result }}
+          DOCKER: ${{ needs.docker-build.result }}
+          SKIP_APP: ${{ needs.changes.outputs.skip_app }}
+          RUN_DOCKER: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
+        run: |
+          set -eu
+          test "$CHANGES" = success
+          test "$TESTS" = success
+          case "$SKIP_APP" in true|false) ;; *) exit 1 ;; esac
+          if [ "$RUN_DOCKER" = true ]; then
+            test "$DOCKER" = success
+          else
+            test "$DOCKER" = skipped
+          fi
+      - uses: actions/checkout@v7
+        if: ${{ needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release freshness before Docker build
+        id: freshness
+        if: ${{ needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        run: |
+          set -eu
+          current="$(bash .github/scripts/release-current.sh)"
+          case "$current" in true|false) ;; *) exit 1 ;; esac
+          if [ "$GITHUB_REF" != refs/heads/master ]; then current=true; fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          if [ "$current" = false ]; then
+            echo "Newer image inputs on master; skipping superseded release before Docker build."
+          fi
+
   publish-image:
     name: Publish tested image
-    needs: [changes, tests]
-    if: ${{ success() && needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
+    needs: [changes, ci-gate]
+    if: ${{ success() && needs.ci-gate.outputs.release-current == 'true' && needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -309,20 +352,7 @@ jobs:
           set -eu
           # Compare the checked-out commit with current master immediately
           # before moving mutable tags. Documentation-only advances are safe.
-          git fetch --no-tags origin master
-          master_sha="$(git rev-parse FETCH_HEAD)"
-          current=true
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" "$master_sha"; then
-            current=false
-          elif [ "$GITHUB_SHA" != "$master_sha" ]; then
-            git diff --no-renames --name-only -z "$GITHUB_SHA" "$master_sha" > "$RUNNER_TEMP/newer-paths"
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                renovate.json|README.md|CHANGELOG.md|CONTRIBUTING.md|AGENTS.md|docs/*.md) ;;
-                *) current=false; break ;;
-              esac
-            done < "$RUNNER_TEMP/newer-paths"
-          fi
+          current="$(bash .github/scripts/release-current.sh)"
           if [ "$GITHUB_REF" = refs/heads/master ] && [ "$current" != true ]; then
             echo "Refusing stale master publication: $GITHUB_SHA (master $master_sha)"
             exit 1
