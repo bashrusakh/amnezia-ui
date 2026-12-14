@@ -5025,8 +5025,15 @@ func TestClientsQRDialogCacheBust(t *testing.T) {
 	if strings.Contains(src, `if (qrImg) qrImg.src = url;`) {
 		t.Error("QR dialog must not reuse the previous image URL")
 	}
-	if n := strings.Count(src, "cache: 'no-store'"); n < 3 {
-		t.Errorf("clients.js cache:no-store fetch paths = %d, want >= 3 (export, QR, VPN)", n)
+	// All three paths share the same bounded request helper.
+	mustContain(t, "clients/export-request-helper", src, []string{
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })",
+		"requestExport(attr(a, 'href'), function (res)",
+		"return requestExport(url, function (res)",
+		"requestExport(url, function (res)",
+	})
+	if n := strings.Count(src, "requestExport("); n != 4 {
+		t.Errorf("requestExport definition and call sites = %d, want 4 (helper, CONF/ZIP, QR, VPN)", n)
 	}
 }
 
