@@ -46,6 +46,8 @@
   var block = document.getElementById('restart-block');
   if (!basic || !block) return;
 
+  var message = block.querySelector('[data-restart-message]');
+  var quietText = message ? message.textContent : '';
   var names = ['address', 'mtu'];
   var initial = {};
   var inputs = [];
@@ -62,6 +64,7 @@
       return input.value !== initial[name];
     });
     block.classList.toggle('is-dirty', dirty);
+    if (message) message.textContent = dirty ? message.getAttribute('data-dirty-message') : quietText;
   }
 
   inputs.forEach(function (input) {

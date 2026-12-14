@@ -4004,10 +4004,7 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 		{"mtu", "MTU", i18n.T(i18n.LangRU, "server.hint.mtu"), "mtu", "hint-basic-mtu"},
 	}
 	for _, tc := range cases {
-		hintClass := "sr-only"
-		if tc.field == "listen_port" {
-			hintClass = "field-hint"
-		}
+		hintClass := "field-hint"
 		mustContain(t, "server/hint/"+tc.field, basicForm, []string{
 			`name="` + tc.field + `"`,
 			`aria-label="` + tc.label + `"`,
@@ -4021,14 +4018,13 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 	if got := tagAttr(t, basicForm, `name="endpoint"`, "aria-describedby"); got != "hint-basic-endpoint" {
 		t.Errorf("endpoint aria-describedby = %q, want exactly %q", got, "hint-basic-endpoint")
 	}
-	// Базовые поля не показывают видимых field-hint: экспортная заметка
-	// остаётся в sr-only hint, отдельного видимого hint у Endpoint нет.
+	// Endpoint has one visible, programmatically associated hint.
 	endpointField := extractIDBlock(t, basicForm, "endpoint-field", "</label>")
 	if strings.Contains(basicForm, "hint-basic-endpoint-exports") {
 		t.Error("basic form must not keep the removed export hint id")
 	}
-	if strings.Contains(endpointField, `class="field-hint"`) {
-		t.Error("endpoint must not render a visible export hint; the hint is sr-only only")
+	if !strings.Contains(endpointField, `class="field-hint"`) {
+		t.Error("endpoint must render the visible export hint")
 	}
 
 	// Ошибка поля: к id подсказки добавляется ровно id ошибки, в этом порядке.
@@ -4254,7 +4250,7 @@ func TestServerRestartStates(t *testing.T) {
 		`type="checkbox" name="restart_ack" value="1"`,
 		i18n.T(i18n.LangRU, "server.restart.ack_label"),
 	})
-	if strings.Contains(basicForm, warn) || strings.Contains(basicForm, `is-required`) {
+	if strings.Contains(basicForm, `class="callout">`+warn) || strings.Contains(basicForm, `is-required`) {
 		t.Error("no restart state, but the form shows a warning")
 	}
 
