@@ -2894,6 +2894,16 @@ func TestMonitoringPageStates(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("refresh-in-progress-attr", func(t *testing.T) {
+		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+			html := renderMonitoringPage(t, sampleMonitoring(lang))
+			mustContain(t, "monitoring/refresh-in-progress/"+lang, html, []string{
+				`id="mon-refresh-status" role="status" hidden data-in-progress="` +
+					i18n.T(lang, "monitoring.refresh_in_progress") + `"`,
+			})
+		}
+	})
 }
 
 func TestMonitoringRateAvailabilityIsIndependentOfCounters(t *testing.T) {
@@ -4075,6 +4085,10 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 			`aria-describedby="` + tc.describedBy + `"`,
 			`<span class="` + hintClass + `" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
 		})
+		// The visible hint is not duplicated by a title on that input.
+		if got := tagAttr(t, basicForm, `name="`+tc.field+`"`, "title"); got != "" {
+			t.Errorf("basic input %q must not render a title attribute, got %q", tc.field, got)
+		}
 	}
 
 	// Endpoint описывается ровно одной подсказкой: в списке describedby нет
@@ -4318,8 +4332,9 @@ func TestServerRestartStates(t *testing.T) {
 		`id="restart-block"`, quiet,
 		// server.js swaps this text on dirty Address/MTU via the
 		// data-dirty-message attribute — pin the exact hook + text so a
-		// rename in template or JS cannot silently break S02.
-		`data-restart-message data-dirty-message="` + warn + `"`,
+		// rename in template or JS cannot silently break S02. The same
+		// paragraph is the aria-live region announcing that swap.
+		`aria-live="polite" data-restart-message data-dirty-message="` + warn + `"`,
 		`type="checkbox" name="restart_ack" value="1"`,
 		i18n.T(i18n.LangRU, "server.restart.ack_label"),
 	})
@@ -4335,9 +4350,10 @@ func TestServerRestartStates(t *testing.T) {
 	if strings.Contains(html, i18n.T(i18n.LangRU, "server.ready.restart_not_required")) {
 		t.Error("unknown restart state must not claim restart is unnecessary")
 	}
-	// Unknown state carries the same JS dirty hook as the quiet state.
+	// Unknown state carries the same JS dirty hook as the quiet state,
+	// on the same aria-live paragraph.
 	mustContain(t, "server/restart-unknown-hook", extractForm(t, html, "/server/basic"), []string{
-		`data-restart-message data-dirty-message="` + warn + `"`,
+		`aria-live="polite" data-restart-message data-dirty-message="` + warn + `"`,
 		i18n.T(i18n.LangRU, "server.ready.restart_unknown"),
 	})
 

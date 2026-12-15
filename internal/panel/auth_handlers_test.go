@@ -67,9 +67,10 @@ func TestLoginEqualCostBothFailurePaths(t *testing.T) {
 // visible on GET and carry the marker in the form action (so a retry
 // keeps it); without markers there is no hint and the action is plain.
 func TestLoginSetupPostRerenderKeepsRestoreMarkers(t *testing.T) {
+	restoredHint := i18n.T(i18n.LangRU, "login.restored_hint")
 	restoreHint := i18n.T(i18n.LangRU, "login.restore_warnings_hint")
 	applyHint := i18n.T(i18n.LangRU, "login.apply_failed_hint")
-	check := func(t *testing.T, name, body, wantAction, wantHint, otherHint string) {
+	check := func(t *testing.T, name, body, wantAction, wantHint string, otherHints ...string) {
 		t.Helper()
 		if !strings.Contains(body, `action="`+wantAction+`"`) {
 			t.Errorf("%s: form action is not %q (body snippet: %.200q)", name, wantAction, body)
@@ -77,10 +78,12 @@ func TestLoginSetupPostRerenderKeepsRestoreMarkers(t *testing.T) {
 		if wantHint != "" && !strings.Contains(body, wantHint) {
 			t.Errorf("%s: re-render lost its restore hint", name)
 		}
-		if otherHint != "" && strings.Contains(body, otherHint) {
-			t.Errorf("%s: wrong restore hint rendered", name)
+		for _, otherHint := range otherHints {
+			if otherHint != "" && strings.Contains(body, otherHint) {
+				t.Errorf("%s: wrong restore hint rendered", name)
+			}
 		}
-		if wantHint == "" && (strings.Contains(body, restoreHint) || strings.Contains(body, applyHint)) {
+		if wantHint == "" && (strings.Contains(body, restoredHint) || strings.Contains(body, restoreHint) || strings.Contains(body, applyHint)) {
 			t.Errorf("%s: hint rendered without its marker", name)
 		}
 	}
@@ -107,6 +110,28 @@ func TestLoginSetupPostRerenderKeepsRestoreMarkers(t *testing.T) {
 			t.Fatalf("plain login POST = %d, want 200 re-render", rec.Code)
 		}
 		check(t, "login/plain", rec.Body.String(), "/login", "", "")
+	})
+
+	// Separate env: the pair rate limit (5/min per ip‖username, setup
+	// included) would otherwise trip on the fifth login POST above.
+	t.Run("login-restored", func(t *testing.T) {
+		e := newEnv(t)
+		e.completeSetup(testUser, testPass)
+		wrong := url.Values{"username": {testUser}, "password": {"WrongPassword12345"}}
+
+		rec := e.do("POST", "/login?restored=1", wrong)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("restored login POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "login/restored", rec.Body.String(), "/login?restored=1", restoredHint, applyHint, restoreHint)
+
+		// Precedence apply_failed > restore_warnings > restored: the
+		// combined markers keep only the dominant apply_failed hint/action.
+		rec = e.do("POST", "/login?restored=1&apply_failed=1", wrong)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("restored+apply_failed login POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "login/restored+apply_failed", rec.Body.String(), "/login?apply_failed=1", applyHint, restoredHint, restoreHint)
 	})
 
 	t.Run("setup", func(t *testing.T) {
