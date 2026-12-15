@@ -584,7 +584,8 @@
 
   // Restore one-shot context only for a matching client mutation result.
   // Success redirects carry the target in the hash; 200 error re-renders
-  // keep the POST URL and the template opens the source row's disclosure.
+  // keep the POST URL and open the source disclosure. Other redirects
+  // (e.g. ErrNoConfig) land as redirectCount>0 navigations with no hash.
   var contextKey = 'amnezia.clients.mutation-context';
   var mutationActionRe = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/;
   document.addEventListener('submit', function (ev) {
@@ -609,8 +610,13 @@
       if (saved && saved.id) {
         var savedDetails = document.getElementById('manage-' + saved.id);
         var postMatch = typeof location !== 'undefined' ? mutationActionRe.exec(location.pathname || '') : null;
+        var navRedirected = false;
+        try {
+          var navEntries = typeof performance !== 'undefined' && performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+          navRedirected = !!(navEntries && navEntries[0] && navEntries[0].redirectCount > 0);
+        } catch (_) {}
         var isMutationResult = location.hash === '#manage-' + saved.id ||
-          (savedDetails && (savedDetails.open || (postMatch && postMatch[1] === saved.id)));
+          (savedDetails && (savedDetails.open || navRedirected || (postMatch && postMatch[1] === saved.id)));
         if (isMutationResult) {
           restoredContextId = saved.id;
           if (search) search.value = saved.search;
