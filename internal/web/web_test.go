@@ -3052,7 +3052,7 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`href="/settings/backup"`,
 			// Форма восстановления обязана работать без JS.
 			`<form class="form" method="post" action="/settings/restore" ` +
-				`enctype="multipart/form-data">`,
+				`enctype="multipart/form-data" data-submit-pending="`+i18n.T(i18n.LangRU, "action.pending")+`">`,
 			`type="file" name="file"`,
 			`name="confirm" value="restore"`,
 			`class="btn btn-destructive" type="submit"`,
