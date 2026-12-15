@@ -64,7 +64,10 @@
       return input.value !== initial[name];
     });
     block.classList.toggle('is-dirty', dirty);
-    if (message) message.textContent = dirty ? message.getAttribute('data-dirty-message') : quietText;
+    if (message) {
+      var next = dirty ? message.getAttribute('data-dirty-message') : quietText;
+      if (message.textContent !== next) message.textContent = next;
+    }
   }
 
   inputs.forEach(function (input) {

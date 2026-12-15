@@ -108,14 +108,6 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
     setItem(key, value) { storageData.set(key, String(value)); },
     removeItem(key) { storageData.delete(key); },
   };
-  // Navigation Timing: a POST->303 landing has redirectCount 1, a plain
-  // visit 0 (verified in Chromium/Firefox; document.referrer is the
-  // source document URL in both, never the POST URL).
-  const performance = {
-    getEntriesByType(type) {
-      return type === 'navigation' ? [{ type: 'navigate', redirectCount: options.redirectCount || 0 }] : [];
-    },
-  };
   const listeners = {};
   const documentEvents = {};
   const document = {
@@ -157,7 +149,7 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   vm.runInNewContext(script, { document, window: {
     addEventListener(type, fn) { listeners[type] = fn; },
     confirm(message) { prompts.push(message); return decision; },
-  }, navigator: {}, location, history, URLSearchParams, sessionStorage, performance });
+  }, navigator: {}, location, history, URLSearchParams, sessionStorage });
   return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
     bulkActions, management, listeners, location, history, prompts, submissions,
     rowForm, rowSummary, bulkForm, bulkSummary, deleteButton, click, submit,
@@ -532,10 +524,11 @@ test('error re-render restores mutation context, keeps target visible, never reo
   assert.equal(Object.values(deleted.management).every((d) => !d.open), true);
   assert.equal(deleted.sessionStorage.getItem(key), null);
 
-  // Stale entry on an unrelated plain visit is still discarded (matching
-  // result only), not applied unconditionally.
+  // No server signal (plain visit, or any landing without ?manage=): the
+  // entry is discarded, never applied unconditionally. This pins the
+  // heuristic-removal proof — arrival path alone no longer restores.
   const stale = harness(rows(), '1', { hash: '', search: '' },
-    { storage: { [key]: saved() }, redirectCount: 0 });
+    { storage: { [key]: saved() } });
   assert.equal(stale.search.value, '');
   assert.equal(stale.filter.value, 'all');
   assert.equal(stale.sort.value, 'created-desc');
@@ -553,30 +546,39 @@ test('error re-render restores mutation context, keeps target visible, never reo
   assert.equal(enable.rows[0].hidden, false);
   assert.equal(enable.management[id].open, true);
 
-  // ErrNoConfig enable/disable: 303 -> /clients with no hash and no
-  // server-opened disclosure. The landing navigation followed a redirect
-  // (redirectCount 1; a plain visit is 0), which distinguishes it from
-  // the stale case above. Context restores and the target opens.
-  const redirected = harness(rows(), '1',
-    { hash: '', search: '', pathname: '/clients' },
-    { storage: { [key]: saved() }, redirectCount: 1 });
-  assert.equal(redirected.search.value, 'ali');
-  assert.equal(redirected.filter.value, 'enabled');
-  assert.equal(redirected.sort.value, 'name-desc');
-  assert.equal(redirected.rows[0].hidden, false);
-  assert.equal(redirected.management[id].open, true);
-  assert.equal(redirected.sessionStorage.getItem(key), null);
+  // ErrNoConfig enable/disable: 303 -> /clients?manage=<id> with no hash
+  // and no server-opened disclosure. The server signal deterministically
+  // matches the saved entry: context restores, target opens, and the
+  // signal is stripped (other query params preserved) so a reload is a
+  // plain visit.
+  const signalled = harness(rows(), '1',
+    { hash: '', search: '?manage=' + id + '&keep=1', pathname: '/clients' },
+    { storage: { [key]: saved() } });
+  assert.equal(signalled.search.value, 'ali');
+  assert.equal(signalled.filter.value, 'enabled');
+  assert.equal(signalled.sort.value, 'name-desc');
+  assert.equal(signalled.rows[0].hidden, false);
+  assert.equal(signalled.management[id].open, true);
+  assert.equal(signalled.sessionStorage.getItem(key), null);
+  assert.equal(signalled.location.search, '?keep=1');
 
-  // Same redirect landing for a deleted target: never matched/reopened.
-  const redirectedGone = 'fedcba9876543210';
-  const redirectedDeleted = harness(rows(), '1',
-    { hash: '', search: '', pathname: '/clients' },
-    { storage: { [key]: saved({ id: redirectedGone }) }, redirectCount: 1 });
-  assert.equal(redirectedDeleted.search.value, '');
-  assert.equal(redirectedDeleted.filter.value, 'all');
-  assert.equal(redirectedDeleted.sort.value, 'created-desc');
-  assert.equal(Object.values(redirectedDeleted.management).every((d) => !d.open), true);
-  assert.equal(redirectedDeleted.sessionStorage.getItem(key), null);
+  // Signal for a deleted target: never matched/reopened; signal stripped.
+  const signalGone = 'fedcba9876543210';
+  const signalledDeleted = harness(rows(), '1',
+    { hash: '', search: '?manage=' + signalGone, pathname: '/clients' },
+    { storage: { [key]: saved({ id: signalGone }) } });
+  assert.equal(signalledDeleted.search.value, '');
+  assert.equal(signalledDeleted.filter.value, 'all');
+  assert.equal(signalledDeleted.sort.value, 'created-desc');
+  assert.equal(Object.values(signalledDeleted.management).every((d) => !d.open), true);
+  assert.equal(signalledDeleted.sessionStorage.getItem(key), null);
+  assert.equal(signalledDeleted.location.search, '');
+
+  // Signal without a saved entry (e.g. a copied URL): stripped, no-op.
+  const signalOnly = harness(rows(), '1',
+    { hash: '', search: '?manage=' + id, pathname: '/clients' });
+  assert.equal(signalOnly.management[id].open, false);
+  assert.equal(signalOnly.location.search, '');
 
   // Preserved success path: hash redirect still restores the same context.
   const success = harness(rows(), '1',
