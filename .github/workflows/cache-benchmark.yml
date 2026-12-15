@@ -7,6 +7,11 @@ permissions:
 jobs:
   host:
     if: ${{ github.head_ref == 'test/cache-benchmark-20261215' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        repetition: [2, 3]
+    name: Host benchmark (run ${{ matrix.repetition }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -60,11 +65,12 @@ jobs:
           du -sh "$tmp/old" "$tmp/refreshed"
   docker:
     if: ${{ github.head_ref == 'test/cache-benchmark-20261215' }}
-    name: Docker benchmark (${{ matrix.source }})
+    name: Docker benchmark (${{ matrix.source }}, run ${{ matrix.repetition }})
     strategy:
       fail-fast: false
       matrix:
         source: [unchanged, edited]
+        repetition: [2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
