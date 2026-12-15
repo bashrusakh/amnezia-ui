@@ -301,15 +301,31 @@
     if (!window.confirm(attr(form, 'data-confirm') || '')) ev.preventDefault();
   });
 
+  // Bound both the response and body read. AbortController is required for
+  // enhanced exports; unsupported browsers keep the original native links.
+  var exportTimeoutMs = 30000;
+  function requestExport(url, consume) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, exportTimeoutMs);
+    return fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+      .then(consume).finally(function () { clearTimeout(timer); });
+  }
+
+  var exportStatus = document.getElementById('export-status');
+  var activeExports = new Set();
+
   /* ---------- 6. Экспорт .conf/ZIP: ошибка сервера человекочитаемо ---------- */
 
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a[data-export]') : null;
-    if (!a) return;
+    if (!a || typeof AbortController !== 'function') return;
     ev.preventDefault();
+    if (activeExports.has(a)) return;
+    activeExports.add(a);
+    a.setAttribute('aria-busy', 'true');
+    if (exportStatus) exportStatus.hidden = false;
     if (exportError) exportError.hidden = true;
-    fetch(attr(a, 'href'), { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (res) {
+    requestExport(attr(a, 'href'), function (res) {
         requireSession(res);
         if (!res.ok) {
           return exportFailure(res, fallbackText(exportError)).then(showExportError);
@@ -330,7 +346,12 @@
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         });
       })
-      .catch(function () { showExportError(fallbackText(exportError)); });
+      .catch(function () { showExportError(fallbackText(exportError)); })
+      .finally(function () {
+        activeExports.delete(a);
+        a.removeAttribute('aria-busy');
+        if (exportStatus) exportStatus.hidden = activeExports.size === 0;
+      });
   });
 
   /* ---------- 7. QR: крупный просмотр; без JS/без <dialog> ссылка ведёт
@@ -340,6 +361,17 @@
   var qrImg = document.getElementById('qr-dialog-img');
   var qrError = document.getElementById('qr-error');
   var qrOpening = 0;
+  var qrLoading = document.getElementById('qr-loading');
+  var qrRetry = document.getElementById('qr-retry');
+  var qrName = document.getElementById('qr-client-name');
+  var qrLink = null;
+  var qrTimer = null;
+
+  function clearQRLoading() {
+    if (qrTimer !== null) window.clearTimeout(qrTimer);
+    qrTimer = null;
+    if (qrLoading) qrLoading.hidden = true;
+  }
 
   function openDialog(dlg) {
     if (!dlg) return false;
@@ -349,8 +381,8 @@
   }
 
   function readQRFailure(url, opening) {
-    return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (res) {
+    if (typeof AbortController !== 'function') { showQRDialogError(fallbackText(qrError)); return; }
+    return requestExport(url, function (res) {
         if (opening !== qrOpening) return '';
         requireSession(res);
         return !res.ok ? exportFailure(res, fallbackText(qrError)) : fallbackText(qrError);
@@ -362,23 +394,37 @@
   }
 
   function showQRDialogError(text) {
+    clearQRLoading();
+    if (qrRetry) qrRetry.hidden = false;
     if (!qrError) { showExportError(text); return; }
     qrError.textContent = (text || '').trim() || fallbackText(qrError);
     qrError.hidden = false;
     if (qrImg) qrImg.hidden = true;
   }
 
-  document.addEventListener('click', function (ev) {
-    var link = ev.target && ev.target.closest ? ev.target.closest('[data-qr]') : null;
-    if (!link) return;
+  function startQR(link) {
+    qrLink = link;
     var url = attr(link, 'data-qr');
+    clearQRLoading();
     var opening = ++qrOpening;
+    var name = attr(link, 'data-client-name');
+    if (qrName) qrName.textContent = name ? ' — ' + name : '';
+    if (qrLoading) qrLoading.hidden = false;
+    if (qrRetry) qrRetry.hidden = true;
+    if (typeof window.setTimeout === 'function') {
+      qrTimer = window.setTimeout(function () {
+        if (opening !== qrOpening) return;
+        qrOpening += 1;
+        showQRDialogError(fallbackText(qrError));
+      }, exportTimeoutMs);
+    }
     // A queued error event belongs to the image element that received it.
     // Replace the node so an old request cannot report against a newer src.
     if (qrImg && qrImg.parentNode && qrImg.cloneNode) {
       var previousImg = qrImg;
       qrImg = previousImg.cloneNode(false);
       previousImg.parentNode.replaceChild(qrImg, previousImg);
+      on(qrImg, 'load', function () { if (opening === qrOpening) clearQRLoading(); });
       on(qrImg, 'error', function () {
         if (opening !== qrOpening) return;
         var failedURL = qrImg.getAttribute('src');
@@ -392,12 +438,20 @@
       // changed since the row thumbnail or a previous dialog was loaded.
       qrImg.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
     }
-    // Диалог открылся — остановить переход по ссылке; иначе оставить
-    // навигацию по href как фолбэк (работает и без JS).
-    if (openDialog(qrDialog)) ev.preventDefault();
-  });
+  }
 
-  on(qrDialog, 'close', function () { qrOpening += 1; });
+  document.addEventListener('click', function (ev) {
+    var link = ev.target && ev.target.closest ? ev.target.closest('[data-qr]') : null;
+    if (!link || !openDialog(qrDialog)) return;
+    ev.preventDefault();
+    startQR(link);
+  });
+  on(qrRetry, 'click', function () { if (qrLink) startQR(qrLink); });
+  on(qrDialog, 'close', function () {
+    qrOpening += 1;
+    clearQRLoading();
+    qrLink = null;
+  });
 
   /* ---------- 8. vpn://: копирование + показ строки ---------- */
 
@@ -405,6 +459,7 @@
   var vpnLink = document.getElementById('vpn-link');
   var vpnStatus = document.getElementById('vpn-status');
   var vpnCopy = document.getElementById('vpn-copy');
+  var vpnName = document.getElementById('vpn-client-name');
   var pendingVPN = 0;
 
   function vpnMsg(name) { return attr(vpnDialog, 'data-' + name) || ''; }
@@ -444,9 +499,9 @@
   function loadVPN(url) {
     var requestID = ++pendingVPN;
     if (vpnLink) vpnLink.value = '';
+    if (vpnCopy) vpnCopy.disabled = true;
     setVPNStatus(vpnMsg('loading'), false);
-    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (res) {
+    requestExport(url, function (res) {
         if (pendingVPN !== requestID) return;
         requireSession(res);
         if (!res.ok) {
@@ -460,6 +515,7 @@
           text = text.trim();
           if (!/^vpn:\/\/\S+$/.test(text)) throw new Error('Invalid VPN response');
           if (vpnLink) vpnLink.value = text;
+          if (vpnCopy) vpnCopy.disabled = false;
           copyVPN(text, requestID);
         });
       })
@@ -470,14 +526,18 @@
 
   on(vpnDialog, 'close', function () {
     pendingVPN += 1;
+    if (vpnCopy) vpnCopy.disabled = true;
+    if (vpnLink) vpnLink.value = '';
   });
 
   document.addEventListener('click', function (ev) {
     var link = ev.target && ev.target.closest ? ev.target.closest('[data-vpn]') : null;
     if (!link) return;
     // Без диалога (нет <dialog>) — перейти по href: ссылка работает и без JS.
-    if (!openDialog(vpnDialog)) return;
+    if (typeof AbortController !== 'function' || !openDialog(vpnDialog)) return;
     ev.preventDefault();
+    var name = attr(link, 'data-client-name');
+    if (vpnName) vpnName.textContent = name ? ' — ' + name : '';
     loadVPN(attr(link, 'data-vpn'));
   });
 

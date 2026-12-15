@@ -279,6 +279,8 @@ var catalogEN = map[string]string{
 	"clients.export_vpn":     "vpn:// link",
 	"clients.export_zip":     "ZIP of all clients",
 	"clients.export_failed":  "Could not fetch the export data.",
+	"clients.export_loading": "Preparing configuration…",
+	"clients.export_retry": "Retry",
 	"clients.qr_hint":        "Scan the code with your phone: Amnezia Client and AmneziaWG will import the configuration.",
 	"clients.vpn_hint":       "Link for the official Amnezia Client import field.",
 	"clients.vpn_link_label": "Link string",

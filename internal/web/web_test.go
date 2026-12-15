@@ -5023,8 +5023,15 @@ func TestClientsQRDialogCacheBust(t *testing.T) {
 	if strings.Contains(src, `if (qrImg) qrImg.src = url;`) {
 		t.Error("QR dialog must not reuse the previous image URL")
 	}
-	if n := strings.Count(src, "cache: 'no-store'"); n < 3 {
-		t.Errorf("clients.js cache:no-store fetch paths = %d, want >= 3 (export, QR, VPN)", n)
+	// All three paths share the same bounded request helper.
+	mustContain(t, "clients/export-request-helper", src, []string{
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })",
+		"requestExport(attr(a, 'href'), function (res)",
+		"return requestExport(url, function (res)",
+		"requestExport(url, function (res)",
+	})
+	if n := strings.Count(src, "requestExport("); n != 4 {
+		t.Errorf("requestExport definition and call sites = %d, want 4 (helper, CONF/ZIP, QR, VPN)", n)
 	}
 }
 
@@ -5041,7 +5048,7 @@ func TestClientsVPNRequestLifecycleGuards(t *testing.T) {
 		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        setVPNStatus(vpnMsg('copied'), false);",
 		"if (requestID !== undefined && pendingVPN !== requestID) return;\n        manualCopy();",
 		"on(vpnDialog, 'close', function () {\n    pendingVPN += 1;",
-		"fetch(url, { credentials: 'same-origin', cache: 'no-store' })",
+		"fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("VPN request lifecycle lacks guard %q", want)
@@ -5097,8 +5104,10 @@ let stage='start';
  // must neither replace displayed content nor initiate a clipboard write.
  stage='same-url'; open('/clients/a/vpn'); open('/clients/a/vpn');
  check(requests.length===2&&requests.every(r=>r.options.cache==='no-store'),'same-client requests/no-store');
+ check(copyButton.disabled===true,'copy enabled before link loaded');
  requests[1].resolve(response('vpn://new-endpoint')); await flush();
  check(linkField.value==='vpn://new-endpoint'&&clipboardCalls[0].text==='vpn://new-endpoint','new response not displayed/copied');
+ check(copyButton.disabled===false,'copy disabled after valid link');
  requests[0].resolve(response('vpn://old-endpoint')); await flush();
  check(linkField.value==='vpn://new-endpoint'&&clipboardCalls.length===1,'late old success replaced/copied');
  clipboardCalls[0].resolve(); await flush();

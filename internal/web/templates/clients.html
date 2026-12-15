@@ -63,6 +63,7 @@
     <p class="clients-count" id="clients-count" data-count-tpl="{{t "clients.shown"}}">{{t "clients.shown" (len .Clients) (len .Clients)}}</p>
   </div>
 
+  <p class="state-note" id="export-status" role="status" hidden>{{t "clients.export_loading"}}</p>
   <div class="form-error" id="export-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></div>
 
 {{if $hasClients}}
@@ -167,10 +168,10 @@
 
         <div class="row-delivery" role="cell" aria-label="{{t "clients.col.actions"}} {{.Name}}" aria-owns="manage-{{.ID}}">
           <a class="btn btn-sm" href="/clients/{{.ID}}/conf" download="amnezia_for_awg.conf" data-export="conf" data-filename="amnezia_for_awg.conf" aria-label="{{t "clients.export_conf"}} {{.Name}}" title="{{t "clients.export_conf"}}"><span class="mono" aria-hidden="true">conf</span></a>
-          <a class="qr-thumb" href="/clients/{{.ID}}/qr" data-qr="/clients/{{.ID}}/qr" aria-label="{{t "clients.export_qr"}} {{.Name}}" title="{{t "clients.export_qr"}}">
+          <a class="qr-thumb" href="/clients/{{.ID}}/qr" data-qr="/clients/{{.ID}}/qr" data-client-name="{{.Name}}" aria-label="{{t "clients.export_qr"}} {{.Name}}" title="{{t "clients.export_qr"}}">
             <img src="/clients/{{.ID}}/qr" alt="" width="22" height="22" loading="lazy">
           </a>
-          <a class="btn btn-sm" href="/clients/{{.ID}}/vpn" data-vpn="/clients/{{.ID}}/vpn" aria-label="{{t "clients.export_vpn"}} {{.Name}}" title="{{t "clients.export_vpn"}}"><span class="mono" aria-hidden="true">vpn</span></a>
+          <a class="btn btn-sm" href="/clients/{{.ID}}/vpn" data-vpn="/clients/{{.ID}}/vpn" data-client-name="{{.Name}}" aria-label="{{t "clients.export_vpn"}} {{.Name}}" title="{{t "clients.export_vpn"}}"><span class="mono" aria-hidden="true">vpn</span></a>
         </div>
       </div>
 
@@ -288,11 +289,13 @@
 </section>
 
 <dialog class="modal qr-dialog" id="qr-dialog" aria-labelledby="qr-dialog-title">
-  <h2 class="card-title" id="qr-dialog-title">{{t "clients.export_qr"}}</h2>
+  <h2 class="card-title" id="qr-dialog-title">{{t "clients.export_qr"}}<span id="qr-client-name"></span></h2>
+  <p class="state-note" id="qr-loading" role="status" hidden>{{t "clients.export_loading"}}</p>
   <img id="qr-dialog-img" alt="{{t "clients.export_qr"}}">
   <p class="form-error" id="qr-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></p>
   <p class="hint">{{t "clients.qr_hint"}}</p>
   <div class="dialog-actions">
+    <button class="btn" type="button" id="qr-retry" hidden>{{t "clients.export_retry"}}</button>
     <form method="dialog"><button class="btn" type="submit">{{t "action.close"}}</button></form>
   </div>
 </dialog>
@@ -302,7 +305,7 @@
         data-copied="{{t "clients.vpn_copied"}}"
         data-manual="{{t "clients.vpn_manual"}}"
         data-failed="{{t "clients.export_failed"}}">
-  <h2 class="card-title" id="vpn-dialog-title">{{t "clients.export_vpn"}}</h2>
+  <h2 class="card-title" id="vpn-dialog-title">{{t "clients.export_vpn"}}<span id="vpn-client-name"></span></h2>
   <p class="hint">{{t "clients.vpn_hint"}}</p>
   <label class="field">
     <span class="field-label">{{t "clients.vpn_link_label"}}</span>
@@ -310,7 +313,7 @@
   </label>
   <p class="vpn-status" id="vpn-status" role="status"></p>
   <div class="dialog-actions">
-    <button class="btn btn-primary" type="button" id="vpn-copy">{{t "clients.vpn_copy"}}</button>
+    <button class="btn btn-primary" type="button" id="vpn-copy" disabled>{{t "clients.vpn_copy"}}</button>
     <form method="dialog"><button class="btn" type="submit">{{t "action.close"}}</button></form>
   </div>
 </dialog>
