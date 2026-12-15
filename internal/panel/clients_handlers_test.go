@@ -682,6 +682,22 @@ func TestBulkIfaceUnavailableNamesCauseClass(t *testing.T) {
 			if !strings.Contains(body, tc.want) {
 				t.Errorf("flash lacks %q", tc.want)
 			}
+			if tc.refuse == "" {
+				// Единая причина названа один раз в базовом сообщении; клиенты
+				// перечислены по именам без повторения предложения причины.
+				cause := "интерфейс awg0 недоступен"
+				if tc.lang == i18n.LangEN {
+					cause = "interface awg0 is unavailable"
+				}
+				if n := strings.Count(body, cause); n != 1 {
+					t.Errorf("uniform-cause flash repeats cause %d times, want 1", n)
+				}
+				for _, named := range []string{"alice (" + alice + ")", "bob (" + bob + ")"} {
+					if !strings.Contains(body, named) {
+						t.Errorf("uniform-cause flash lacks failed client %q", named)
+					}
+				}
+			}
 			if tc.action == "delete" {
 				for _, detail := range []string{"alice (" + alice + "):", "интерфейс awg0 недоступен", "ffffffffffffffff:", "Клиент больше не существует."} {
 					if !strings.Contains(body, detail) {

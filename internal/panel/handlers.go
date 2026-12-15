@@ -102,6 +102,9 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 				case store.EventBackupApplyFailed:
 					item.ActionHref = "/settings#settings-restore-form"
 					item.ActionLabel = tText(lang, "nav.settings")
+				case store.EventHPKRegenerated, store.EventHPKRegeneratedCountUnknown:
+					item.ActionHref = "/server#hpk-section"
+					item.ActionLabel = tText(lang, "nav.server")
 				}
 			}
 		}

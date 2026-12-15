@@ -34,19 +34,19 @@
       <div class="form-grid">
         <label class="field field-wide" id="endpoint-field">
           <span class="field-label">{{t "awg.endpoint"}}</span>
-          <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off" aria-label="{{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint{{if fieldError .Basic.Errors "endpoint"}} err-basic-endpoint{{end}}"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true"{{end}} title="{{t "server.hint.endpoint"}}">
+          <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off" aria-label="{{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint{{if fieldError .Basic.Errors "endpoint"}} err-basic-endpoint{{end}}"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true"{{end}}>
           <span class="field-hint" id="hint-basic-endpoint">{{t "server.hint.endpoint"}}</span>
           {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
         </label>
         <label class="field">
           <span class="field-label">{{t "server.field.listen_port"}}</span>
-          <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}} title="{{t "server.hint.listen_port"}}">
+          <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}}>
           <span class="field-hint" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
           {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
         </label>
         <label class="field">
           <span class="field-label">DNS</span>
-          <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off" aria-label="DNS" aria-describedby="hint-basic-dns{{if fieldError .Basic.Errors "dns"}} err-basic-dns{{end}}"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true"{{end}} title="{{t "server.hint.dns"}}">
+          <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off" aria-label="DNS" aria-describedby="hint-basic-dns{{if fieldError .Basic.Errors "dns"}} err-basic-dns{{end}}"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true"{{end}}>
           <span class="field-hint" id="hint-basic-dns">{{t "server.hint.dns"}}</span>
           {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
         </label>
@@ -58,13 +58,13 @@
       <div class="form-grid">
         <label class="field">
           <span class="field-label">{{t "server.field.address"}}</span>
-          <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required aria-label="{{t "server.field.address"}}" aria-describedby="hint-basic-address{{if fieldError .Basic.Errors "address"}} err-basic-address{{end}}"{{if fieldError .Basic.Errors "address"}} aria-invalid="true"{{end}} title="{{t "server.hint.address"}}">
+          <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required aria-label="{{t "server.field.address"}}" aria-describedby="hint-basic-address{{if fieldError .Basic.Errors "address"}} err-basic-address{{end}}"{{if fieldError .Basic.Errors "address"}} aria-invalid="true"{{end}}>
           <span class="field-hint" id="hint-basic-address">{{t "server.hint.address"}}</span>
           {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
         </label>
         <label class="field">
           <span class="field-label">MTU</span>
-          <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off" aria-label="MTU" aria-describedby="hint-basic-mtu{{if fieldError .Basic.Errors "mtu"}} err-basic-mtu{{end}}"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true"{{end}} title="{{t "server.hint.mtu"}}">
+          <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off" aria-label="MTU" aria-describedby="hint-basic-mtu{{if fieldError .Basic.Errors "mtu"}} err-basic-mtu{{end}}"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true"{{end}}>
           <span class="field-hint" id="hint-basic-mtu">{{t "server.hint.mtu"}}</span>
           {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
         </label>
@@ -73,8 +73,8 @@
 
     <div class="ack-block{{if $restartWarn}} is-required{{end}}" id="restart-block">
 {{if $restartWarn}}      <p class="callout">{{t "server.restart.text"}}</p>
-{{else if .RestartKnown}}      <p class="field-hint" data-restart-message data-dirty-message="{{t "server.restart.text"}}">{{t "server.restart.quiet_hint"}}</p>
-{{else}}      <p class="field-hint" data-restart-message data-dirty-message="{{t "server.restart.text"}}">{{t "server.ready.restart_unknown"}}</p>
+{{else if .RestartKnown}}      <p class="field-hint" aria-live="polite" data-restart-message data-dirty-message="{{t "server.restart.text"}}">{{t "server.restart.quiet_hint"}}</p>
+{{else}}      <p class="field-hint" aria-live="polite" data-restart-message data-dirty-message="{{t "server.restart.text"}}">{{t "server.ready.restart_unknown"}}</p>
 {{end}}      <label class="ack-row">
         <input type="checkbox" name="restart_ack" value="1"{{if fieldError .Basic.Errors "restart_ack"}} aria-invalid="true" aria-describedby="err-basic-restart_ack"{{end}}>
         <span>{{t "server.restart.ack_label"}}</span>

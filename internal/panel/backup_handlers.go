@@ -132,7 +132,9 @@ func restoreErrs(lang, code string) map[string]string {
 
 // restorePreflight — результат фазы до мутаций POST /settings/restore.
 // Code — ключ каталога i18n отказа уровня формы или "" (фаза пройдена);
-// Confirm — echo чекбокса для сохранения ввода при отказе.
+// Confirm — пройден ли обязательный гейт подтверждения (чекбокс
+// confirm=restore отмечен); значение только для гейта, в повторный рендер
+// формы не эхоится.
 type restorePreflight struct {
 	data    []byte
 	man     backup.Manifest
@@ -205,7 +207,7 @@ func (a *App) handleRestorePost(w http.ResponseWriter, r *http.Request) {
 	p := a.preflightRestore(r)
 	if p.code != "" {
 		a.renderSettings(w, r, nil, web.RestoreForm{
-			Errors:  restoreErrs(a.lang(r), p.code),
+			Errors: restoreErrs(a.lang(r), p.code),
 		}, a.monitoringFormValues())
 		return
 	}

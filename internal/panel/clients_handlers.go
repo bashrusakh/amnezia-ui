@@ -282,10 +282,17 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 		level = "warning"
 	}
 	message := tText(lang, bulkFlashKey(res), len(res.Succeeded), res.Requested)
+	// Единая причина «интерфейс недоступен» уже названа базовым сообщением:
+	// не повторяем полное предложение у каждого клиента, только его имя.
+	uniformCause := bulkIfaceCauseOnly(res)
 	for i, id := range res.Failed {
 		name := id
 		if client, found, err := a.st.GetClient(id); err == nil && found {
 			name = client.Name + " (" + id + ")"
+		}
+		if uniformCause {
+			message += " • " + name
+			continue
 		}
 		key := "err.apply_failed"
 		if i < len(res.FailedErrs) {

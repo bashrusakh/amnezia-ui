@@ -583,11 +583,15 @@
   }
 
   // Restore one-shot context only for a matching client mutation result.
+  // Success redirects carry the target in the hash; 200 error re-renders
+  // keep the POST URL and open the source disclosure. Other redirects
+  // (e.g. ErrNoConfig) land as redirectCount>0 navigations with no hash.
   var contextKey = 'amnezia.clients.mutation-context';
+  var mutationActionRe = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/;
   document.addEventListener('submit', function (ev) {
     if (ev.defaultPrevented || typeof sessionStorage === 'undefined') return;
     var action = attr(ev.target, 'action') || '';
-    var match = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/.exec(action);
+    var match = mutationActionRe.exec(action);
     if (!match) return;
     try {
       sessionStorage.setItem(contextKey, JSON.stringify({
@@ -597,16 +601,29 @@
     } catch (_) {}
   });
 
+  var restoredContextId = null;
   restoreOnlineQuery();
   if (typeof sessionStorage !== 'undefined') {
     try {
       var saved = JSON.parse(sessionStorage.getItem(contextKey) || 'null');
       sessionStorage.removeItem(contextKey);
-      if (saved && location.hash === '#manage-' + saved.id) {
-        if (search) search.value = saved.search;
-        if (filter && Array.from(filter.options).some(function (option) { return option.value === saved.filter && !option.disabled; })) filter.value = saved.filter;
-        if (sortSel && Array.from(sortSel.options).some(function (option) { return option.value === saved.sort; })) sortSel.value = saved.sort;
-        syncOnlineQuery();
+      if (saved && saved.id) {
+        var savedDetails = document.getElementById('manage-' + saved.id);
+        var postMatch = typeof location !== 'undefined' ? mutationActionRe.exec(location.pathname || '') : null;
+        var navRedirected = false;
+        try {
+          var navEntries = typeof performance !== 'undefined' && performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+          navRedirected = !!(navEntries && navEntries[0] && navEntries[0].redirectCount > 0);
+        } catch (_) {}
+        var isMutationResult = location.hash === '#manage-' + saved.id ||
+          (savedDetails && (savedDetails.open || navRedirected || (postMatch && postMatch[1] === saved.id)));
+        if (isMutationResult) {
+          restoredContextId = saved.id;
+          if (search) search.value = saved.search;
+          if (filter && Array.from(filter.options).some(function (option) { return option.value === saved.filter && !option.disabled; })) filter.value = saved.filter;
+          if (sortSel && Array.from(sortSel.options).some(function (option) { return option.value === saved.sort; })) sortSel.value = saved.sort;
+          syncOnlineQuery();
+        }
       }
     } catch (_) {}
   }
@@ -616,6 +633,18 @@
   applyFilters();
   if (selectVisible) selectVisible.hidden = false;
   if (selectedOut) selectedOut.hidden = false;
+  // Error re-render (no hash): keep the target visible and open, as the hash path does.
+  if (restoredContextId && location.hash !== '#manage-' + restoredContextId) {
+    var restoredDetails = document.getElementById('manage-' + restoredContextId);
+    var restoredRow = restoredDetails && restoredDetails.closest ? restoredDetails.closest('[data-client-row]') : null;
+    if (restoredRow && restoredRow.hidden) {
+      if (search) search.value = '';
+      if (filter) filter.value = 'all';
+      applyFilters();
+      syncOnlineQuery();
+    }
+    if (restoredDetails) restoredDetails.open = true;
+  }
   openClientFromHash();
   if (window.addEventListener) {
     window.addEventListener('popstate', restoreNavigation);

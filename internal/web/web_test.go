@@ -895,6 +895,39 @@ func TestDashboardDirectionFrame(t *testing.T) {
 	}
 }
 
+// TestDashboardStatusFragmentContract — #42: the polled fragment must keep
+// the exact structural contract panel.js validates before swapping
+// (single .dash-stack root containing .dash-status-strip,
+// #dash-metrics-title and #dash-events-title). A template rename/removal
+// would make every poll look invalid and freeze the dashboard stale.
+func TestDashboardStatusFragmentContract(t *testing.T) {
+	var sb strings.Builder
+	if err := newSite(t).RenderFragment(&sb, "dashboard-status", i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+		t.Fatal(err)
+	}
+	html := strings.TrimSpace(sb.String())
+	if !strings.HasPrefix(html, `<div class="dash-stack">`) {
+		t.Errorf("fragment must start with the single .dash-stack root, got %.60q", html)
+	}
+	if !strings.HasSuffix(html, "</div>") {
+		t.Errorf("fragment must end with the .dash-stack root close, got tail %.60q", html[len(html)-60:])
+	}
+	if got := strings.Count(html, `class="dash-stack"`); got != 1 {
+		t.Errorf(".dash-stack roots = %d, want exactly 1", got)
+	}
+	order := []string{`class="dash-stack"`, `class="dash-status-strip"`, `id="dash-metrics-title"`, `id="dash-events-title"`}
+	last := -1
+	for _, marker := range order {
+		at := strings.Index(html, marker)
+		if at < 0 || at <= last && marker != order[0] {
+			t.Fatalf("fragment contract marker %q missing or out of order (at=%d after=%d)", marker, at, last)
+		}
+		if at > last {
+			last = at
+		}
+	}
+}
+
 // dashboardMetrics extracts the metrics block between the status strip and the
 // events card from a rendered dashboard fragment/page.
 func dashboardMetrics(t *testing.T, html string) string {
@@ -1641,6 +1674,35 @@ func TestClientsPageStates(t *testing.T) {
 			t.Error("unavailable counters must not expose a traffic disclosure")
 		}
 	})
+}
+
+// TestClientsQuotaReasonVisibleAndNoscriptControlsHidden — #37: the quota
+// reason for a warned/auto-disabled client is VISIBLE copy in a
+// .quota-reason span (not sr-only text a sighted user never sees), and the
+// no-JS fallback hides the script-only search/filter/sort controls with the
+// exact style string clients.js depends on being absent without JS.
+func TestClientsQuotaReasonVisibleAndNoscriptControlsHidden(t *testing.T) {
+	s := newSite(t)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		var sb strings.Builder
+		if err := s.Render(&sb, PageClients, lang, sampleClients(lang)); err != nil {
+			t.Fatal(err)
+		}
+		html := sb.String()
+		reason := `<span class="quota-reason">` +
+			i18n.T(lang, "clients.quota_warned") + ". " +
+			i18n.T(lang, "clients.quota_auto_disabled") + `</span>`
+		mustContain(t, "clients/quota-reason-visible/"+lang, html, []string{
+			reason,
+			`<noscript><style>#clients-search,#clients-filter,#clients-sort{display:none}</style>`,
+		})
+		if strings.Contains(html, `<span class="sr-only">`+i18n.T(lang, "clients.quota_warned")) {
+			t.Errorf("%s: quota reason must be visible, not sr-only copy", lang)
+		}
+		if got := strings.Count(html, `class="quota-reason"`); got != 1 {
+			t.Errorf("%s: quota-reason spans = %d, want exactly the warned/auto-disabled client", lang, got)
+		}
+	}
 }
 
 // TestClientsRowShowsDriftBadge — строка с рассинхронизацией (запись включена,
@@ -3988,8 +4050,8 @@ func TestDeadPresentationHelpersRemoved(t *testing.T) {
 	}
 }
 
-// TestServerBasicHintsAccessible — title остаётся подсказкой для указателя,
-// но Basic-поля обязаны иметь программно связанный hint (aria-describedby).
+// TestServerBasicHintsAccessible — Basic-поля имеют видимый программно
+// связанный hint (aria-describedby); дублирующий title не рендерится.
 func TestServerBasicHintsAccessible(t *testing.T) {
 	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), "/server/basic")
 	cases := []struct {
@@ -4238,6 +4300,11 @@ func TestServerRestartStates(t *testing.T) {
 	if strings.Contains(basicForm, quiet) {
 		t.Error("quiet hint must yield to the warning callout when restart is required")
 	}
+	// Required state is server-rendered: the JS dirty-hook attributes must be
+	// absent so server.js cannot swap the callout text via a stale hook.
+	if strings.Contains(basicForm, "data-dirty-message") || strings.Contains(basicForm, "data-restart-message") {
+		t.Error("required restart render must not carry the JS dirty-message hook")
+	}
 
 	// Без перезапуска — тихая подсказка вместо предупреждения; чекбокс на месте.
 	data.RestartRequired = false
@@ -4249,6 +4316,10 @@ func TestServerRestartStates(t *testing.T) {
 	basicForm = extractForm(t, html, "/server/basic")
 	mustContain(t, "server/restart-quiet", basicForm, []string{
 		`id="restart-block"`, quiet,
+		// server.js swaps this text on dirty Address/MTU via the
+		// data-dirty-message attribute — pin the exact hook + text so a
+		// rename in template or JS cannot silently break S02.
+		`data-restart-message data-dirty-message="` + warn + `"`,
 		`type="checkbox" name="restart_ack" value="1"`,
 		i18n.T(i18n.LangRU, "server.restart.ack_label"),
 	})
@@ -4264,6 +4335,11 @@ func TestServerRestartStates(t *testing.T) {
 	if strings.Contains(html, i18n.T(i18n.LangRU, "server.ready.restart_not_required")) {
 		t.Error("unknown restart state must not claim restart is unnecessary")
 	}
+	// Unknown state carries the same JS dirty hook as the quiet state.
+	mustContain(t, "server/restart-unknown-hook", extractForm(t, html, "/server/basic"), []string{
+		`data-restart-message data-dirty-message="` + warn + `"`,
+		i18n.T(i18n.LangRU, "server.ready.restart_unknown"),
+	})
 
 	// Ошибка restart_ack снова включает предупреждение и акцент чекбокса
 	// (иначе после отказа пользователь не сможет подтвердить повторно).

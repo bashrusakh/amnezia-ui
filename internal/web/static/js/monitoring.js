@@ -19,6 +19,7 @@
   var ageEl = document.getElementById('mon-age');
   var refresh = document.getElementById('mon-refresh');
   var refreshStatus = document.getElementById('mon-refresh-status');
+  var refreshPendingText = refreshStatus ? refreshStatus.textContent : '';
 
   var rangeEl = document.getElementById('mon-range');
   var chartMsg = document.getElementById('mon-chart-msg');
@@ -504,7 +505,15 @@
   if (refresh) {
     refresh.addEventListener('click', function (ev) {
       ev.preventDefault();
-      if (refreshStatus) refreshStatus.hidden = false;
+      if (refreshStatus) {
+        // At the in-flight cap no new request starts: say so instead of
+        // implying a fresh refresh is running. The note stays visible
+        // until the in-flight requests drain (see release()).
+        var atCap = Object.keys(activeRequests).length >= maxActiveRequests;
+        var inProgress = atCap ? refreshStatus.getAttribute('data-in-progress') : null;
+        refreshStatus.textContent = inProgress || refreshPendingText;
+        refreshStatus.hidden = false;
+      }
       fetchData();
     });
   }
