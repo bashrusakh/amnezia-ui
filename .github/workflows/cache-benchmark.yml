@@ -1,0 +1,122 @@
+name: Temporary cache benchmark
+on:
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  host:
+    if: ${{ github.head_ref == 'test/cache-benchmark-20261215' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Identify existing host cache
+        id: key
+        env:
+          DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
+        run: bash .github/scripts/go-ci-cache.sh key "$DEPS" >> "$GITHUB_OUTPUT"
+      - name: Restore existing host cache (read only)
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ steps.key.outputs.mod }}
+            ${{ steps.key.outputs.build }}
+            .ci-go-cache/manifest
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ steps.key.outputs.prefix }}-
+            ${{ steps.key.outputs.toolchain-prefix }}-
+      - name: Compare old and refreshed compiler snapshots
+        env:
+          GOTOOLCHAIN: local
+          MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+          PREFIX: ${{ steps.key.outputs.prefix }}
+        run: |
+          set -euo pipefail
+          [[ "$MATCHED" == "$PREFIX-"* ]] || { echo "No matching cache; comparison invalid"; exit 1; }
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cp -a "$(go env GOCACHE)" "$tmp/old"
+          echo "Baseline current source, existing snapshot"
+          /usr/bin/time -f 'BENCH_HOST_BASELINE elapsed=%e user=%U sys=%S' go test -race -count=1 ./...
+          cp -a "$(go env GOCACHE)" "$tmp/refreshed"
+          printf '\n// Temporary benchmark source edit.\n' >> internal/config/config.go
+          echo "Same edit, old snapshot"
+          GOCACHE="$tmp/old" /usr/bin/time -f 'BENCH_HOST_OLD elapsed=%e user=%U sys=%S' go test -race -count=1 ./...
+          echo "Same edit, refreshed snapshot"
+          GOCACHE="$tmp/refreshed" /usr/bin/time -f 'BENCH_HOST_REFRESHED elapsed=%e user=%U sys=%S' go test -race -count=1 ./...
+          du -sh "$tmp/old" "$tmp/refreshed"
+  docker:
+    if: ${{ github.head_ref == 'test/cache-benchmark-20261215' }}
+    name: Docker benchmark (${{ matrix.source }})
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [unchanged, edited]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+        id: warm
+      - name: Prepare existing compiler cache
+        id: go-cache
+        uses: ./.github/actions/go-docker-cache
+        with:
+          builder: ${{ steps.warm.outputs.name }}
+          platform: amd64
+      - name: Verify warm cache
+        env:
+          NEEDS_SAVE: ${{ steps.go-cache.outputs.needs-save }}
+        run: test "$NEEDS_SAVE" = false
+      - uses: docker/setup-buildx-action@v4
+        id: empty
+      - name: Apply identical source edit to both cases
+        if: ${{ matrix.source == 'edited' }}
+        run: printf '\n// Temporary benchmark source edit.\n' >> internal/config/config.go
+      - name: Build with populated Go cache mounts
+        uses: docker/build-push-action@v7
+        with:
+          builder: ${{ steps.warm.outputs.name }}
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: amnezia-ui:benchmark-warm
+          build-args: |
+            GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
+            GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
+          cache-from: |
+            type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64
+            type=gha
+      - name: Build with empty Go cache mounts
+        uses: docker/build-push-action@v7
+        with:
+          builder: ${{ steps.empty.outputs.name }}
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: amnezia-ui:benchmark-empty
+          build-args: |
+            GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
+            GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
+          cache-from: |
+            type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64
+            type=gha
+      - name: Smoke-test both local images
+        run: |
+          sh scripts/ci-smoke-test.sh amnezia-ui:benchmark-warm
+          sh scripts/ci-smoke-test.sh amnezia-ui:benchmark-empty
