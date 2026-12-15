@@ -116,7 +116,7 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 | Fact | Value |
 |---|---|
 | **Registry** | `ghcr.io/bashrusakh/amnezia-ui` |
-| **Tags** | `latest`, `0.2.0`, `sha-<short-commit>` |
+| **Tags** | `latest`, `sha-<short-commit>`, version tags from Git releases (e.g. `0.2.0`) |
 | **Pull size** | **~17.5 MB compressed** (registry layers) |
 | **On disk** | **~57.7 MB** uncompressed |
 | **Platform** | `linux/amd64` |
@@ -125,9 +125,9 @@ The compressed pull is what Docker downloads from GHCR; the on-disk figure is wh
 
 Sizes are approximate; they may change with subsequent builds.
 
-The image is published publicly to GHCR. It is built by [`.github/workflows/docker.yml`](https://github.com/bashrusakh/amnezia-ui/blob/master/.github/workflows/docker.yml) on every push to `master`.
+The image is published publicly to GHCR by [`.github/workflows/ci.yml`](.github/workflows/ci.yml) after successful checks on `master` pushes that affect image or publication inputs, on version-tag pushes (`v*`), or by a manual run with `publish: true` on `master` or a version tag. Documentation-only and other non-image changes do not trigger publication; superseded master builds are not promoted.
 
-> **Moving tags.** `latest` and `0.2.0` are rebuilt on every master push and are not immutable releases. For reproducible deployments, resolve the digest of the tag you deploy and pin that digest, or use a `sha-<short-commit>` tag. Use the digest of the image you actually deploy.
+> **Tags.** `latest` tracks the latest successfully published master image. Version tags are published from matching Git version tags, not from master builds. The existing `0.2.0` tag was historically a moving master alias; do not treat it as an immutable release. For reproducible deployments, pin the image digest; even a `sha-<short-commit>` tag is not an immutable identifier.
 
 ```bash
 docker pull ghcr.io/bashrusakh/amnezia-ui:latest
@@ -225,7 +225,7 @@ Back up `./amnezia-data` before updating. It is a bind-mounted host directory, n
 - **Backups contain keys.** A backup archive includes client private keys and preshared keys. Store it encrypted, restrict access, and treat it like the server's private key.
 - **Data directory.** `./amnezia-data` contains server and client key material. It is ignored by git; keep it out of backups you do not control and out of world-readable paths.
 - **UDP exposure.** The AWG port must be reachable by clients. Expose only the ports you need, and keep the panel HTTP port private.
-- **Updates.** `latest` and `0.2.0` move. Resolve and pin the digest for production, and review the release diff before recreating the container.
+- **Updates.** `latest` moves with successful master publications. Resolve and pin the digest for production, and review the release diff before recreating the container.
 
 ## Documentation
 

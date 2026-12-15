@@ -26,16 +26,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip_app: ${{ steps.diff.outputs.skip_app }}
+      image_changed: ${{ steps.diff.outputs.image_changed }}
       validate_config: ${{ steps.diff.outputs.validate_config }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Test Go cache policy
         run: |
           bash .github/scripts/go-ci-cache.test.sh
           bash .github/scripts/go-docker-cache.test.sh
+          bash .github/scripts/image-inputs.test.sh
       - name: Classify changes
         id: diff
         shell: bash
@@ -53,13 +55,16 @@ jobs:
           fi
           # Unknown history or an empty diff: validate config and run full CI.
           skip_app=true
+          image_changed=false
           validate_config=false
           if [ "$FULL_CI" = true ] || [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null ||
              ! git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed-paths" ||
              [ ! -s "$RUNNER_TEMP/changed-paths" ]; then
             skip_app=false
+            image_changed=true
             validate_config=true
           else
+            image_changed="$(bash .github/scripts/image-inputs.sh < "$RUNNER_TEMP/changed-paths")"
             while IFS= read -r -d '' path; do
               case "$path" in
                 renovate.json) validate_config=true ;;
@@ -70,6 +75,7 @@ jobs:
             done < "$RUNNER_TEMP/changed-paths"
           fi
           echo "skip_app=$skip_app" >> "$GITHUB_OUTPUT"
+          echo "image_changed=$image_changed" >> "$GITHUB_OUTPUT"
           echo "validate_config=$validate_config" >> "$GITHUB_OUTPUT"
 
   tests:
@@ -249,18 +255,20 @@ jobs:
             test "$DOCKER" = skipped
           fi
       - uses: actions/checkout@v7
-        if: ${{ needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        if: ${{ needs.changes.outputs.image_changed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check release freshness before Docker build
         id: freshness
-        if: ${{ needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        if: ${{ needs.changes.outputs.image_changed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
         run: |
           set -eu
-          current="$(bash .github/scripts/release-current.sh)"
+          current=true
+          if [ "$GITHUB_REF" = refs/heads/master ]; then
+            current="$(bash .github/scripts/release-current.sh)"
+          fi
           case "$current" in true|false) ;; *) exit 1 ;; esac
-          if [ "$GITHUB_REF" != refs/heads/master ]; then current=true; fi
           echo "current=$current" >> "$GITHUB_OUTPUT"
           if [ "$current" = false ]; then
             echo "Newer image inputs on master; skipping superseded release before Docker build."
@@ -269,7 +277,8 @@ jobs:
   publish-image:
     name: Publish tested image
     needs: [changes, ci-gate]
-    if: ${{ success() && needs.ci-gate.outputs.release-current == 'true' && needs.changes.outputs.skip_app == 'false' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
+    # docker-build is intentionally skipped on release runs; rely on the explicit gate result.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.ci-gate.result == 'success' && needs.ci-gate.outputs.release-current == 'true' && needs.changes.outputs.image_changed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -295,9 +304,9 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=0.2.0,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
       - name: Prepare Go Docker caches
@@ -352,24 +361,14 @@ jobs:
           set -eu
           # Compare the checked-out commit with current master immediately
           # before moving mutable tags. Documentation-only advances are safe.
-          current="$(bash .github/scripts/release-current.sh)"
-          if [ "$GITHUB_REF" = refs/heads/master ] && [ "$current" != true ]; then
+          if [ "$GITHUB_REF" = refs/heads/master ] && [ "$(bash .github/scripts/release-current.sh)" != true ]; then
             echo "Refusing stale master publication: $GITHUB_SHA (newer image inputs on master)"
             exit 1
           fi
           args=()
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            if [ "$current" != true ] && [ "${tag##*:}" = latest ]; then
-              echo "Not updating latest from an older release"
-              continue
-            fi
             args+=(--tag "$tag")
           done <<< "$TAGS"
           test "${#args[@]}" -gt 0
           docker buildx imagetools create "${args[@]}" "ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
-      - name: Make GHCR package public
-        continue-on-error: true
-        run: gh api --method PATCH /user/packages/container/amnezia-ui -f visibility=public
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
