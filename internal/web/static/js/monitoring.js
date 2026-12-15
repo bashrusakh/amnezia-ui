@@ -18,6 +18,7 @@
   var freshnessLabel = document.getElementById('mon-freshness-label');
   var ageEl = document.getElementById('mon-age');
   var refresh = document.getElementById('mon-refresh');
+  var refreshStatus = document.getElementById('mon-refresh-status');
 
   var rangeEl = document.getElementById('mon-range');
   var chartMsg = document.getElementById('mon-chart-msg');
@@ -416,6 +417,7 @@
       request.released = true;
       if (request.timer !== null) clearTimeout(request.timer);
       delete activeRequests[id];
+      if (refreshStatus && Object.keys(activeRequests).length === 0) refreshStatus.hidden = true;
     }
 
     request.timer = setTimeout(function () {
@@ -436,7 +438,7 @@
       xhr.timeout = requestTimeoutMs;
       xhr.setRequestHeader('Cache-Control', 'no-store');
       xhr.onload = function () {
-        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status,
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, url: xhr.responseURL,
           text: function () { return Promise.resolve(xhr.responseText); } });
       };
       xhr.onerror = xhr.ontimeout = xhr.onabort = function () { reject(new Error('monitoring data request failed')); };
@@ -444,7 +446,13 @@
     });
     response
       .then(function (res) {
-        if (!res.ok) throw new Error('monitoring data: ' + res.status);
+        if (request.timedOut || request.released) throw new Error('obsolete monitoring response');
+        var path = res.url && window.location ? new URL(res.url, window.location.href).pathname : '';
+        if (res.status === 401 || path === '/login' || path === '/setup') {
+          if (window.location) window.location.assign(path === '/setup' ? '/setup' : '/login?next=%2Fmonitoring');
+          throw new Error('monitoring session expired');
+        }
+        if (res.redirected || !res.ok) throw new Error('monitoring data: ' + res.status);
         return res.text();
       })
       .then(function (source) {
@@ -496,6 +504,7 @@
   if (refresh) {
     refresh.addEventListener('click', function (ev) {
       ev.preventDefault();
+      if (refreshStatus) refreshStatus.hidden = false;
       fetchData();
     });
   }

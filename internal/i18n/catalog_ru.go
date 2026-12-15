@@ -424,6 +424,7 @@ var catalogRU = map[string]string{
 	"monitoring.runtime_off":         "Опрос AWG недоступен: статусы и трафик неизвестны.",
 	"monitoring.updated":             "Обновлено",
 	"monitoring.refresh":             "Обновить",
+	"monitoring.refresh_pending": "Обновление данных выполняется…",
 	"monitoring.stale":               "Данные устарели",
 	"monitoring.offline":             "Нет связи",
 	"monitoring.age_seconds":         "%s с назад",

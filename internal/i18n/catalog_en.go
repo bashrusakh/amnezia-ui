@@ -423,6 +423,7 @@ var catalogEN = map[string]string{
 	"monitoring.runtime_off":         "AWG polling is unavailable: status and traffic are unknown.",
 	"monitoring.updated":             "Updated",
 	"monitoring.refresh":             "Refresh",
+	"monitoring.refresh_pending": "Refreshing data…",
 	"monitoring.stale":               "Data is stale",
 	"monitoring.offline":             "No connection",
 	"monitoring.age_seconds":         "%s s ago",
