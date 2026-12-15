@@ -851,9 +851,26 @@ func TestRowMutationNoConfigKeepsFlashRedirect(t *testing.T) {
 		t.Fatalf("disable without conf = %d, want 303 flash; body: %s",
 			rec.Code, rec.Body.String())
 	}
-	page := e.do("GET", "/clients", nil, rec.Result().Cookies()...)
+	// Deterministic one-shot signal for JS context restore (C02): the
+	// ErrNoConfig redirect carries ?manage=<id>. Without JS the parameter
+	// is inert and the flash still renders (followed below).
+	if loc := rec.Header().Get("Location"); loc != "/clients?manage="+id {
+		t.Fatalf("disable without conf Location = %q, want %q", loc, "/clients?manage="+id)
+	}
+	page := e.do("GET", rec.Header().Get("Location"), nil, rec.Result().Cookies()...)
 	if want := i18n.T(i18n.LangRU, "err.no_config"); !strings.Contains(page.Body.String(), want) {
 		t.Errorf("flash %q not shown after redirect (status %d)", want, page.Code)
+	}
+
+	// Inventory pin: delete submits no mutation context, so its ErrNoConfig
+	// redirect carries no manage signal (a deleted row is never signalled).
+	del := e.do("POST", "/clients/"+id+"/delete", nil, sess)
+	if del.Code != http.StatusSeeOther {
+		t.Fatalf("delete without conf = %d, want 303 flash; body: %s",
+			del.Code, del.Body.String())
+	}
+	if loc := del.Header().Get("Location"); loc != "/clients" {
+		t.Fatalf("delete without conf Location = %q, want %q", loc, "/clients")
 	}
 }
 

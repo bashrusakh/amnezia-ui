@@ -232,7 +232,7 @@ func (a *App) handleClientSetEnabled(enabled bool) http.HandlerFunc {
 		lang := a.lang(r)
 		id := r.PathValue("id")
 		if err := a.clients.SetEnabled(r.Context(), id, enabled); err != nil {
-			a.clientMutationError(w, r, err)
+			a.clientMutationError(w, r, id, err)
 			return
 		}
 		msg := "flash.client_disabled"
@@ -248,7 +248,9 @@ func (a *App) handleClientSetEnabled(enabled bool) http.HandlerFunc {
 func (a *App) handleClientDelete(w http.ResponseWriter, r *http.Request) {
 	lang := a.lang(r)
 	if err := a.clients.Delete(r.Context(), r.PathValue("id")); err != nil {
-		a.clientMutationError(w, r, err)
+		// manageID пуст: удаление не пишет контекст мутации, удалённая
+		// строка никогда не сигналится (см. clientMutationError).
+		a.clientMutationError(w, r, "", err)
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.client_deleted"))
@@ -398,15 +400,23 @@ func (a *App) handleClientsZip(w http.ResponseWriter, r *http.Request) {
 
 // clientMutationError — ошибки мутаций: 404 для неизвестного id, `err.no_config`
 // → flash (строка §11.2), известные операционные → 200 с _form, неожиданные →
-// 500 (детали — в лог, ТЗ §13).
-func (a *App) clientMutationError(w http.ResponseWriter, r *http.Request, err error) {
+// 500 (детали — в лог, ТЗ §13). manageID — клиент enable/disable, чей JS писал
+// one-shot контекст мутации: при err.no_config редирект несёт сигнал
+// ?manage=<id> для его восстановления (query, а не hash: hash-скролл уводил бы
+// flash из вида; без JS параметр инертен). Пустой manageID (удаление) —
+// прежний редирект без сигнала.
+func (a *App) clientMutationError(w http.ResponseWriter, r *http.Request, manageID string, err error) {
 	lang := a.lang(r)
 	switch {
 	case errors.Is(err, store.ErrClientNotFound), errors.Is(err, clients.ErrInvalidID):
 		a.notFound(w, r)
 	case errors.Is(err, clients.ErrNoConfig):
 		a.setFlash(r, "error", tText(lang, "err.no_config"))
-		http.Redirect(w, r, "/clients", http.StatusSeeOther)
+		target := "/clients"
+		if manageID != "" {
+			target = "/clients?manage=" + manageID
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	default:
 		if errs := clientFormErrors(lang, err); errs != nil {
 			a.renderClients(w, r, "", "", errs)

@@ -584,8 +584,8 @@
 
   // Restore one-shot context only for a matching client mutation result.
   // Success redirects carry the target in the hash; 200 error re-renders
-  // keep the POST URL and open the source disclosure. Other redirects
-  // (e.g. ErrNoConfig) land as redirectCount>0 navigations with no hash.
+  // keep the POST URL and open the source disclosure. ErrNoConfig
+  // redirects carry ?manage=<id>, stripped after the one-shot check.
   var contextKey = 'amnezia.clients.mutation-context';
   var mutationActionRe = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/;
   document.addEventListener('submit', function (ev) {
@@ -602,6 +602,25 @@
   });
 
   var restoredContextId = null;
+  // Server-emitted one-shot signal (?manage=<id> on ErrNoConfig redirects):
+  // capture it, then strip it so a reload is a plain visit. Other query
+  // params (e.g. ?status=online) are preserved.
+  var signalId = null;
+  if (typeof location !== 'undefined' && typeof URLSearchParams === 'function') {
+    try {
+      var signalParams = new URLSearchParams(location.search || '');
+      signalId = signalParams.get('manage');
+      if (signalId !== null) {
+        signalParams.delete('manage');
+        var signalQuery = signalParams.toString();
+        try {
+          if (typeof history !== 'undefined' && history.replaceState) {
+            history.replaceState(history.state, '', location.pathname + (signalQuery ? '?' + signalQuery : '') + location.hash);
+          }
+        } catch (_) {}
+      }
+    } catch (_) { signalId = null; }
+  }
   restoreOnlineQuery();
   if (typeof sessionStorage !== 'undefined') {
     try {
@@ -610,13 +629,8 @@
       if (saved && saved.id) {
         var savedDetails = document.getElementById('manage-' + saved.id);
         var postMatch = typeof location !== 'undefined' ? mutationActionRe.exec(location.pathname || '') : null;
-        var navRedirected = false;
-        try {
-          var navEntries = typeof performance !== 'undefined' && performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
-          navRedirected = !!(navEntries && navEntries[0] && navEntries[0].redirectCount > 0);
-        } catch (_) {}
         var isMutationResult = location.hash === '#manage-' + saved.id ||
-          (savedDetails && (savedDetails.open || navRedirected || (postMatch && postMatch[1] === saved.id)));
+          (savedDetails && (savedDetails.open || signalId === saved.id || (postMatch && postMatch[1] === saved.id)));
         if (isMutationResult) {
           restoredContextId = saved.id;
           if (search) search.value = saved.search;
