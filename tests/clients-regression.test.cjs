@@ -76,6 +76,7 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   const buttons = ['enable', 'disable', 'delete'].map(value => new Element({ name: 'action', value }));
   const deleteButton = buttons[2];
   deleteButton.attrs['data-confirm'] = 'Delete selected?';
+  deleteButton.attrs['data-confirm-count'] = 'Delete %d selected?';
   bulkForm.querySelectorAll = () => buttons;
   const ids = {
     'clients-roster': roster, 'clients-search': search, 'clients-filter': filter,
@@ -325,11 +326,11 @@ test('bulk delete confirmation submits only selected IDs, once, and never on can
   assert.equal(h.deleteButton.disabled, false);
   h.decide(false);
   assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, true);
-  assert.deepEqual(h.prompts, ['Delete selected?']);
+  assert.deepEqual(h.prompts, ['Delete 1 selected?']);
   assert.deepEqual(h.submissions, []);
   h.decide(true);
   assert.equal(h.click('.bulk-danger > summary', h.bulkSummary).defaultPrevented, true);
-  assert.deepEqual(h.prompts, ['Delete selected?', 'Delete selected?']);
+  assert.deepEqual(h.prompts, ['Delete 1 selected?', 'Delete 1 selected?']);
   assert.deepEqual(h.submissions, [{ action: 'delete', ids: ['bob'] }]);
   // Native fallback uses the actual submit button's click guard.
   h.bulkForm.requestSubmit = undefined;

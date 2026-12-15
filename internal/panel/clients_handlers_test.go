@@ -668,8 +668,8 @@ func TestBulkIfaceUnavailableNamesCauseClass(t *testing.T) {
 			want: "Не удалось применить конфигурацию: интерфейс awg0 недоступен. Изменения не применены. Массовая операция: выполнено 0 из 2."},
 		{name: "uniform interface-unavailable EN", lang: i18n.LangEN, action: "disable", ids: []string{alice, bob},
 			want: "Failed to apply configuration: interface awg0 is unavailable. The changes were not applied. Bulk operation: 0 of 2 done."},
-		{name: "mixed causes stay counts-only", lang: i18n.LangRU, action: "delete", ids: []string{alice, "ffffffffffffffff"},
-			want: "Массовая операция: выполнено 0 из 2.", refuse: "интерфейс awg0 недоступен"},
+		{name: "mixed causes use per-client details", lang: i18n.LangRU, action: "delete", ids: []string{alice, "ffffffffffffffff"},
+			want: "Массовая операция: выполнено 0 из 2.", refuse: "интерфейс awg0 недоступен. Изменения не применены. Массовая операция"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lang := &http.Cookie{Name: CookieLang, Value: tc.lang}
@@ -681,6 +681,13 @@ func TestBulkIfaceUnavailableNamesCauseClass(t *testing.T) {
 			body := page.Body.String()
 			if !strings.Contains(body, tc.want) {
 				t.Errorf("flash lacks %q", tc.want)
+			}
+			if tc.action == "delete" {
+				for _, detail := range []string{"alice (" + alice + "):", "интерфейс awg0 недоступен", "ffffffffffffffff:", "Клиент больше не существует."} {
+					if !strings.Contains(body, detail) {
+						t.Errorf("mixed bulk result lacks %q", detail)
+					}
+				}
 			}
 			if tc.refuse != "" && strings.Contains(body, tc.refuse) {
 				t.Errorf("flash must not claim %q", tc.refuse)

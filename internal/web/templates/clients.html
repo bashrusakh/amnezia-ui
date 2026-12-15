@@ -79,7 +79,7 @@
       <summary class="btn btn-sm btn-destructive">{{t "clients.delete"}}</summary>
       <div class="bulk-danger-body">
         <noscript><p class="field-hint">{{t "clients.bulk_confirm"}}</p></noscript>
-        <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}">{{t "clients.delete"}}</button>
+        <button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete" data-confirm="{{t "clients.bulk_confirm"}}" data-confirm-count="{{t "clients.bulk_confirm_count" "%d"}}">{{t "clients.delete"}}</button>
       </div>
     </details>
     </div>
@@ -199,7 +199,7 @@
                 <textarea class="input" name="notes" rows="2" maxlength="1000"{{if $edit}}{{with fieldError $meta.Errors "notes"}} aria-invalid="true" aria-describedby="err-meta-{{$id}}-notes"{{end}}{{end}}>{{$notes}}</textarea>
                 {{if $edit}}{{with fieldError $meta.Errors "notes"}}<span class="field-error" id="err-meta-{{$id}}-notes">{{.}}</span>{{end}}{{end}}
               </label>
-              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_access"}}">{{t "action.save"}}</button>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_access"}}">{{t "clients.save_access"}}</button>
             </form>
           </section>
 
@@ -219,7 +219,7 @@
                   {{if $limEdit}}{{with fieldError $lf.Errors "up_mbps"}}<span class="field-error" id="err-lim-{{$id}}-up">{{.}}</span>{{end}}{{end}}
                 </label>
               </div>
-              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_limits"}}">{{t "action.save"}}</button>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_limits"}}">{{t "clients.save_limits"}}</button>
             </form>
             <form class="form" method="post" action="/clients/{{.ID}}/quota" aria-label="{{t "clients.col.quota"}}">
               {{if $quotaEdit}}{{with fieldError $qf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
@@ -239,7 +239,7 @@
                   {{if $quotaEdit}}{{with fieldError $qf.Errors "period"}}<span class="field-error" id="err-quota-{{$id}}-period">{{.}}</span>{{end}}{{end}}
                 </label>
               </div>
-              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_quota"}}">{{t "action.save"}}</button>
+              <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_quota"}}">{{t "clients.save_quota"}}</button>
             </form>
             {{if .Quota.AutoDisabled}}
             <form method="post" action="/clients/{{.ID}}/quota/restore">

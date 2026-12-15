@@ -2137,7 +2137,7 @@ func TestClientsManageSaveAccessibility(t *testing.T) {
 			if !strings.Contains(btn, `aria-label="`+saveName+`"`) {
 				t.Errorf("%s/%s: save button lacks aria-label %q: %s", lang, tc.action, saveName, btn)
 			}
-			if !strings.Contains(btn, ">"+visibleSave+"</button>") {
+			if !strings.Contains(btn, ">"+saveName+"</button>") {
 				t.Errorf("%s/%s: visible Save text changed: %s", lang, tc.action, btn)
 			}
 			if !strings.Contains(saveName, visibleSave) {

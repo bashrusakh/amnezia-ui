@@ -250,6 +250,8 @@ var catalogRU = map[string]string{
 	"clients.delete":         "Удалить",
 	"clients.delete_confirm": "Удалить клиента «%s»? Это действие необратимо.",
 	"clients.bulk_confirm":   "Удалить отмеченных клиентов? Это действие необратимо.",
+	"clients.bulk_confirm_count": "Удалить выбранных клиентов (%s)? Это действие необратимо.",
+	"clients.bulk_not_found": "Клиент больше не существует.",
 
 	"clients.search_label":       "Поиск",
 	"clients.search_placeholder": "Имя, IP или заметки",
