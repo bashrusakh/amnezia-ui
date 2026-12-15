@@ -146,6 +146,20 @@ const record = (id, fields = {}) => ({
   'data-enabled': '1', 'data-peer': '1', 'data-online': '1',
   'data-search': id, ...fields,
 });
+test('unknown traffic sorts last, including ascending and descending directions', () => {
+  const h = harness([
+    record('missing', { 'data-counters-ok': '0' }),
+    record('zero', { 'data-counters-ok': '1' }),
+    record('busy', { 'data-counters-ok': '1', 'data-rx': '10', 'data-tx': '20' }),
+  ]);
+  for (const key of ['rx', 'tx', 'traffic']) {
+    h.sort.value = key + '-asc'; h.sort.dispatch('change');
+    assert.deepEqual(h.roster.children.map(r => r.getAttribute('data-name')), ['zero', 'busy', 'missing']);
+    h.sort.value = key + '-desc'; h.sort.dispatch('change');
+    assert.deepEqual(h.roster.children.map(r => r.getAttribute('data-name')), ['busy', 'zero', 'missing']);
+  }
+});
+
 const names = (h) => h.roster.children.map((r) => r.getAttribute('data-name'));
 const sort = (h, value) => { h.sort.value = value; h.sort.dispatch('change'); };
 
