@@ -46,7 +46,7 @@ class Element {
   }
 }
 
-function harness(initialRows, runtime = '1', initialLocation = { hash: '', search: '' }) {
+function harness(initialRows, runtime = '1', initialLocation = { hash: '', search: '' }, options = {}) {
   const row = (data) => {
     const el = new Element(data);
     el.checkbox = new Element();
@@ -63,8 +63,13 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   const reset = new Element();
   const filter = new Element();
   filter.value = 'all';
+  filter.options = ['all', 'enabled', 'disabled', 'online', 'offline']
+    .map((value) => ({ value, disabled: runtime !== '1' && (value === 'online' || value === 'offline') }));
   const sort = new Element();
   sort.value = 'created-desc';
+  sort.options = ['created-desc', 'created-asc', 'name-asc', 'name-desc', 'ip-asc', 'ip-desc',
+    'handshake-asc', 'handshake-desc', 'rx-desc', 'rx-asc', 'tx-desc', 'tx-asc', 'traffic-desc']
+    .map((value) => ({ value }));
   const count = new Element({ 'data-count-tpl': '%d shown of %d' });
   const selected = new Element({ 'data-count-tpl': '%d selected' });
   const noMatch = new Element();
@@ -93,6 +98,16 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
     ids['manage-' + id] = details;
     management[id] = details;
   });
+  // A server error re-render opens the source row's manage disclosure.
+  if (options.openManageId && management[options.openManageId]) {
+    management[options.openManageId].open = true;
+  }
+  const storageData = new Map(Object.entries(options.storage || {}));
+  const sessionStorage = {
+    getItem(key) { return storageData.has(key) ? storageData.get(key) : null; },
+    setItem(key, value) { storageData.set(key, String(value)); },
+    removeItem(key) { storageData.delete(key); },
+  };
   const listeners = {};
   const documentEvents = {};
   const document = {
@@ -134,8 +149,8 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   vm.runInNewContext(script, { document, window: {
     addEventListener(type, fn) { listeners[type] = fn; },
     confirm(message) { prompts.push(message); return decision; },
-  }, navigator: {}, location, history, URLSearchParams });
-  return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons,
+  }, navigator: {}, location, history, URLSearchParams, sessionStorage });
+  return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
     bulkActions, management, listeners, location, history, prompts, submissions,
     rowForm, rowSummary, bulkForm, bulkSummary, deleteButton, click, submit,
     decide(value) { decision = value; } };
@@ -440,4 +455,87 @@ test('history never asserts an online filter when runtime is unavailable', () =>
   h.location.search = '?status=online'; h.listeners.popstate();
   assert.equal(h.filter.value, 'all');
   assert.equal(h.rows[0].hidden, false);
+});
+
+// C02: a validation/operational error re-render is a 200 POST response, so
+// there is no #manage- hash — but the browser keeps the POST URL and the
+// template opens the source row's manage disclosure. The one-shot context
+// written on submit must still restore search/filter/sort for that target.
+test('error re-render restores mutation context, keeps target visible, never reopens a deleted row', () => {
+  const key = 'amnezia.clients.mutation-context';
+  const id = '0123456789abcdef';
+  const saved = (overrides = {}) => JSON.stringify({
+    id, search: 'ali', filter: 'enabled', sort: 'name-desc', ...overrides,
+  });
+  const rows = () => [
+    record('alice', { 'data-id': id, 'data-enabled': '1', 'data-online': '0', 'data-created': '2' }),
+    record('bob', { 'data-enabled': '1', 'data-online': '1', 'data-created': '1' }),
+  ];
+
+  // Error render for the target: POST URL retained, manage section server-open.
+  const h = harness(rows(), '1',
+    { hash: '', search: '', pathname: '/clients/' + id + '/metadata' },
+    { storage: { [key]: saved() }, openManageId: id });
+  assert.equal(h.search.value, 'ali');
+  assert.equal(h.filter.value, 'enabled');
+  assert.equal(h.sort.value, 'name-desc');
+  assert.deepEqual(names(h), ['bob', 'alice']);
+  assert.equal(h.rows[0].hidden, false);
+  assert.equal(h.rows[1].hidden, true);
+  assert.equal(h.management[id].open, true);
+  assert.equal(h.sessionStorage.getItem(key), null);
+
+  // Restored filters would hide the target: clear them (as the hash path
+  // does) so the error target stays visible, but keep the restored sort.
+  const hiding = harness(rows(), '1',
+    { hash: '', search: '', pathname: '/clients/' + id + '/limits' },
+    { storage: { [key]: saved({ filter: 'disabled', sort: 'name-asc' }) }, openManageId: id });
+  assert.equal(hiding.search.value, '');
+  assert.equal(hiding.filter.value, 'all');
+  assert.equal(hiding.sort.value, 'name-asc');
+  assert.equal(hiding.rows[0].hidden, false);
+  assert.equal(hiding.management[id].open, true);
+
+  // Deleted target: no row/disclosure to reopen and no context restore.
+  const gone = 'fedcba9876543210';
+  const deleted = harness(rows(), '1',
+    { hash: '', search: '', pathname: '/clients/' + gone + '/metadata' },
+    { storage: { [key]: saved({ id: gone }) } });
+  assert.equal(deleted.search.value, '');
+  assert.equal(deleted.filter.value, 'all');
+  assert.equal(deleted.sort.value, 'created-desc');
+  assert.equal(Object.values(deleted.management).every((d) => !d.open), true);
+  assert.equal(deleted.sessionStorage.getItem(key), null);
+
+  // Stale entry on an unrelated plain visit is still discarded (matching
+  // result only), not applied unconditionally.
+  const stale = harness(rows(), '1', { hash: '', search: '' },
+    { storage: { [key]: saved() } });
+  assert.equal(stale.search.value, '');
+  assert.equal(stale.filter.value, 'all');
+  assert.equal(stale.sort.value, 'created-desc');
+  assert.equal(stale.management[id].open, false);
+
+  // Operational enable/disable errors render the create-form _form (no
+  // row disclosure is server-opened), but the POST URL still identifies
+  // the target: context restores and the manage section opens.
+  const enable = harness(rows(), '1',
+    { hash: '', search: '', pathname: '/clients/' + id + '/enable' },
+    { storage: { [key]: saved() } });
+  assert.equal(enable.search.value, 'ali');
+  assert.equal(enable.filter.value, 'enabled');
+  assert.equal(enable.sort.value, 'name-desc');
+  assert.equal(enable.rows[0].hidden, false);
+  assert.equal(enable.management[id].open, true);
+
+  // Preserved success path: hash redirect still restores the same context.
+  const success = harness(rows(), '1',
+    { hash: '#manage-' + id, search: '' },
+    { storage: { [key]: saved() } });
+  assert.equal(success.search.value, 'ali');
+  assert.equal(success.filter.value, 'enabled');
+  assert.equal(success.sort.value, 'name-desc');
+  assert.equal(success.rows[0].hidden, false);
+  assert.equal(success.rows[1].hidden, true);
+  assert.equal(success.management[id].open, true);
 });
