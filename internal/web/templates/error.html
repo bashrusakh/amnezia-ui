@@ -13,7 +13,10 @@
     <h1 class="auth-title">{{t "error.500.title"}}</h1>
     <p class="sub">{{t "error.500.text"}}</p>
     {{end}}
-    <a class="btn btn-primary btn-block" href="/dashboard">{{t "error.back"}}</a>
+    {{if .RestoreIncomplete}}
+    <p class="callout callout-warning" role="alert">{{t "err.restore_incomplete"}}</p>
+    <a class="btn btn-primary btn-block" href="/settings">{{t "nav.settings"}}</a>
+    {{else}}<a class="btn btn-primary btn-block" href="/dashboard">{{t "error.back"}}</a>{{end}}
   </div>
 </div>
 {{end}}

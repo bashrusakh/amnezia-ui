@@ -49,6 +49,8 @@ var catalogEN = map[string]string{
 	"login.setup_link":        "Go to initial setup",
 	"login.apply_failed_hint": "Restored, but applying the configuration failed — check the event log after signing in.",
 	"login.restored_hint":     "The configuration has been restored — sign in with the account from the backup.",
+	"login.restore_warnings_hint": "Data and configuration were restored, but rate-limit recovery or client reconciliation failed. Check the panel logs and current client state.",
+	"err.restore_incomplete": "Restoration stopped after changes began. Some files or stored data may already have changed. Check the panel log and current state before retrying.",
 
 	"field.token":            "Bootstrap token",
 	"field.username":         "Username",

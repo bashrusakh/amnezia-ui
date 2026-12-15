@@ -11,6 +11,8 @@
     </header>
     {{if .ApplyFailed}}
     <div class="callout callout-warning" role="status">{{t "login.apply_failed_hint"}}</div>
+    {{else if .RestoreWarnings}}
+    <div class="callout callout-warning" role="status">{{t "login.restore_warnings_hint"}}</div>
     {{else if .Restored}}
     <div class="callout callout-info" role="status">{{t "login.restored_hint"}}</div>
     {{end}}

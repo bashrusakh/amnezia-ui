@@ -43,6 +43,14 @@
     }
   });
 
+  document.addEventListener('change', function (ev) {
+    var input = ev.target;
+    if (!input || input.name !== 'file' || !input.form ||
+        input.form.getAttribute('action') !== '/settings/restore') return;
+    var confirm = input.form.querySelector('[name="confirm"]');
+    if (confirm) confirm.checked = false;
+  });
+
   // HTMX-опрос #dash-status (каждые 10с, innerHTML) уничтожает фокус и
   // открытые <details> внутри фрагмента: beforeSwap запоминает состояние,
   // afterSwap восстанавливает его без прокрутки и без паузы polling.

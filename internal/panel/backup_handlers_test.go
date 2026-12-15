@@ -433,6 +433,9 @@ func TestRestoreCorruptArchiveKeepsStateByteForByte(t *testing.T) {
 	}
 	// Детали валидации не утекают в ответ (ТЗ §13).
 	body := rec.Body.String()
+	if strings.Contains(body, `name="confirm" value="restore" checked`) {
+		t.Error("rejected archive must require a new acknowledgement")
+	}
 	for _, leak := range []string{"format_version", "manifest.json", "zip:", "EOF"} {
 		if strings.Contains(body, leak) {
 			t.Errorf("response leaks validation detail %q", leak)

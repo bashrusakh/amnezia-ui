@@ -165,7 +165,7 @@
         <input class="input" type="file" name="file" accept=".zip,application/zip" required>
       </label>
       <label class="ack-row">
-        <input type="checkbox" name="confirm" value="restore"{{if .Backup.Restore.Confirm}} checked{{end}}>
+        <input type="checkbox" name="confirm" value="restore">
         <span>{{t "settings.backup_confirm"}}</span>
       </label>
       <p class="field-hint">{{t "settings.restore_detail"}}</p>
