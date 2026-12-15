@@ -425,6 +425,7 @@ var catalogRU = map[string]string{
 	"monitoring.updated":             "Обновлено",
 	"monitoring.refresh":             "Обновить",
 	"monitoring.refresh_pending": "Обновление данных выполняется…",
+	"monitoring.refresh_in_progress": "Обновление уже выполняется…",
 	"monitoring.stale":               "Данные устарели",
 	"monitoring.offline":             "Нет связи",
 	"monitoring.age_seconds":         "%s с назад",

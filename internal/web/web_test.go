@@ -3988,8 +3988,8 @@ func TestDeadPresentationHelpersRemoved(t *testing.T) {
 	}
 }
 
-// TestServerBasicHintsAccessible — title остаётся подсказкой для указателя,
-// но Basic-поля обязаны иметь программно связанный hint (aria-describedby).
+// TestServerBasicHintsAccessible — Basic-поля имеют видимый программно
+// связанный hint (aria-describedby); дублирующий title не рендерится.
 func TestServerBasicHintsAccessible(t *testing.T) {
 	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), "/server/basic")
 	cases := []struct {

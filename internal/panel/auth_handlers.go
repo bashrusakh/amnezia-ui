@@ -44,12 +44,18 @@ func (a *App) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 	password := r.PostForm.Get("password")
 	confirm := r.PostForm.Get("confirm")
 
+	// Restore-маркеры приходят query-формой GET (форма переносит их в action);
+	// POST-перерисовка обязана сохранить подсказку, видимую на GET.
+	restoreWarnings := r.URL.Query().Get("restore_warnings") == "1"
+	applyFailed := r.URL.Query().Get("apply_failed") == "1"
 	renderErrs := func(errs map[string]string) {
 		data := web.SetupData{
-			Base:     a.baseFor(r, web.PageSetup),
-			Token:    token,
-			Username: username,
-			Errors:   errs,
+			Base:            a.baseFor(r, web.PageSetup),
+			RestoreWarnings: restoreWarnings,
+			ApplyFailed:     applyFailed,
+			Token:           token,
+			Username:        username,
+			Errors:          errs,
 		}
 		if err := a.site.RenderPage(w, http.StatusOK, web.PageSetup, lang, data); err != nil {
 			a.internalError(w, r, err)
@@ -137,17 +143,17 @@ func (a *App) handleLoginGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if validNext(next) {
-		// Шаблон формы фиксирован (action="/login") — next переносим через
-		// сессию и читаем в POST (контракт запрещает менять шаблон).
+		// next в action формы не переносим (там только restore-маркеры) —
+		// next идёт через сессию и читается в POST.
 		a.sm().Put(r.Context(), sessionNext, next)
 	}
 	// Маркеры после restore (контракт §15): query-параметры без секретов;
 	// flash недоступен — все сессии погашены, подсказка статичная.
 	data := web.LoginData{
-		Base:          a.baseFor(r, web.PageLogin),
-		ShowSetupHint: !a.bootstrapped.Load(),
-		Restored:      r.URL.Query().Get("restored") == "1",
-		ApplyFailed:   r.URL.Query().Get("apply_failed") == "1",
+		Base:            a.baseFor(r, web.PageLogin),
+		ShowSetupHint:   !a.bootstrapped.Load(),
+		Restored:        r.URL.Query().Get("restored") == "1",
+		ApplyFailed:     r.URL.Query().Get("apply_failed") == "1",
 		RestoreWarnings: r.URL.Query().Get("restore_warnings") == "1",
 	}
 	if err := a.site.RenderPage(w, http.StatusOK, web.PageLogin, a.lang(r), data); err != nil {
@@ -224,10 +230,13 @@ func (a *App) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 			"username", username, "ip", a.clientIP(r))
 	}
 	data := web.LoginData{
-		Base:          a.baseFor(r, web.PageLogin),
-		Username:      username,
-		ShowSetupHint: !a.bootstrapped.Load(),
-		Errors:        errs,
+		Base:            a.baseFor(r, web.PageLogin),
+		Username:        username,
+		ShowSetupHint:   !a.bootstrapped.Load(),
+		Restored:        r.URL.Query().Get("restored") == "1",
+		ApplyFailed:     r.URL.Query().Get("apply_failed") == "1",
+		RestoreWarnings: r.URL.Query().Get("restore_warnings") == "1",
+		Errors:          errs,
 	}
 	if err := a.site.RenderPage(w, http.StatusOK, web.PageLogin, lang, data); err != nil {
 		a.internalError(w, r, err)

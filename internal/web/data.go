@@ -75,10 +75,10 @@ type Flash struct {
 type SetupData struct {
 	Base
 	RestoreWarnings bool
-	ApplyFailed bool
-	Token    string // сохранённое значение токена (пароли не сохраняются)
-	Username string
-	Errors   map[string]string
+	ApplyFailed     bool
+	Token           string // сохранённое значение токена (пароли не сохраняются)
+	Username        string
+	Errors          map[string]string
 }
 
 // LoginData — страница /login.
@@ -94,9 +94,9 @@ type LoginData struct {
 	// ApplyFailed — частичный отказ: данные восстановлены, но конфигурация
 	// awg0 не применилась (303 → /login?restored=1&apply_failed=1; событие
 	// backup_apply_failed; контракт §15).
-	ApplyFailed bool
+	ApplyFailed     bool
 	RestoreWarnings bool
-	Errors      map[string]string
+	Errors          map[string]string
 }
 
 // ServerState — каркас фактов сервера/AWG для Dashboard (ТЗ §9.1);
@@ -165,10 +165,10 @@ type ClientCounts struct {
 
 // EventItem — строка журнала событий; Message уже переведён вызывающей стороной.
 type EventItem struct {
-	Ts       time.Time
-	Severity string // info | warning | error
-	Message  string
-	ActionHref string
+	Ts          time.Time
+	Severity    string // info | warning | error
+	Message     string
+	ActionHref  string
 	ActionLabel string
 }
 
@@ -483,7 +483,7 @@ type ServerData struct {
 // ключи i18n по статусу, детали 500 не выводятся (ТЗ §13).
 type ErrorData struct {
 	Base
-	Status int // 404 | 500
+	Status            int // 404 | 500
 	RestoreIncomplete bool
 }
 
