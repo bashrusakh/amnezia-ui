@@ -184,6 +184,23 @@ test('unknown traffic sorts last, including ascending and descending directions'
   }
 });
 
+// Fresh harness, desc FIRST: the asc-then-desc sequence above would still
+// pass a desc-only unknown-traffic bug (stable ties keep the asc-established
+// order). A stale-large unknown client (counters-ok=0) must never outrank a
+// genuine zero when descending is the very first sort applied.
+test('unknown traffic sorts last on a fresh descending-first sort', () => {
+  for (const key of ['traffic', 'rx', 'tx']) {
+    const h = harness([
+      record('stale-large', { 'data-counters-ok': '0', 'data-rx': '999999', 'data-tx': '999999' }),
+      record('zero', { 'data-counters-ok': '1' }),
+      record('small', { 'data-counters-ok': '1', 'data-rx': '5', 'data-tx': '7' }),
+    ]);
+    h.sort.value = key + '-desc'; h.sort.dispatch('change');
+    const order = h.roster.children.map(r => r.getAttribute('data-name'));
+    assert.deepEqual(order, ['small', 'zero', 'stale-large'], `${key}-desc first: ${order.join(',')}`);
+  }
+});
+
 const names = (h) => h.roster.children.map((r) => r.getAttribute('data-name'));
 const sort = (h, value) => { h.sort.value = value; h.sort.dispatch('change'); };
 

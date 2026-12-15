@@ -61,3 +61,75 @@ func TestLoginEqualCostBothFailurePaths(t *testing.T) {
 		t.Errorf("wrong password body lacks %q", wantMsg)
 	}
 }
+
+// TestLoginSetupPostRerenderKeepsRestoreMarkers — polish: a failed
+// POST /login or /setup re-render must keep the restore hint that was
+// visible on GET and carry the marker in the form action (so a retry
+// keeps it); without markers there is no hint and the action is plain.
+func TestLoginSetupPostRerenderKeepsRestoreMarkers(t *testing.T) {
+	restoreHint := i18n.T(i18n.LangRU, "login.restore_warnings_hint")
+	applyHint := i18n.T(i18n.LangRU, "login.apply_failed_hint")
+	check := func(t *testing.T, name, body, wantAction, wantHint, otherHint string) {
+		t.Helper()
+		if !strings.Contains(body, `action="`+wantAction+`"`) {
+			t.Errorf("%s: form action is not %q (body snippet: %.200q)", name, wantAction, body)
+		}
+		if wantHint != "" && !strings.Contains(body, wantHint) {
+			t.Errorf("%s: re-render lost its restore hint", name)
+		}
+		if otherHint != "" && strings.Contains(body, otherHint) {
+			t.Errorf("%s: wrong restore hint rendered", name)
+		}
+		if wantHint == "" && (strings.Contains(body, restoreHint) || strings.Contains(body, applyHint)) {
+			t.Errorf("%s: hint rendered without its marker", name)
+		}
+	}
+
+	t.Run("login", func(t *testing.T) {
+		e := newEnv(t)
+		e.completeSetup(testUser, testPass)
+		wrong := url.Values{"username": {testUser}, "password": {"WrongPassword12345"}}
+
+		rec := e.do("POST", "/login?restore_warnings=1", wrong)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("restore_warnings login POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "login/restore_warnings", rec.Body.String(), "/login?restore_warnings=1", restoreHint, applyHint)
+
+		rec = e.do("POST", "/login?apply_failed=1", wrong)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("apply_failed login POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "login/apply_failed", rec.Body.String(), "/login?apply_failed=1", applyHint, restoreHint)
+
+		rec = e.do("POST", "/login", wrong)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("plain login POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "login/plain", rec.Body.String(), "/login", "", "")
+	})
+
+	t.Run("setup", func(t *testing.T) {
+		e := newEnv(t)
+		// Empty token deterministically re-renders via renderErrs.
+		form := url.Values{"token": {""}, "username": {testUser}, "password": {testPass}, "confirm": {testPass}}
+
+		rec := e.do("POST", "/setup?restore_warnings=1", form)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("restore_warnings setup POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "setup/restore_warnings", rec.Body.String(), "/setup?restore_warnings=1", restoreHint, applyHint)
+
+		rec = e.do("POST", "/setup?apply_failed=1", form)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("apply_failed setup POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "setup/apply_failed", rec.Body.String(), "/setup?apply_failed=1", applyHint, restoreHint)
+
+		rec = e.do("POST", "/setup", form)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("plain setup POST = %d, want 200 re-render", rec.Code)
+		}
+		check(t, "setup/plain", rec.Body.String(), "/setup", "", "")
+	})
+}

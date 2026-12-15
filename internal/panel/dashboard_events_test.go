@@ -261,3 +261,93 @@ func TestDashboardEventsLocalizedInBothLanguages(t *testing.T) {
 		}
 	}
 }
+
+// TestDashboardEventLinkMatrix — #42: dashboardData assigns each
+// warning/error event its action link (known client wins over the
+// type-based server/settings fallbacks; info and unmapped types get no
+// link). PeerOrphan and TCRestoreFailed intentionally map to no link
+// (polish-package evidence). Events are seeded in two batches because
+// dashboardData lists only the newest 10.
+func TestDashboardEventLinkMatrix(t *testing.T) {
+	e := newEnv(t)
+	knownID := "0123456789abcdef"
+	unknownID := "ffffffffffffffff"
+	now := time.Now()
+	if err := e.st.CreateClient(store.Client{
+		ID: knownID, Name: "alpha", VPNIP: "10.8.1.2",
+		PublicKey: awgtest.Key(70), Enabled: true,
+	}, now); err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	type linkCase struct {
+		name       string
+		typ        string
+		severity   string
+		clientID   string
+		wantHref   string
+		wantLabelK string // i18n key for the expected label; "" iff no link
+	}
+	cases := []linkCase{
+		{"known-client-quota", store.EventQuotaWarned, store.SeverityWarning, knownID, "/clients#manage-" + knownID, "clients.manage"},
+		{"drift-known-client-precedence", store.EventPeerRuntimeDrift, store.SeverityWarning, knownID, "/clients#manage-" + knownID, "clients.manage"},
+		{"server-apply-failed", store.EventServerApplyFailed, store.SeverityError, "", "/server", "nav.server"},
+		{"config-apply-failed-unknown-client", store.EventConfigApplyFailed, store.SeverityError, unknownID, "/server", "nav.server"},
+		{"unknown-client-quota", store.EventQuotaWarned, store.SeverityWarning, unknownID, "", ""},
+		{"info-event-known-client", store.EventConfigApplyFailed, store.SeverityInfo, knownID, "", ""},
+	}
+	rest := []linkCase{
+		{"backup-apply-failed", store.EventBackupApplyFailed, store.SeverityError, "", "/settings#settings-restore-form", "nav.settings"},
+		{"hpk-regenerated", store.EventHPKRegenerated, store.SeverityWarning, "", "/server#hpk-section", "nav.server"},
+		{"hpk-regenerated-count-unknown", store.EventHPKRegeneratedCountUnknown, store.SeverityWarning, "", "/server#hpk-section", "nav.server"},
+		{"peer-orphan-no-link", store.EventPeerOrphan, store.SeverityWarning, "", "", ""},
+		{"tc-restore-failed-no-link", store.EventTCRestoreFailed, store.SeverityError, "", "", ""},
+	}
+
+	seed := func(batch []linkCase, base time.Time) {
+		t.Helper()
+		for i, tc := range batch {
+			ev := store.Event{
+				Type: tc.typ, Severity: tc.severity, ClientID: tc.clientID,
+				Detail: "case-" + tc.name,
+			}
+			if err := e.st.AppendEvent(ev, base.Add(time.Duration(i)*time.Second)); err != nil {
+				t.Fatalf("AppendEvent %s: %v", tc.name, err)
+			}
+		}
+	}
+	assertBatch := func(batch []linkCase) {
+		t.Helper()
+		data := dashboardFacts(t, e)
+		byDetail := map[string]int{}
+		for i, item := range data.Events {
+			for _, tc := range batch {
+				if strings.Contains(item.Message, "case-"+tc.name) {
+					byDetail[tc.name] = i
+				}
+			}
+		}
+		for _, tc := range batch {
+			idx, ok := byDetail[tc.name]
+			if !ok {
+				t.Fatalf("%s: event not in dashboardData items %v", tc.name, data.Events)
+			}
+			item := data.Events[idx]
+			if item.ActionHref != tc.wantHref {
+				t.Errorf("%s: ActionHref = %q, want %q", tc.name, item.ActionHref, tc.wantHref)
+			}
+			wantLabel := ""
+			if tc.wantLabelK != "" {
+				wantLabel = i18n.T(i18n.LangRU, tc.wantLabelK)
+			}
+			if item.ActionLabel != wantLabel {
+				t.Errorf("%s: ActionLabel = %q, want %q", tc.name, item.ActionLabel, wantLabel)
+			}
+		}
+	}
+
+	seed(cases, now)
+	assertBatch(cases)
+	seed(rest, now.Add(time.Hour))
+	assertBatch(rest)
+}
