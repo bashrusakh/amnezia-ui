@@ -266,3 +266,5 @@ The files under `upstream/awg/*`, their embedded copy `internal/awg/template.con
 The published image also includes the official AmneziaWG base. Its components keep their own licenses: `amneziawg-go` is MIT and `amneziawg-tools` is GPL-2.0 (its pinned core sources offer `GPL-2.0 OR MIT`; the notices take the conservative GPL-2.0 option); Alpine and other bundled tools carry their own notices.
 
 AmneziaWG is a project of Amnezia. This is an independent panel built around the official AmneziaWG runtime; upstream components retain their own licenses and notices. Inter and JetBrains Mono are distributed under the SIL Open Font License; the bundled license texts are in [`internal/web/static/fonts/`](internal/web/static/fonts/).
+
+<!-- Temporary CI gate policy test: documentation-only change; do not merge. -->
