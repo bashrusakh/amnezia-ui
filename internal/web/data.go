@@ -165,6 +165,10 @@ type ClientCounts struct {
 
 // EventItem — строка журнала событий; Message уже переведён вызывающей стороной.
 type EventItem struct {
+	// ID — стабильная DOM-идентичность события (не позиции в списке): строка
+	// журнала и её action-ссылка получают id/ID-action, чтобы HTMX-опрос
+	// возвращал фокус тому же событию, а не соседнему после вставки/удаления.
+	ID          string
 	Ts          time.Time
 	Severity    string // info | warning | error
 	Message     string

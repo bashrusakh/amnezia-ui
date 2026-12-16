@@ -4943,6 +4943,57 @@ func TestDashboardEventsPreserveOrder(t *testing.T) {
 	})
 }
 
+// TestDashboardEventAnchorsAndFocusTargets — строка журнала и её action-ссылка
+// несут одну стабильную идентичность EventItem.ID (<id> и <id>-action), а
+// заголовок журнала и корень опроса принимают программный фокус: после
+// исчезновения сфокусированного события JS возвращает фокус туда, а не на
+// соседнюю строку. Пустой ID не рендерит пустой атрибут.
+func TestDashboardEventAnchorsAndFocusTargets(t *testing.T) {
+	s := newSite(t)
+	render := func(data DashboardData) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.RenderFragment(&sb, "dashboard-status", data.Lang, data); err != nil {
+			t.Fatalf("RenderFragment: %v", err)
+		}
+		return sb.String()
+	}
+	data := sampleDashboard(i18n.LangRU)
+	data.Events = []EventItem{
+		{ID: "event-1a2b", Ts: time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), Severity: "warning",
+			Message: "warning", ActionHref: "/clients#manage-x", ActionLabel: "manage"},
+		{ID: "event-3c4d", Ts: time.Date(2026, 12, 16, 10, 1, 0, 0, time.UTC), Severity: "info", Message: "info"},
+	}
+	html := render(data)
+	for _, want := range []string{
+		`<li class="event event-warning" id="event-1a2b">`,
+		`<a href="/clients#manage-x" id="event-1a2b-action">`,
+		`<li class="event event-info" id="event-3c4d">`,
+		`<h2 class="block-title" id="dash-events-title" tabindex="-1">`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard fragment lacks %q", want)
+		}
+	}
+	if strings.Contains(html, `id=""`) {
+		t.Error("dashboard fragment rendered an empty id attribute")
+	}
+
+	// Старые/тестовые EventItem без ID остаются валидными: атрибут не выводится.
+	data.Events = []EventItem{{Severity: "info", Message: "no identity"}}
+	if html := render(data); strings.Contains(html, `id=""`) || strings.Contains(html, `-action"`) {
+		t.Error("event without an identity must not render id/-action attributes")
+	}
+
+	var page strings.Builder
+	if err := s.Render(&page, PageDashboard, i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), `id="dash-status" tabindex="-1"`) {
+		t.Error("poll target must be programmatically focusable for the focus fallback")
+	}
+}
+
 // TestDashboardSingleMonitoringLink — ссылка «Мониторинг →» на дашборде одна:
 // в шапке страницы; панель трафика дубликат больше не несёт (в каркасе остаётся
 // только пункт навигации sidebar).

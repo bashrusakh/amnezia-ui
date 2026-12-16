@@ -58,6 +58,7 @@
   // htmx 1/2 («htmx:beforeSwap») — в бандле 4.0.2 действует первый вариант.
   if (document.getElementById('dash-status') && window.htmx) {
     var savedFocusPath = null;
+    var savedFocusFallbackPath = null;
     var savedOpenPaths = [];
     var lastDashboardSwap = Date.now();
     // HTMX already bounds requests; mark an old snapshot stale independently.
@@ -153,11 +154,21 @@
       return cur;
     }
 
+    // Куда вернуть фокус, если его объект исчез из нового фрагмента: заголовок
+    // журнала событий для строк журнала, иначе сам контейнер опроса. Угадывать
+    // другую строку по позиции нельзя — это и был баг.
+    function focusFallback(target, node) {
+      var events = target.querySelector ? target.querySelector('.dash-events') : null;
+      if (events && events.contains && events.contains(node)) return '#dash-events-title';
+      return target.id ? '#' + target.id : null;
+    }
+
     function onBeforeSwap(ev) {
       var target = swapTarget(ev);
       if (!target) return;
       var active = document.activeElement;
       savedFocusPath = active ? nodePath(target, active) : null;
+      savedFocusFallbackPath = savedFocusPath ? focusFallback(target, active) : null;
       savedOpenPaths = [];
       var open = target.querySelectorAll('details[open]');
       for (var i = 0; i < open.length; i++) {
@@ -176,8 +187,10 @@
         if (d && d.tagName === 'DETAILS') d.open = true;
       }
       var focusEl = findPath(target, savedFocusPath);
+      if (!focusEl && savedFocusPath) focusEl = findPath(target, savedFocusFallbackPath);
       if (focusEl && focusEl.focus) focusEl.focus({ preventScroll: true });
       savedFocusPath = null;
+      savedFocusFallbackPath = null;
       savedOpenPaths = [];
     }
 

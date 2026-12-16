@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -350,4 +351,111 @@ func TestDashboardEventLinkMatrix(t *testing.T) {
 	assertBatch(cases)
 	seed(rest, now.Add(time.Hour))
 	assertBatch(rest)
+}
+
+// TestEventAnchorIDDeterministicAndFieldScoped — id события выводится из его
+// собственных полей: повторный вызов даёт тот же id, а любое изменение
+// идентичности (время/тип/важность/клиент/Detail) — другой.
+func TestEventAnchorIDDeterministicAndFieldScoped(t *testing.T) {
+	ts := time.Date(2026, 12, 16, 12, 0, 0, 123456789, time.UTC)
+	ev := store.Event{
+		Ts: ts, Type: store.EventQuotaWarned, Severity: store.SeverityWarning,
+		ClientID: "0123456789abcdef", Detail: "800/1000",
+	}
+	base := eventAnchorID(ev)
+	if base != eventAnchorID(ev) {
+		t.Fatal("eventAnchorID is not deterministic")
+	}
+	if !regexp.MustCompile(`^event-[0-9a-f]{16}$`).MatchString(base) {
+		t.Errorf("id %q is not a safe 16-hex-digit HTML id", base)
+	}
+	for name, changed := range map[string]store.Event{
+		"timestamp": {Ts: ts.Add(time.Nanosecond), Type: ev.Type, Severity: ev.Severity, ClientID: ev.ClientID, Detail: ev.Detail},
+		"type":      {Ts: ts, Type: store.EventQuotaExceeded, Severity: ev.Severity, ClientID: ev.ClientID, Detail: ev.Detail},
+		"severity":  {Ts: ts, Type: ev.Type, Severity: store.SeverityError, ClientID: ev.ClientID, Detail: ev.Detail},
+		"client":    {Ts: ts, Type: ev.Type, Severity: ev.Severity, ClientID: "ffffffffffffffff", Detail: ev.Detail},
+		"detail":    {Ts: ts, Type: ev.Type, Severity: ev.Severity, ClientID: ev.ClientID, Detail: "1000/1000"},
+	} {
+		if got := eventAnchorID(changed); got == base {
+			t.Errorf("%s change kept id %q; identity must be field-scoped", name, got)
+		}
+	}
+}
+
+// TestDashboardEventAnchorIDsStableAcrossPolls — id строк журнала не зависит
+// от позиции в списке: новое событие сверху не меняет id старых, удаление
+// соседа не отдаёт его id другому, все id уникальны и HTML-безопасны.
+func TestDashboardEventAnchorIDsStableAcrossPolls(t *testing.T) {
+	e := newEnv(t)
+	valid := regexp.MustCompile(`^event-[0-9a-f]+(-[0-9]+)?$`)
+	markers := []string{"marker-a", "marker-b", "marker-c", "marker-d"}
+	base := time.Now().Add(-time.Hour)
+	markerEvent := func(marker string) store.Event {
+		return store.Event{Type: store.EventQuotaWarned, Severity: store.SeverityWarning, Detail: marker}
+	}
+	seed := func(ev store.Event, at time.Time) {
+		t.Helper()
+		if err := e.st.AppendEvent(ev, at); err != nil {
+			t.Fatalf("AppendEvent: %v", err)
+		}
+	}
+
+	// snapshot → marker: [ids], проверяя уникальность и формат всех id списка.
+	snapshot := func() map[string][]string {
+		t.Helper()
+		out := map[string][]string{}
+		seen := map[string]bool{}
+		for _, item := range dashboardFacts(t, e).Events {
+			if !valid.MatchString(item.ID) {
+				t.Errorf("id %q is not HTML-id safe", item.ID)
+			}
+			if seen[item.ID] {
+				t.Errorf("duplicate DOM id %q in one poll", item.ID)
+			}
+			seen[item.ID] = true
+			for _, marker := range markers {
+				if strings.Contains(item.Message, marker) {
+					out[marker] = append(out[marker], item.ID)
+				}
+			}
+		}
+		return out
+	}
+	only := func(ids map[string][]string, marker string) string {
+		t.Helper()
+		if len(ids[marker]) != 1 {
+			t.Fatalf("%s rendered %d times, want 1", marker, len(ids[marker]))
+		}
+		return ids[marker][0]
+	}
+
+	seed(markerEvent("marker-a"), base)
+	seed(markerEvent("marker-b"), base.Add(time.Second))
+	seed(markerEvent("marker-c"), base.Add(2*time.Second))
+	first := snapshot()
+	a, b, c := only(first, "marker-a"), only(first, "marker-b"), only(first, "marker-c")
+
+	// Вставка нового события ВЫШЕ старых не меняет их идентичность.
+	seed(markerEvent("marker-d"), base.Add(3*time.Second))
+	second := snapshot()
+	d := only(second, "marker-d")
+	for marker, want := range map[string]string{"marker-a": a, "marker-b": b, "marker-c": c} {
+		if got := only(second, marker); got != want {
+			t.Errorf("%s id = %q after insert above, want %q", marker, got, want)
+		}
+	}
+	if d == a || d == b || d == c {
+		t.Errorf("new event reused an existing id %q", d)
+	}
+
+	// Одинаковые по всем полям события (тот же UnixNano) остаются различимы
+	// уникальными id, а не дублем id в документе.
+	seed(markerEvent("marker-a"), base)
+	third := snapshot()
+	if len(third["marker-a"]) != 2 {
+		t.Fatalf("identical events rendered %d times, want 2 (each keeps a unique id)", len(third["marker-a"]))
+	}
+	if third["marker-a"][0] == third["marker-a"][1] {
+		t.Errorf("identical events share id %q", third["marker-a"][0])
+	}
 }

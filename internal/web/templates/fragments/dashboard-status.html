@@ -121,15 +121,15 @@
 
   <section class="card dash-events" aria-labelledby="dash-events-title">
       <div class="block-head">
-        <h2 class="block-title" id="dash-events-title">{{t "dash.events"}}</h2>
+        <h2 class="block-title" id="dash-events-title" tabindex="-1">{{t "dash.events"}}</h2>
       </div>
 {{if .Events}}
       <ul class="events event-list">
 {{range .Events}}
-        <li class="event event-{{.Severity}}">
+        <li class="event event-{{.Severity}}"{{if .ID}} id="{{.ID}}"{{end}}>
           <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{.Ts.Format "02.01 15:04"}}</time>
           <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else if eq .Severity "warning"}}{{t "severity.warning"}}{{else if eq .Severity "info"}}{{t "severity.info"}}{{else}}{{.Severity}}{{end}}</span>
-          <span class="event-msg">{{.Message}}{{if .ActionHref}} <a href="{{.ActionHref}}">{{.ActionLabel}}</a>{{end}}</span>
+          <span class="event-msg">{{.Message}}{{if .ActionHref}} <a href="{{.ActionHref}}"{{if .ID}} id="{{.ID}}-action"{{end}}>{{.ActionLabel}}</a>{{end}}</span>
         </li>
 {{end}}
       </ul>
