@@ -1602,6 +1602,11 @@ summary.btn::-webkit-details-marker { display: none; }
 /* ---------- Clients: flat roster, headers carry the labels ---------- */
 .clients-panel {
   --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px;
+  /* Roster density follows the real content box: the toolbar and rows live
+     inside this inline-size container, so a classic scrollbar or the 72/240px
+     sidebar is part of the measured width instead of an assumed viewport. */
+  container-type: inline-size;
+  container-name: roster;
   display: flex; flex-direction: column; gap: 7px;
 }
 .clients-grid { min-width: 0; }
@@ -2162,6 +2167,19 @@ summary.btn::-webkit-details-marker { display: none; }
   .row-delivery { gap: 3px; }
   .row-handshake { overflow: hidden; text-overflow: ellipsis; }
   .traffic-disclosure > summary { padding-right: 8px; }
+}
+/* Above 860px the roomy tracks need 748px (24+86+76+82+112+158+156 + 6×9).
+   The content box is only 745px at 861 (72px rail) and 740px at 1024 (240px
+   sidebar), so the last track stuck out by 3/8px even though the page itself
+   did not scroll. Reuse the 768–860 track budget whenever the measured
+   container is narrower than the roomy minimum; the fr tracks absorb the
+   rest. The 9px gap stays: 619+54=673px still fits a classic scrollbar. */
+@media (min-width: 768px) {
+  @container roster (max-width: 747px) {
+    .roster-head, .row-summary {
+      --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px;
+    }
+  }
 }
 @media (max-width: 639px) {
   .monitoring-actions { justify-content: flex-start; }
