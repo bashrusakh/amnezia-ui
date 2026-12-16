@@ -372,6 +372,10 @@ body.is-minimal .page-container {
 /* B3: скроллируемая таблица мониторинга — region с tabindex: видимый
    фокус-контур клавиатурной навигации по контейнеру. */
 .mon-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* .sr-only внутри ячеек абсолютный: обёртка обязана быть containing block,
+   иначе такие узлы уходят из скролл-области и растягивают всю страницу
+   (длинная строка клиента). Скролл таблицы и фокус-контур сохраняются. */
+.mon-table-wrap { position: relative; }
 .table, .data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .table th, .table td,
 .data-table th, .data-table td {
@@ -1341,7 +1345,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .legend-tx { border-top-color: var(--ok); border-top-style: dashed; }
 
 .mon-table .client-cell { min-width: 150px; white-space: normal; }
-.mon-table .client-name { display: block; font-weight: 550; }
+.mon-table .client-name { display: block; font-weight: 550; overflow-wrap: anywhere; }
 .mon-table .client-ip { display: block; color: var(--text-2); font-size: 0.8125rem; }
 .mon-table .client-status { min-width: 150px; white-space: normal; }
 .mon-line { display: block; white-space: nowrap; }

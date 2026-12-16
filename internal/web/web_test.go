@@ -5556,6 +5556,57 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	}
 }
 
+// TestPanelCSSMonitoringOverflowContainment — AWG-LAYOUT-001: .mon-table-wrap
+// обязан быть containing block для абсолютных .sr-only узлов внутри таблицы
+// (иначе они выходят из scroll-области и расширяют страницу на длинной строке),
+// а имя клиента переносится даже без пробелов. Page overflow запрещено
+// «чинить» скрытием overflow у body/html, sr-only-подписи и focus-контур
+// обёртки сохраняются.
+func TestPanelCSSMonitoringOverflowContainment(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".mon-table-wrap { position: relative; }",
+		".mon-table .client-name { display: block; font-weight: 550; overflow-wrap: anywhere; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks overflow containment rule %q", want)
+		}
+	}
+	for _, want := range []string{
+		".sr-only {\n  position: absolute;",
+		".mon-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lost accessibility rule %q", want)
+		}
+	}
+	for _, bad := range []string{"html, body { overflow", "body { overflow"} {
+		if strings.Contains(css, bad) {
+			t.Errorf("page overflow must not be hidden on body/html (%q)", bad)
+		}
+	}
+
+	// Валидный предел имени — 64 руны; длинное имя без пробелов остаётся
+	// целиком в тексте ссылки и в accessible name, регион таблицы — focusable.
+	longName := strings.Repeat("n", 64)
+	data := sampleMonitoring(i18n.LangRU)
+	data.Clients[0].Name = longName
+	html := renderMonitoringPage(t, data)
+	for _, want := range []string{
+		`>` + longName + `</a>`,
+		`aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + `: ` + longName + `"`,
+		`class="table-wrap mon-table-wrap" role="region" tabindex="0"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("monitoring page lacks %q", want)
+		}
+	}
+}
+
 // TestPanelCSSBulkPopoverAndManageLayout — bulk delete is an absolute popover
 // (no bulk-bar growth / row shift); row manage uses the compact 1/2/3-column
 // rhythm with side-by-side limit/quota fields and 24px actions.
