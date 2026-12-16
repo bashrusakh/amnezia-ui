@@ -2155,7 +2155,11 @@ summary.btn::-webkit-details-marker { display: none; }
   .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
   .manage-delete .row-delete { min-width: 44px; min-height: 44px; }
   #clients-search { flex: 1 0 100%; min-width: 0; }
-  #clients-filter, #clients-sort { flex: 1 1 130px; min-width: 0; }
+  #clients-filter { flex: 1 1 130px; min-width: 0; }
+  /* The longest sort label («Дата создания: новые → старые», 195px) needs
+     ~230px with the select padding and arrow: a 280px basis keeps it readable
+     and, when the row cannot fit it, flex-wrap gives the sort its own line. */
+  #clients-sort { flex: 1 1 280px; min-width: 0; }
   .qr-thumb img { width: 24px; height: 24px; }
   .row-manage > summary {
     position: static; width: auto; height: auto;
@@ -2176,7 +2180,8 @@ summary.btn::-webkit-details-marker { display: none; }
   .server-chips { grid-column: 1; grid-row: auto; justify-content: flex-start; gap: 4px; }
   .clients-toolbar { gap: 6px; }
   #clients-search { flex-basis: 100%; }
-  #clients-filter, #clients-sort { flex: 1 1 130px; }
+  #clients-filter { flex: 1 1 130px; }
+  #clients-sort { flex: 1 1 280px; }
   .clients-count { margin-left: 0; }
 }
 /* 768–860px: the ≥861 compact row with tighter columns inside the 72px

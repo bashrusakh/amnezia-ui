@@ -115,7 +115,7 @@
 
         <div class="row-identity" role="cell" title="{{if .Notes}}{{.Notes}}{{end}}">
           <span class="sr-only">{{t "monitoring.col_client"}}: </span>
-          <strong class="row-name">{{if .Name}}{{.Name}}{{else}}—{{end}}</strong>
+          <strong class="row-name" title="{{.Name}}">{{if .Name}}{{.Name}}{{else}}—{{end}}</strong>
           <span class="row-ip mono"><span class="sr-only">{{t "clients.col.ip"}}: </span>{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</span>
 {{if .Notes}}          <span class="sr-only">{{t "field.notes"}}: {{.Notes}}</span>
 {{end}}        </div>
