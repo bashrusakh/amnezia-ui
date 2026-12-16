@@ -394,7 +394,7 @@ func TestPagesRender(t *testing.T) {
 			`name="endpoint"`, `name="restart_ack" value="1"`, `name="compatibility_ack" value="1"`,
 			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
 			`type="checkbox" name="confirm" value="regenerate" required`,
-			"Основные параметры", "Advanced AWG 3.x",
+			"Основные параметры", "Дополнительные параметры AWG 3.x",
 			i18n.T(i18n.LangRU, "server.diag.title"),
 			// P4: полоса готовности и группы основной формы.
 			i18n.T(i18n.LangRU, "server.ready.title"),
@@ -411,11 +411,11 @@ func TestPagesRender(t *testing.T) {
 			"1 / 2", "1m", "&lt;0.01 MB", "1.05 MB", "1.24 Mbps", "&lt;0.01 Mbps",
 			"Точек: 3 · интервал 5 с", `id="mon-chart"`, `data-interval="5"`,
 			"График доступен с JavaScript.",
-			"График скорости сервера, 24.11 21:04–24.11 21:05, Upload/Download, Mbps",
-			"Upload", "Download", "Скорость", "Пик", "Последнее",
+			"График скорости сервера, 24.11 21:04–24.11 21:05, отправка/получение, Mbps",
+			"Отправка", "Получение", "Скорость", "Пик", "Последнее",
 			i18n.T(i18n.LangRU, "monitoring.online"),
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
-			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
+			"10.8.1.5", "Клиенты", "Клиент", "Последнее рукопожатие", "Трафик",
 			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
 			`href="/clients#manage-0123456789abcdef"`, `id="mon-client-0123456789abcdef"`, `class="chart-details"`,
 		}},
@@ -875,10 +875,10 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 func TestDashboardDirectionFrame(t *testing.T) {
 	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 		for key, frame := range map[string]string{
-			"monitoring.total_upload":   "Upload (RX)",
-			"monitoring.total_download": "Download (TX)",
+			"monitoring.total_upload":   i18n.T(lang, "traffic.upload"),
+			"monitoring.total_download": i18n.T(lang, "traffic.download"),
 		} {
-			if got := i18n.T(lang, key); !strings.Contains(got, frame) {
+			if got := i18n.T(lang, key); !strings.Contains(strings.ToLower(got), strings.ToLower(frame)) {
 				t.Errorf("%s/%s = %q, want the unified frame %q", lang, key, got, frame)
 			}
 		}
@@ -891,10 +891,10 @@ func TestDashboardDirectionFrame(t *testing.T) {
 	html := sb.String()
 	mustContain(t, "dashboard/strip-rates", html, []string{
 		`class="dash-status-strip"`,
-		`title="Upload (RX) / Download (TX)"`,
+		`title="Отправка (RX) / Получение (TX)"`,
 		"↑ 1.24 Mbps · ↓ 0.76 Mbps",
 	})
-	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общий Upload (RX)", "Общий Download (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
+	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общая отправка (RX)", "Общее получение (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
 		if strings.Contains(html, gone) {
 			t.Errorf("dashboard must not retain removed traffic card content %q", gone)
 		}
@@ -994,10 +994,10 @@ func TestDashboardMetricsStructure(t *testing.T) {
 		`<span>сред. 1.25 GB · пик 1.6 GB</span>`,
 		`<article class="dash-metric-card dash-metric-card--network" aria-labelledby="dash-metric-network">`,
 		`<h3 class="dash-metric-label" id="dash-metric-network">Сеть</h3>`,
-		`<span class="dash-metric-cap" title="Upload (RX): 1.05 MB · Download (TX): 2.4 MB">awg0</span>`,
-		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
-		`<span><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
-		`<span><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
+		`<span class="dash-metric-cap" title="Отправка (RX): 1.05 MB · Получение (TX): 2.4 MB">awg0</span>`,
+		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Отправка (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Получение (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
+		`<span><span class="sr-only">Отправка (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
+		`<span><span class="sr-only">Получение (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
 		`title="Доступных точек: 37 · последняя точка: 21:05:00 (UTC)"`,
 		`title="Сохранённых точек: 37 · последняя точка: 21:05:00 (UTC)"`,
 	})
@@ -2056,10 +2056,10 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	traffic := html[trafficAt : trafficAt+trafficEnd]
 	mustContain(t, "clients/traffic/one-tb", traffic, []string{
 		`<details class="traffic-disclosure">`,
-		`<summary aria-label="Трафик, МБ — Upload (RX): 1000000 MB; Download (TX): 1000000 MB">`,
+		`<summary aria-label="Трафик, МБ — Отправка (RX): 1000000 MB; Получение (TX): 1000000 MB">`,
 		`<span class="mono" aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
-		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
-		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Отправка (RX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Получение (TX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
 		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
 	})
 }
@@ -2069,7 +2069,7 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 	for _, tc := range []struct {
 		lang, upload, download string
 	}{
-		{i18n.LangRU, "Upload (RX)", "Download (TX)"},
+		{i18n.LangRU, "Отправка (RX)", "Получение (TX)"},
 		{i18n.LangEN, "Upload (RX)", "Download (TX)"},
 	} {
 		data := sampleClients(tc.lang)
@@ -3082,7 +3082,7 @@ func TestSettingsMonitoringForm(t *testing.T) {
 func TestOnlineThresholdHintBoundary(t *testing.T) {
 	ru := i18n.T(i18n.LangRU, "settings.mon_online_hint")
 	en := i18n.T(i18n.LangEN, "settings.mon_online_hint")
-	if ru != "Клиент считается online, когда возраст последнего рукопожатия в пределах порога (≤)." {
+	if ru != "Клиент считается онлайн, когда возраст последнего рукопожатия в пределах порога (≤)." {
 		t.Errorf("RU online hint = %q, want inclusive boundary copy", ru)
 	}
 	if en != "A client counts as online when the last handshake age is within the threshold (≤)." {
@@ -3222,7 +3222,7 @@ func TestSettingsSectionsGrouping(t *testing.T) {
 		`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 		`<legend class="group-legend">` + i18n.T(i18n.LangRU, "settings.mon.legend_data") + `</legend>`,
 		// Человеческие подписи и единицы рядом с техническими именами.
-		"Порог online",
+		"Порог онлайна",
 		i18n.T(i18n.LangRU, "settings.mon.metrics_ret_label"),
 		i18n.T(i18n.LangRU, "settings.mon.points_label"),
 		i18n.T(i18n.LangRU, "settings.mon.events_ret_label"),

@@ -238,8 +238,8 @@ test('native sort control exposes all legacy criteria and directions in RU and E
       'sort_rx_desc', 'sort_rx_asc', 'sort_tx_desc', 'sort_tx_asc', 'sort_traffic',
     ]) assert.match(catalog, new RegExp(`"clients\\.${value}"\\s*:`));
   }
-  assert.match(ru, /RX \/ Upload/);
-  assert.match(ru, /TX \/ Download/);
+  assert.match(ru, /RX \/ отправка/);
+  assert.match(ru, /TX \/ получение/);
   assert.match(en, /RX \/ Upload/);
   assert.match(en, /TX \/ Download/);
 });
