@@ -5123,6 +5123,30 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
 	}
+	// 520–639px: the five labeled tabs must fit the 76px label budget. The
+	// shared type scale later sets .nav-item to 14px («Мониторинг» = 85px), so
+	// the mode rule is scoped to .app-nav to win on specificity, uses the
+	// --type-xs token (12px) and wraps instead of clipping.
+	block639 := mediaBlock(0, "@media (max-width: 639px)")
+	for _, want := range []string{
+		".app-nav .nav-item {",
+		"font-size: var(--type-xs);",
+		".app-nav .nav-label { white-space: normal; overflow-wrap: anywhere; }",
+	} {
+		if !strings.Contains(block639, want) {
+			t.Errorf("520–639px labeled navigation block lacks %q", want)
+		}
+	}
+	navRule := block639
+	if i := strings.Index(navRule, ".app-nav .nav-item {"); i >= 0 {
+		navRule = navRule[i:]
+		if j := strings.Index(navRule, "}"); j >= 0 {
+			navRule = navRule[:j]
+		}
+	}
+	if strings.Contains(navRule, "0.75rem") {
+		t.Error("520–639px navigation must use the shared --type-xs token, not a hardcoded size")
+	}
 	// Старый порог 379px больше не управляет подписями навигации.
 	block379 := mediaBlock(0, "@media (max-width: 379px)")
 	if strings.Contains(block379, ".nav-label") {

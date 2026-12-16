@@ -1157,17 +1157,20 @@ summary.btn::-webkit-details-marker { display: none; }
   .nav-primary, .nav-settings { display: contents; }
   .nav-settings { border-top: 0; padding-top: 0; margin-top: 0; }
   /* Подписи в 520–639px должны помещаться целиком: бюджет подписи на вкладку
-     при 520px — 104 − 16 (иконка) − 4 (gap) − 8 (padding) = 76px, а самая
-     длинная русская подпись «Мониторинг» при 0.75rem ≈ 71px. */
-  .nav-item {
+     при 520px — 104 − 16 (иконка) − 4 (gap) − 8 (padding) = 76px. Общий
+     type-scale задаёт .nav-item 14px, при котором «Мониторинг» = 85px;
+     подпись берёт общий токен --type-xs (12px, 73px) и при нехватке места
+     переносится, а не обрезается. */
+  .app-nav .nav-item {
     flex: 1 1 0;
     min-width: 0;
     justify-content: center;
     gap: 4px;
     padding: 10px 4px;
     border-radius: 0;
-    font-size: 0.75rem;
+    font-size: var(--type-xs);
   }
+  .app-nav .nav-label { white-space: normal; overflow-wrap: anywhere; }
   .nav-item.is-active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .nav-item.is-active::before {
     left: 10px; right: 10px; top: auto; bottom: 0;
