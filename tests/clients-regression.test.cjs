@@ -27,16 +27,20 @@ class Element {
     this.children = [];
   }
   getAttribute(name) { return this.attrs[name] ?? null; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
   dispatch(type, target = this) {
     for (const fn of this.handlers[type] || []) fn({ target, preventDefault() {} });
   }
   querySelector(selector) {
     if (selector === 'input[name="id"]') return this.checkbox;
+    if (selector === '.row-name') return this.nameEl;
     return null;
   }
   querySelectorAll(selector) {
     if (selector === '[data-client-row]') return this.children;
+    if (selector === '.row-name') return this.children.flatMap((child) => (child.nameEl ? [child.nameEl] : []));
     return [];
   }
   appendChild(row) {
@@ -52,6 +56,9 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
     el.checkbox = new Element();
     el.checkbox.name = 'id';
     el.checkbox.checked = false;
+    el.nameEl = new Element();
+    el.nameEl.scrollWidth = 0;
+    el.nameEl.clientWidth = 0;
     return el;
   };
   const rows = initialRows.map(row);
@@ -148,6 +155,8 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   const click = (selector, node) => dispatchDocument('click', { closest: sel => sel === selector ? node : null });
   vm.runInNewContext(script, { document, window: {
     addEventListener(type, fn) { listeners[type] = fn; },
+    setTimeout(fn) { fn(); return 1; },
+    clearTimeout() {},
     confirm(message) { prompts.push(message); return decision; },
   }, navigator: {}, location, history, URLSearchParams, sessionStorage });
   return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
@@ -590,4 +599,38 @@ test('error re-render restores mutation context, keeps target visible, never reo
   assert.equal(success.rows[0].hidden, false);
   assert.equal(success.rows[1].hidden, true);
   assert.equal(success.management[id].open, true);
+});
+
+// AWG-VIS-001: an ellipsized row name becomes focusable so keyboard focus and
+// a touch tap reveal the full name; a name that already fits keeps no extra
+// tab stop, and resizing re-evaluates both directions.
+test('truncated row names are focusable, fitting names are not', () => {
+  const h = harness([record('long-name'), record('short')]);
+  const long = h.rows.find((r) => r.getAttribute('data-name') === 'long-name');
+  const short = h.rows.find((r) => r.getAttribute('data-name') === 'short');
+
+  // Initial sync ran with zero widths: nothing is marked.
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+
+  // Narrow viewport: only the long name is ellipsized.
+  long.nameEl.scrollWidth = 437; long.nameEl.clientWidth = 73;
+  short.nameEl.scrollWidth = 40; short.nameEl.clientWidth = 73;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), '0');
+  assert.equal(short.nameEl.getAttribute('tabindex'), null);
+
+  // Wide viewport: the long name fits again, so its tab stop is removed.
+  long.nameEl.scrollWidth = 73;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+
+  // A filtered-out row (zero box) loses the tab stop; re-showing it restores
+  // it on the next filter pass.
+  long.nameEl.scrollWidth = 0; long.nameEl.clientWidth = 0;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+  long.nameEl.scrollWidth = 437; long.nameEl.clientWidth = 73;
+  h.filter.value = 'enabled';
+  h.filter.dispatch('change');
+  assert.equal(long.nameEl.getAttribute('tabindex'), '0');
 });

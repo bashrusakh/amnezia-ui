@@ -143,6 +143,7 @@
     if (noMatch) noMatch.hidden = shown !== 0 || rows.length === 0;
     applyCountTpl(count, shown, rows.length);
     updateSelection();
+    syncNameReveal();
   }
 
   // Only the online filter is represented in the URL. Remember its last
@@ -664,4 +665,26 @@
     window.addEventListener('popstate', restoreNavigation);
     window.addEventListener('hashchange', restoreNavigation);
   }
+
+  /* ---------- 10. Полное имя клиента: доступно с клавиатуры и касанием ----------
+     Усечённое имя хранит полный текст в DOM. Только реально усечённая строка
+     становится фокусируемой: фокус (клавиатура) или касание раскрывает
+     наложение с полным именем, а строки, где имя помещается, не получают
+     лишнюю точку табуляции. */
+  function syncNameReveal() {
+    var names = roster ? roster.querySelectorAll('.row-name') : [];
+    Array.prototype.forEach.call(names, function (name) {
+      if (name.scrollWidth > name.clientWidth + 1) name.setAttribute('tabindex', '0');
+      else name.removeAttribute('tabindex');
+    });
+  }
+  var nameRevealTimer = null;
+  function scheduleNameReveal() {
+    if (nameRevealTimer !== null) window.clearTimeout(nameRevealTimer);
+    nameRevealTimer = window.setTimeout(syncNameReveal, 100);
+  }
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(syncNameReveal);
+  }
+  if (window.addEventListener) window.addEventListener('resize', scheduleNameReveal);
 })();

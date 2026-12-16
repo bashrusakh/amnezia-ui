@@ -813,7 +813,33 @@ dialog.modal .field { margin-top: 8px; }
 .row-check { align-self: center; }
 .row-check input { display: block; margin: 0; }
 
-.row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }
+/* AWG-VIS-001: a truncated client name must be reachable on keyboard focus
+   and touch as well as hover. The overlay is aria-hidden (no duplicate
+   announcement), overlays instead of reflowing, and carries the name only:
+   the note remains a separate title on the identity cell. */
+.row-name-full { display: none; }
+.row-name:focus + .row-name-full {
+  display: block;
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 120px));
+  padding: 3px 6px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 .row-name { font-weight: 600; overflow-wrap: anywhere; }
 .row-notes {
   display: block; min-width: 0;

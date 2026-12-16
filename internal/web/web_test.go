@@ -5697,6 +5697,8 @@ func TestClientsRowNameTitleExposesFullIdentity(t *testing.T) {
 	for _, want := range []string{
 		`class="row-name" title="` + long1 + `"`,
 		`class="row-name" title="` + long2 + `"`,
+		`class="row-name-full" aria-hidden="true">` + long1 + `</span>`,
+		`class="row-name-full" aria-hidden="true">` + long2 + `</span>`,
 		`class="row-identity" role="cell" title="` + note + `"`,
 		`class="row-identity" role="cell" title=""`,
 	} {
@@ -5709,8 +5711,52 @@ func TestClientsRowNameTitleExposesFullIdentity(t *testing.T) {
 	if strings.Contains(html, `class="row-name" title="`+long1+` `+note) {
 		t.Error("row-name title must expose the name only, not the note")
 	}
+	if strings.Contains(html, `class="row-name-full" aria-hidden="true">`+note) {
+		t.Error("row-name-full must expose the name only, not the note")
+	}
 	if strings.Contains(html, `class="row-ip mono" title=`) {
 		t.Error("row-ip must not gain its own tooltip")
+	}
+}
+
+// TestPanelCSSRowNameRevealOnFocus — AWG-VIS-001: the full name stays available
+// without hover. The focus overlay is absolutely positioned (no track, row or
+// neighbouring-cell shift), aria-hidden in the template, wraps long names and
+// stays inside the viewport on narrow screens.
+func TestPanelCSSRowNameRevealOnFocus(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }",
+		".row-name-full { display: none; }",
+		".row-name:focus + .row-name-full {",
+		"max-width: min(420px, calc(100vw - 120px));",
+		"white-space: normal;",
+		"pointer-events: none;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks name reveal rule %q", want)
+		}
+	}
+	rule := css
+	if i := strings.Index(rule, ".row-name:focus + .row-name-full {"); i >= 0 {
+		rule = rule[i:]
+		if j := strings.Index(rule, "}"); j >= 0 {
+			rule = rule[:j]
+		}
+	} else {
+		t.Fatal("name reveal rule missing")
+	}
+	for _, want := range []string{"position: absolute;", "z-index: 6;", "overflow-wrap: anywhere;"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("name reveal overlay lacks %q (it must overlay, not reflow)", want)
+		}
+	}
+	if strings.Contains(rule, "width: 100%;") {
+		t.Error("name reveal overlay must not claim the identity track width")
 	}
 }
 
