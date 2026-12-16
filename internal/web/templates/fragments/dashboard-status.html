@@ -15,11 +15,15 @@
     <span class="dash-strip-item dash-strip-rates">
       <span class="sr-only">{{t "dash.speed"}}: </span>
 {{if .Traffic.RateAvailable}}      <span class="mono" title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
-{{else if and (not .Traffic.CountersOK) (not .Traffic.At.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Traffic.At.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span>
+{{else if and (not .Traffic.CountersOK) (not .Traffic.At.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (clock .Traffic.At)}}"
+        data-clock-title-at="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}"
+        data-clock-title-template="{{t "dash.traffic_last_sample" "%s"}}">{{t "dash.traffic_stale"}}</span>
 {{else}}      <span class="dash-strip-muted"{{if not .Traffic.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span>
 {{end}}    </span>
 {{if .Traffic.CountersOK}}    <span class="dash-strip-item dash-strip-when">
-      <time class="mono" datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.Traffic.At.Format "15:04:05"}}">{{.Traffic.At.Format "15:04"}}</time>
+      <time class="mono" datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="hm"
+            data-clock-at="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" data-clock-title="hms"
+            title="{{clock .Traffic.At}}">{{clockHM .Traffic.At}}</time>
     </span>
 {{end}}  </div>
 
@@ -43,7 +47,7 @@
         </div>
 {{if .System.CPU.Available}}        <div class="dash-metric-value">{{.System.CPU.Percent}}%</div>
 {{else}}        <div class="dash-metric-value dash-metric-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg"{{if .System.CPU.HistoryPoints}} title="{{t "dash.resources.samples" .System.CPU.HistoryPoints}}{{if not .System.CPU.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.CPU.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg"{{if .System.CPU.HistoryPoints}} data-clock-title-prefix="{{t "dash.resources.samples" .System.CPU.HistoryPoints}}" data-clock-title-template="{{t "dash.resources.last_point" "%s"}}"{{if not .System.CPU.LastAt.IsZero}} data-clock-title-at="{{.System.CPU.LastAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}} title="{{t "dash.resources.samples" .System.CPU.HistoryPoints}}{{if not .System.CPU.LastAt.IsZero}} · {{t "dash.resources.last_point" (clock .System.CPU.LastAt)}}{{end}}"{{end}}>
 {{if .System.CPU.HistoryPoints}}          <span>{{t "dash.resources.avg"}} {{.System.CPU.AveragePercent}}% · {{t "dash.resources.peak"}} {{.System.CPU.PeakPercent}}%</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
 {{end}}        </div>
@@ -62,7 +66,7 @@
 {{end}}        </div>
 {{if .System.RAM.Available}}        <div class="dash-metric-value">{{.System.RAM.Percent}}%</div>
 {{else}}        <div class="dash-metric-value dash-metric-na" title="{{t "dash.resources.unavailable"}}">—<span class="sr-only"> {{t "dash.resources.unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg"{{if .System.RAM.HistoryPoints}} title="{{t "dash.resources.samples" .System.RAM.HistoryPoints}}{{if not .System.RAM.LastAt.IsZero}} · {{t "dash.resources.last_point" (.System.RAM.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg"{{if .System.RAM.HistoryPoints}} data-clock-title-prefix="{{t "dash.resources.samples" .System.RAM.HistoryPoints}}" data-clock-title-template="{{t "dash.resources.last_point" "%s"}}"{{if not .System.RAM.LastAt.IsZero}} data-clock-title-at="{{.System.RAM.LastAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}} title="{{t "dash.resources.samples" .System.RAM.HistoryPoints}}{{if not .System.RAM.LastAt.IsZero}} · {{t "dash.resources.last_point" (clock .System.RAM.LastAt)}}{{end}}"{{end}}>
 {{if .System.RAM.HistoryPoints}}          <span>{{t "dash.resources.avg"}} {{bytes .System.RAM.AverageBytes}} · {{t "dash.resources.peak"}} {{bytes .System.RAM.PeakBytes}}</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
 {{end}}        </div>
@@ -80,9 +84,11 @@
           <span class="dash-metric-cap"{{if .Network.TotalsKnown}} title="{{t "traffic.upload"}}: {{bytes .Network.RXBytes}} · {{t "traffic.download"}}: {{bytes .Network.TXBytes}}"{{end}}>{{$iface}}</span>
         </div>
 {{if .Network.RateAvailable}}        <div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{speed .Network.RxBps}}</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{speed .Network.TxBps}}</span></div>
-{{else if and (not .Network.CountersOK) (not .Network.At.IsZero)}}        <div class="dash-metric-value dash-metric-value-state"><span class="status status-stale" title="{{t "dash.traffic_last_sample" (.Network.At.Format "15:04:05")}}">{{t "dash.traffic_stale"}}</span></div>
+{{else if and (not .Network.CountersOK) (not .Network.At.IsZero)}}        <div class="dash-metric-value dash-metric-value-state"><span class="status status-stale" title="{{t "dash.traffic_last_sample" (clock .Network.At)}}"
+          data-clock-title-at="{{.Network.At.Format "2006-01-02T15:04:05Z07:00"}}"
+          data-clock-title-template="{{t "dash.traffic_last_sample" "%s"}}">{{t "dash.traffic_stale"}}</span></div>
 {{else}}        <div class="dash-metric-value dash-metric-value-state"><span class="dash-metric-na"{{if not .Network.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span></div>
-{{end}}        <div class="dash-metric-avg dash-net-avg"{{if .Network.History.Points}} title="{{t "dash.resources.stored_samples" .Network.History.Points}}{{if not .Network.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (.Network.History.LastAt.Format "15:04:05")}}{{end}}"{{end}}>
+{{end}}        <div class="dash-metric-avg dash-net-avg"{{if .Network.History.Points}} data-clock-title-prefix="{{t "dash.resources.stored_samples" .Network.History.Points}}" data-clock-title-template="{{t "dash.resources.last_point" "%s"}}"{{if not .Network.History.LastAt.IsZero}} data-clock-title-at="{{.Network.History.LastAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}} title="{{t "dash.resources.stored_samples" .Network.History.Points}}{{if not .Network.History.LastAt.IsZero}} · {{t "dash.resources.last_point" (clock .Network.History.LastAt)}}{{end}}"{{end}}>
 {{if .Network.History.Points}}          <span><span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{t "dash.resources.avg"}} {{speed .Network.History.AverageRxBps}} · {{t "dash.resources.peak"}} {{speed .Network.History.PeakRxBps}}</span>
           <span><span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{t "dash.resources.avg"}} {{speed .Network.History.AverageTxBps}} · {{t "dash.resources.peak"}} {{speed .Network.History.PeakTxBps}}</span>
 {{else}}          <span class="dash-metric-na">—<span class="sr-only"> {{t "dash.resources.no_history"}}</span></span>
@@ -127,7 +133,7 @@
       <ul class="events event-list">
 {{range .Events}}
         <li class="event event-{{.Severity}}"{{if .ID}} id="{{.ID}}"{{end}}>
-          <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{.Ts.Format "02.01 15:04"}}</time>
+          <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="stamp" data-clock-at="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{clockStamp .Ts}}</time>
           <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else if eq .Severity "warning"}}{{t "severity.warning"}}{{else if eq .Severity "info"}}{{t "severity.info"}}{{else}}{{.Severity}}{{end}}</span>
           <span class="event-msg">{{.Message}}{{if .ActionHref}} <a href="{{.ActionHref}}"{{if .ID}} id="{{.ID}}-action"{{end}}>{{.ActionLabel}}</a>{{end}}</span>
         </li>

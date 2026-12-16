@@ -122,6 +122,11 @@ func funcs(lang string) template.FuncMap {
 		"clientIP":      clientIP,
 		"onlineCount":   onlineCountRows,
 		"coarseBuckets": coarseBuckets,
+		"clock":         clockTime,
+		"clockHM":       clockHM,
+		"clockStamp":    clockStamp,
+		"clockShort":    clockShort,
+		"serverZone":    serverZone,
 	}
 }
 

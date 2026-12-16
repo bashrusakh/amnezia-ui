@@ -7,6 +7,7 @@ import (
 	"html"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -994,4 +995,76 @@ func TestClientExportNoStoreHeaders(t *testing.T) {
 			t.Errorf("GET %s Pragma = %q, want no-cache", target, pr)
 		}
 	}
+}
+
+// TestClientMutationContextRoundTrip: create/delete/bulk return the roster
+// context (search/filter/sort) in the redirect, and the returning GET renders
+// the controls with those values; a validation error keeps the same context.
+// Values are whitelisted, so a hostile request cannot smuggle URL state.
+func TestClientMutationContextRoundTrip(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	alice, _ := e.createClient(t, sess, url.Values{"name": {"alice"}})
+	bob, _ := e.createClient(t, sess, url.Values{"name": {"bob"}})
+
+	withContext := func(v url.Values) url.Values {
+		v.Set("q", "ali")
+		v.Set("f", "enabled")
+		v.Set("s", "name-asc")
+		return v
+	}
+	const wantLoc = "/clients?f=enabled&q=ali&s=name-asc"
+	assertContext := func(t *testing.T, body string) {
+		t.Helper()
+		for _, marker := range []string{
+			`id="clients-search" value="ali"`,
+			`<option value="enabled" selected>`,
+			`<option value="name-asc" selected>`,
+		} {
+			if !strings.Contains(body, marker) {
+				t.Errorf("returning page missing %q", marker)
+			}
+		}
+	}
+	returnTo := func(t *testing.T, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("mutation = %d, want 303; body: %s", rec.Code, rec.Body.String())
+		}
+		if loc := rec.Header().Get("Location"); loc != wantLoc {
+			t.Fatalf("Location = %q, want %q", loc, wantLoc)
+		}
+		page := e.do("GET", rec.Header().Get("Location"), nil, sess)
+		if page.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", wantLoc, page.Code)
+		}
+		return page.Body.String()
+	}
+
+	t.Run("create", func(t *testing.T) {
+		assertContext(t, returnTo(t, e.do("POST", "/clients", withContext(url.Values{"name": {"carol"}}), sess)))
+	})
+	t.Run("delete", func(t *testing.T) {
+		body := returnTo(t, e.do("POST", "/clients/"+bob+"/delete", withContext(url.Values{}), sess))
+		assertContext(t, body)
+		if strings.Contains(body, `/clients/`+bob+`/metadata`) {
+			t.Error("returned list reopens the deleted target")
+		}
+	})
+	t.Run("bulk", func(t *testing.T) {
+		assertContext(t, returnTo(t, e.do("POST", "/clients/bulk", withContext(url.Values{"action": {"disable"}, "id": {alice}}), sess)))
+	})
+	t.Run("error", func(t *testing.T) {
+		rec := e.do("POST", "/clients", withContext(url.Values{"name": {"   "}}), sess)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("invalid create = %d, want 200", rec.Code)
+		}
+		assertContext(t, rec.Body.String())
+	})
+	t.Run("whitelist", func(t *testing.T) {
+		rec := e.do("POST", "/clients", url.Values{"name": {"dave"}, "q": {"x"}, "f": {"<script>"}, "s": {"bogus"}}, sess)
+		if loc := rec.Header().Get("Location"); loc != "/clients?q=x" {
+			t.Errorf("unvalidated context leaked into redirect: %q", loc)
+		}
+	})
 }

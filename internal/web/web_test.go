@@ -15,6 +15,13 @@ import (
 	"amnezia-ui/internal/i18n"
 )
 
+// TestMain pins the server zone for deterministic clock labels: the clock
+// helpers render in time.Local, which follows the host TZ otherwise.
+func TestMain(m *testing.M) {
+	time.Local = time.UTC
+	os.Exit(m.Run())
+}
+
 func newSite(t *testing.T) *Site {
 	t.Helper()
 	s, err := New()
@@ -431,7 +438,7 @@ func TestPagesRender(t *testing.T) {
 			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
 			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
-			`<form class="form" method="post" action="/settings/monitoring">`,
+			`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			// Форма настроек мониторинга (контракт §14).
 			`action="/settings/monitoring"`, `name="online_threshold_seconds"`,
 			`name="metrics_retention_hours"`, `name="metrics_max_points"`,
@@ -696,7 +703,9 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	}
 	mustContain(t, "dashboard/strip/hidden", strip, []string{
 		`title="Всего 5 · включено 2"`,
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" title="21:05:00">21:05</time>`,
+		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`data-clock-at="2026-11-23T21:05:00Z" data-clock-title="hms"`,
+		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
 	})
 	mustContain(t, "dashboard/system/details", html, []string{
 		`<dt>Endpoint</dt>`,
@@ -758,7 +767,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
 		html := render(sampleDashboard(i18n.LangEN))
 		mustContain(t, "dashboard/fresh", html, []string{
-			`title="21:05:00"`, ">21:05</time>", "1.24 Mbps", "0.76 Mbps",
+			`title="21:05:00 (UTC)"`, ">21:05 (UTC)</time>", "1.24 Mbps", "0.76 Mbps",
 		})
 		if strings.Contains(html, "Data at 21:05:00") {
 			t.Error("dashboard strip must show time only, not a data-at lede")
@@ -775,7 +784,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		data.Traffic.RateAt = time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC)
 		html := render(data)
 		mustContain(t, "dashboard/stale", html, []string{
-			"Data is stale", "Last successful sample: 21:05:00",
+			"Data is stale", "Last successful sample: 21:05:00 (UTC)",
 		})
 		if strings.Contains(html, "Data at 21:05:00") {
 			t.Error("stale counters must not be presented as fresh")
@@ -800,7 +809,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		data.Traffic.RateAt = time.Time{}
 		html := render(data)
 		mustContain(t, "dashboard/stale-single-sample", html, []string{
-			"Data is stale", "Last successful sample: 21:05:00",
+			"Data is stale", "Last successful sample: 21:05:00 (UTC)",
 		})
 		if strings.Contains(html, "Counters have not been polled yet") ||
 			strings.Contains(html, "Traffic unavailable") {
@@ -989,8 +998,8 @@ func TestDashboardMetricsStructure(t *testing.T) {
 		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
 		`<span><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
 		`<span><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
-		`title="Доступных точек: 37 · последняя точка: 21:05:00"`,
-		`title="Сохранённых точек: 37 · последняя точка: 21:05:00"`,
+		`title="Доступных точек: 37 · последняя точка: 21:05:00 (UTC)"`,
+		`title="Сохранённых точек: 37 · последняя точка: 21:05:00 (UTC)"`,
 	})
 
 	// Structure/order: strip stays first, then metrics, events, system details.
@@ -1025,10 +1034,10 @@ func TestDashboardMetricsStructure(t *testing.T) {
 	if bars != 300 {
 		t.Errorf("charts must render 50+25 CPU, 50+25 RAM and 2×(50+25) network bars, got %d", bars)
 	}
-	if got := strings.Count(block, `title="Доступных точек: 37 · последняя точка: 21:05:00"`); got != 2 {
+	if got := strings.Count(block, `title="Доступных точек: 37 · последняя точка: 21:05:00 (UTC)"`); got != 2 {
 		t.Errorf("CPU/RAM available-sample titles = %d, want 2", got)
 	}
-	if got := strings.Count(block, `title="Сохранённых точек: 37 · последняя точка: 21:05:00"`); got != 1 {
+	if got := strings.Count(block, `title="Сохранённых точек: 37 · последняя точка: 21:05:00 (UTC)"`); got != 1 {
 		t.Errorf("network stored-sample titles = %d, want 1", got)
 	}
 	if got := strings.Count(block, "<progress"); got != 1 {
@@ -1177,7 +1186,9 @@ func TestDashboardMetricsStates(t *testing.T) {
 				d.Network.CountersOK, d.Network.TotalsKnown, d.Network.RateAvailable = false, false, false
 			},
 			want: []string{
-				`class="status status-stale" title="Последний успешный опрос: 21:05:00">Данные устарели</span>`,
+				`class="status status-stale" title="Последний успешный опрос: 21:05:00 (UTC)"`,
+				`data-clock-title-at="2026-11-23T21:05:00Z"`,
+				`data-clock-title-template="Последний успешный опрос: %s">Данные устарели</span>`,
 				`сред. 0.98 Mbps · пик 1.24 Mbps`,
 			},
 			gone: []string{"dash-metric-value-net"},
@@ -1341,15 +1352,15 @@ func TestDashboardHistoryTitlesHonest(t *testing.T) {
 	}{
 		{
 			i18n.LangRU,
-			`title="Доступных точек: 12 · последняя точка: 21:03:07"`,
-			`title="Доступных точек: 34 · последняя точка: 21:04:09"`,
-			`title="Сохранённых точек: 56 · последняя точка: 21:06:11"`,
+			`title="Доступных точек: 12 · последняя точка: 21:03:07 (UTC)"`,
+			`title="Доступных точек: 34 · последняя точка: 21:04:09 (UTC)"`,
+			`title="Сохранённых точек: 56 · последняя точка: 21:06:11 (UTC)"`,
 		},
 		{
 			i18n.LangEN,
-			`title="Available samples: 12 · last point: 21:03:07"`,
-			`title="Available samples: 34 · last point: 21:04:09"`,
-			`title="Stored samples: 56 · last point: 21:06:11"`,
+			`title="Available samples: 12 · last point: 21:03:07 (UTC)"`,
+			`title="Available samples: 34 · last point: 21:04:09 (UTC)"`,
+			`title="Stored samples: 56 · last point: 21:06:11 (UTC)"`,
 		},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
@@ -2831,7 +2842,7 @@ func TestMonitoringPageStates(t *testing.T) {
 		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		mustContain(t, "monitoring/counters-stale", html, []string{
-			"Данные устарели", "Последний успешный опрос: 21:05:06",
+			"Данные устарели", "Последний успешный опрос:", "21:05:06 (UTC)</time>",
 			"Нет данных", "awg0", "1 / 2",
 		})
 		if strings.Contains(html, "Данные на 21:05:06") {
@@ -3124,7 +3135,7 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`href="/settings/backup"`,
 			// Форма восстановления обязана работать без JS.
 			`<form class="form" method="post" action="/settings/restore" ` +
-				`enctype="multipart/form-data" data-submit-pending="`+i18n.T(i18n.LangRU, "action.pending")+`">`,
+				`enctype="multipart/form-data" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			`type="file" name="file"`,
 			`name="confirm" value="restore"`,
 			`class="btn btn-destructive" type="submit"`,
@@ -3208,7 +3219,7 @@ func TestSettingsSectionsGrouping(t *testing.T) {
 		`action="/settings/lang"`, `name="lang"`,
 		// Мониторинг: одна форма, один fieldset данных; online-поле без
 		// дублирующего legend.
-		`<form class="form" method="post" action="/settings/monitoring">`,
+		`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 		`<legend class="group-legend">` + i18n.T(i18n.LangRU, "settings.mon.legend_data") + `</legend>`,
 		// Человеческие подписи и единицы рядом с техническими именами.
 		"Порог online",
@@ -3420,6 +3431,59 @@ func TestClientsMutationFormsArePost(t *testing.T) {
 	}
 }
 
+// TestMutationFormsOptIntoSubmitPending pins the single opt-in contract for
+// the double-submit guard: every server POST form carries the pending marker
+// with the localized label, so a second submit (double click/Enter) is
+// prevented while the first request is in flight. Presentation-only local
+// forms (method="dialog") are exempt.
+func TestMutationFormsOptIntoSubmitPending(t *testing.T) {
+	s := newSite(t)
+	actionRe := regexp.MustCompile(`action="([^"]*)"`)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		pending := `data-submit-pending="` + i18n.T(lang, "action.pending") + `"`
+		pages := []struct {
+			name string
+			page string
+			data any
+		}{
+			{"clients", PageClients, sampleClients(lang)},
+			{"server", PageServer, sampleServer(lang)},
+			{"settings", PageSettings, SettingsData{Base: NewBase(PageSettings, lang, ThemeSystem)}},
+			{"login", PageLogin, LoginData{Base: NewBase(PageLogin, lang, ThemeSystem)}},
+			{"setup", PageSetup, SetupData{Base: NewBase(PageSetup, lang, ThemeSystem)}},
+		}
+		for _, p := range pages {
+			var sb strings.Builder
+			if err := s.Render(&sb, p.page, lang, p.data); err != nil {
+				t.Fatalf("%s/%s: Render: %v", lang, p.name, err)
+			}
+			html := sb.String()
+			forms := 0
+			for _, tag := range formTagRe.FindAllString(html, -1) {
+				if strings.Contains(tag, `method="dialog"`) {
+					continue
+				}
+				if !strings.Contains(tag, `method="post"`) {
+					t.Errorf("%s/%s: form is not POST: %s", lang, p.name, tag)
+					continue
+				}
+				forms++
+				m := actionRe.FindStringSubmatch(tag)
+				if m == nil {
+					t.Errorf("%s/%s: POST form without action: %s", lang, p.name, tag)
+					continue
+				}
+				if !strings.Contains(tag, pending) {
+					t.Errorf("%s/%s: POST form %s does not opt into data-submit-pending", lang, p.name, m[1])
+				}
+			}
+			if forms == 0 {
+				t.Errorf("%s/%s: no POST forms rendered", lang, p.name)
+			}
+		}
+	}
+}
+
 // handshakeCell — текст первой ячейки data-mon="handshake" (Monitoring).
 func handshakeCell(t *testing.T, html string) string {
 	t.Helper()
@@ -3589,23 +3653,34 @@ func TestZeroSecondHandshake(t *testing.T) {
 
 }
 
-// TestMonitoringJSStaleWordingTruthful — generated_at — свежесть страницы, а не
-// время последнего успешного счётчика. После polling stale-ветка говорит только
-// «Данные устарели», без ложной временной метки.
+// TestMonitoringJSStaleWordingTruthful — generated_at остаётся свежестью
+// страницы, а не временем последнего успешного опроса счётчиков: JS не читает
+// время счётчиков для часов свежести, а устаревший сэмпл показывается только в
+// подписанной заметке «Данные устарели · Последний успешный опрос: … (зона)».
 func TestMonitoringJSStaleWordingTruthful(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	for _, forbidden := range []string{"lastCountersAt", "data-last-sample"} {
+	for _, forbidden := range []string{"lastCountersAt", "data-counters-at"} {
 		if strings.Contains(src, forbidden) {
 			t.Errorf("monitoring.js still uses %q", forbidden)
 		}
 	}
-	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
-	if strings.Contains(html, `data-last-sample=`) {
-		t.Error("monitoring template still advertises a stale counter sample to JS")
+	data := sampleMonitoring(i18n.LangRU)
+	data.Server.CountersOK = false
+	data.Server.RateAvailable = false
+	html := renderMonitoringPage(t, data)
+	note := html[strings.Index(html, `id="mon-traffic-note"`):]
+	note = note[:strings.Index(note, "</p>")]
+	for _, want := range []string{`data-clock="hms"`, `data-clock-at="2026-11-24T21:05:06Z"`, "Последний успешный опрос:", "21:05:06 (UTC)"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("stale counter note missing %q", want)
+		}
+	}
+	if strings.Contains(note, `id="mon-updated"`) {
+		t.Error("the counter sample must not be presented as the freshness clock")
 	}
 }
 
@@ -3962,6 +4037,32 @@ func TestClientsQuotaFullValuesLocalizedAndDisclosureAccessible(t *testing.T) {
 // TestMonitoringSpeedFormattingMbps — polling/chart formatter mirrors the Go
 // Mbps-only rule: zero, "<0.01" for tiny nonzero, otherwise ≤2 decimals. Tiny
 // chart ticks intentionally collapse to "<0.01 Mbps"; units never switch.
+// TestClockTimesNameTheirZoneAndKeepISO: without JavaScript every clock time
+// is rendered in the server zone with an explicit zone label, and the ISO
+// source stays in datetime/data attributes so clock.js can relabel the same
+// node in the browser zone. The JS relabeling itself is pinned by
+// tests/clock.test.cjs.
+func TestClockTimesNameTheirZoneAndKeepISO(t *testing.T) {
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	mustContain(t, "monitoring/clock", mon, []string{
+		`id="mon-updated"`, `data-clock="hms"`,
+		`data-clock-at="2026-11-24T21:05:06Z"`,
+		`>21:05:06 (UTC)</span>`,
+		`data-clock-range`,
+		`data-range-from="2026-11-24T21:04:56Z"`,
+		`data-range-to="2026-11-24T21:05:06Z"`,
+	})
+
+	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
+	mustContain(t, "dashboard/clock", dash, []string{
+		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`data-clock-title="hms"`,
+		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
+		`<time class="event-time mono" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
+		`>23.11 21:05 (UTC)</time>`,
+	})
+}
+
 func TestMonitoringSpeedFormattingMbps(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {

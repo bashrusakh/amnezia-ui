@@ -50,7 +50,8 @@
           {{if not .GeneratedAt.IsZero}}data-generated-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}>
       <span class="status {{if .GeneratedAt.IsZero}}status-unknown{{else}}status-ok{{end}}" id="mon-freshness-status">
         <span id="mon-freshness-label" role="status" aria-live="polite">{{if .GeneratedAt.IsZero}}{{t "monitoring.offline"}}{{else}}{{t "monitoring.updated"}}{{end}}</span>
-        <span class="mono" id="mon-updated" data-none="—">{{if .GeneratedAt.IsZero}}—{{else}}{{.GeneratedAt.Format "15:04:05"}}{{end}}</span>
+        <span class="mono" id="mon-updated" data-none="—" data-clock="hms" data-local-hint="{{t "time.local_hint"}}"
+              {{if not .GeneratedAt.IsZero}}data-clock-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{t "time.server_hint"}}"{{end}}>{{clock .GeneratedAt}}</span>
         <span class="mono freshness-age" id="mon-age" hidden></span>
       </span>
     </span>
@@ -59,7 +60,7 @@
   <p class="mon-strip-note" id="mon-traffic-note"
      data-stale="{{t "monitoring.stale"}}"
      data-unpolled="{{t "monitoring.counters_off"}}"
-     {{if not .Server.At.IsZero}}data-counters-at="{{.Server.At.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}{{if .Server.CountersOK}} hidden{{end}}>{{if and (not .Server.CountersOK) (not .Server.At.IsZero)}}{{t "monitoring.stale"}} · {{t "monitoring.last_sample" (.Server.At.Format "15:04:05")}}{{else if not .Server.CountersOK}}{{t "monitoring.counters_off"}}{{end}}</p>
+     {{if not .Server.At.IsZero}}data-counters-at="{{.Server.At.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}{{if .Server.CountersOK}} hidden{{end}}>{{if and (not .Server.CountersOK) (not .Server.At.IsZero)}}{{t "monitoring.stale"}} · {{t "monitoring.last_sample_prefix"}} <time data-clock="hms" data-clock-at="{{.Server.At.Format "2006-01-02T15:04:05Z07:00"}}">{{clock .Server.At}}</time>{{else if not .Server.CountersOK}}{{t "monitoring.counters_off"}}{{end}}</p>
 </section>
 {{end}}
 

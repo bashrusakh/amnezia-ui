@@ -350,6 +350,12 @@ type ClientsData struct {
 	// (echo введённых значений, своя карта Errors на каждую форму, §5).
 	Limits LimitsForm
 	Quota  QuotaForm
+	// Search/Filter/Sort — контекст списка (поиск/фильтр/сортировка),
+	// возвращённый мутацией (create/delete/bulk) или POST-ошибкой: контролы
+	// рендерятся с этими значениями, JS применяет их к ростеру.
+	Search string
+	Filter string
+	Sort   string
 }
 
 // LimitsForm — форма лимитов скорости строки /clients (§6.1, контракт §13).

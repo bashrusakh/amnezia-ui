@@ -14,7 +14,7 @@
       </div>
       <div class="settings-two">
         <div class="settings-block">
-          <form method="post" action="/settings/theme">
+          <form method="post" action="/settings/theme" data-submit-pending="{{t "action.pending"}}">
             <fieldset class="seg-field">
               <legend class="field-label">{{t "theme.label"}}</legend>
               <div class="segmented">
@@ -26,7 +26,7 @@
           </form>
         </div>
         <div class="settings-block">
-          <form class="form-row" method="post" action="/settings/lang">
+          <form class="form-row" method="post" action="/settings/lang" data-submit-pending="{{t "action.pending"}}">
             <label class="field">
               <span class="field-label">{{t "settings.language"}}</span>
               <select class="input" name="lang">
@@ -49,7 +49,7 @@
       </div>
       <details class="settings-disclosure" id="settings-password"{{if .Errors}} open{{end}}>
       <summary>{{t "settings.password_open"}}</summary>
-      <form class="form" method="post" action="/settings/password">
+      <form class="form" method="post" action="/settings/password" data-submit-pending="{{t "action.pending"}}">
         {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
         <div class="form-grid settings-fields">
           <label class="field">
@@ -78,7 +78,7 @@
     <div class="section-head">
       <h2 class="section-title" id="set-mon-title">{{t "settings.mon_title"}}</h2>
     </div>
-    <form class="form" method="post" action="/settings/monitoring">
+    <form class="form" method="post" action="/settings/monitoring" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Monitoring.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
       <div class="form-grid settings-fields">

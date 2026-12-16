@@ -109,7 +109,8 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   if (options.openManageId && management[options.openManageId]) {
     management[options.openManageId].open = true;
   }
-  const storageData = new Map(Object.entries(options.storage || {}));
+  const storageData = options.storage instanceof Map
+    ? options.storage : new Map(Object.entries(options.storage || {}));
   const sessionStorage = {
     getItem(key) { return storageData.has(key) ? storageData.get(key) : null; },
     setItem(key, value) { storageData.set(key, String(value)); },
@@ -117,9 +118,13 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   };
   const listeners = {};
   const documentEvents = {};
+  const forms = [];
+  const panel = new Element({ 'data-unsaved-confirm': 'Discard unsaved changes?' });
   const document = {
     getElementById(id) { return ids[id] || null; },
     addEventListener(type, fn) { (documentEvents[type] ||= []).push(fn); },
+    querySelector(selector) { return selector === '.clients-panel' ? panel : null; },
+    querySelectorAll(selector) { return selector === 'form' ? forms : []; },
   };
   function dispatchDocument(type, target, submitter) {
     const ev = { target, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -144,12 +149,22 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
         : { action: 'row-delete' });
     }
   }
+  bulkForm.setAttribute('method', 'post');
+  bulkForm.setAttribute('action', '/clients/bulk');
   bulkForm.hasAttribute = name => bulkForm.getAttribute(name) !== null;
   bulkForm.requestSubmit = submitter => submit(bulkForm, submitter);
-  const rowForm = new Element({ 'data-confirm': 'Delete alice?' });
+  forms.push(bulkForm);
+  const rowForm = new Element({ 'data-confirm': 'Delete alice?', method: 'post', action: `/clients/${initialRows[0] && initialRows[0]['data-id'] || '0123456789abcdef'}/delete` });
   rowForm.tagName = 'FORM';
   rowForm.hasAttribute = name => rowForm.getAttribute(name) !== null;
   rowForm.requestSubmit = () => submit(rowForm);
+  const rowFields = [];
+  rowForm.querySelectorAll = selector => selector === 'input, textarea, select' ? rowFields : [];
+  const createForm = new Element({ method: 'post', action: '/clients' });
+  createForm.tagName = 'FORM';
+  const createFields = [];
+  createForm.querySelectorAll = selector => selector === 'input, textarea, select' ? createFields : [];
+  forms.push(createForm, rowForm);
   const rowSummary = { parentElement: { querySelector: sel => sel === '.row-delete-form' ? rowForm : null } };
   const bulkSummary = { parentElement: { querySelector: sel => sel === 'button[name="action"][value="delete"]' ? deleteButton : null } };
   const click = (selector, node) => dispatchDocument('click', { closest: sel => sel === selector ? node : null });
@@ -162,6 +177,7 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
     bulkActions, management, listeners, location, history, prompts, submissions,
     rowForm, rowSummary, bulkForm, bulkSummary, deleteButton, click, submit,
+    createForm, createFields, rowFields,
     decide(value) { decision = value; } };
 }
 
@@ -633,4 +649,139 @@ test('truncated row names are focusable, fitting names are not', () => {
   h.filter.value = 'enabled';
   h.filter.dispatch('change');
   assert.equal(long.nameEl.getAttribute('tabindex'), '0');
+});
+
+// AWG-UX-004: create, delete and bulk all land on the plain /clients redirect.
+// The one-shot context written on submit must restore search/filter/sort (and
+// the chosen sort order) exactly once on the next clients page load.
+const contextKey = 'amnezia.clients.mutation-context';
+
+test('create, bulk and delete contexts restore search/filter/sort once on the next list', () => {
+  const cases = [
+    ['create', (h) => h.createForm, 'create'],
+    ['bulk', (h) => h.bulkForm, 'bulk'],
+    ['delete', (h) => h.rowForm, 'delete'],
+  ];
+  for (const [name, pick, kind] of cases) {
+    const rows = () => [
+      record('alice', { 'data-id': '0123456789abcdef', 'data-enabled': '1' }),
+      record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' }),
+    ];
+    const first = harness(rows());
+    first.search.value = 'ali';
+    first.filter.value = 'enabled';
+    first.sort.value = 'name-desc';
+    first.decide(true); // row delete goes through its confirmation
+    first.submit(pick(first));
+
+    const saved = JSON.parse(first.sessionStorage.getItem(contextKey));
+    assert.equal(saved.kind, kind, name);
+    assert.equal(saved.search, 'ali', name);
+    assert.equal(saved.filter, 'enabled', name);
+    assert.equal(saved.sort, 'name-desc', name);
+    if (kind === 'delete') assert.equal(saved.id, '0123456789abcdef');
+
+    const storage = new Map([[contextKey, JSON.stringify(saved)]]);
+    const second = harness(rows(), '1', { hash: '', search: '' }, { storage });
+    assert.equal(second.search.value, 'ali', name);
+    assert.equal(second.filter.value, 'enabled', name);
+    assert.equal(second.sort.value, 'name-desc', name);
+    assert.deepEqual(second.roster.children.map((r) => r.getAttribute('data-name')), ['bob', 'alice'], name + ': sort applied');
+    const byName = (h, n) => h.roster.children.find((r) => r.getAttribute('data-name') === n);
+    assert.equal(byName(second, 'bob').hidden, true, name + ': filter hides non-matching rows');
+    assert.equal(byName(second, 'alice').hidden, false, name + ': matching row stays visible');
+    assert.equal(second.sessionStorage.getItem(contextKey), null, name + ': consumed once');
+    if (kind === 'delete') {
+      assert.equal(second.management['0123456789abcdef'].open, false, 'deleted target is never reopened');
+    }
+
+    const third = harness(rows(), '1', { hash: '', search: '' }, { storage });
+    // Already consumed in the second load, so the third one starts clean.
+    assert.equal(third.search.value, '', name + ': no second application');
+    assert.equal(third.filter.value, 'all', name);
+    assert.equal(third.sort.value, 'created-desc', name);
+  }
+});
+
+test('deleting the last visible object keeps the filter and shows the no-match state', () => {
+  const first = harness([
+    record('alice', { 'data-id': '0123456789abcdef', 'data-enabled': '1' }),
+    record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' }),
+  ]);
+  first.filter.value = 'enabled';
+  first.filter.dispatch('change');
+  first.decide(true);
+  first.submit(first.rowForm);
+  const saved = JSON.parse(first.sessionStorage.getItem(contextKey));
+
+  // The deleted row is gone from the redirect page; the filter now matches
+  // nothing. Defined behavior: keep the filter, show the explicit no-match
+  // state with its reset action instead of silently clearing the context.
+  const second = harness([record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' })],
+    '1', { hash: '', search: '' }, { storage: { [contextKey]: JSON.stringify(saved) } });
+  assert.equal(second.filter.value, 'enabled');
+  assert.equal(second.noMatch.hidden, false);
+  assert.equal(second.rows.every((r) => r.hidden), true);
+  assert.equal(second.management['0123456789abcdef'], undefined);
+});
+
+test('an ordinary entry into the section never saves list context', () => {
+  const h = harness([record('alice')]);
+  h.search.value = 'ali'; h.search.dispatch('input');
+  h.filter.value = 'enabled'; h.filter.dispatch('change');
+  h.sort.value = 'name-asc'; h.sort.dispatch('change');
+  assert.equal(h.sessionStorage.getItem(contextKey), null);
+});
+
+test('bulk submits only visible selections; filtering clears hidden checks', () => {
+  const h = harness([
+    record('alice', { 'data-enabled': '1' }),
+    record('bob', { 'data-enabled': '0' }),
+  ]);
+  h.rows.forEach((r) => { r.checkbox.checked = true; });
+  h.filter.value = 'enabled';
+  h.filter.dispatch('change');
+  assert.equal(h.rows[1].checkbox.checked, false, 'hidden selection was not cleared');
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.submissions.at(-1), { action: 'delete', ids: ['alice'] });
+  const saved = JSON.parse(h.sessionStorage.getItem(contextKey));
+  assert.equal(saved.kind, 'bulk');
+});
+
+test('submitting while another form is dirty asks once; cancel keeps both, confirm proceeds', () => {
+  const h = harness([record('alice')]);
+  h.createFields.push({
+    name: 'name', type: 'text', tagName: 'INPUT', disabled: false,
+    value: 'typed but unsaved', defaultValue: '',
+  });
+
+  h.decide(false);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, ['Discard unsaved changes?']);
+  assert.deepEqual(h.submissions, []);
+  assert.equal(h.sessionStorage.getItem(contextKey), null, 'cancelled submit must not save context');
+
+  h.decide(true);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 1);
+  assert.notEqual(h.sessionStorage.getItem(contextKey), null);
+});
+
+// AWG-UX-004 (server round-trip): a create/delete/bulk redirect carries the
+// roster context as q/f/s. The controls are pre-filled by the server, applied
+// once by the script, and the parameters are stripped so a reload is a plain
+// visit; only whitelisted values ever come back.
+test('server list context q/f/s applies once and is stripped from the URL', () => {
+  const h = harness([
+    record('alice', { 'data-enabled': '1' }),
+    record('bob', { 'data-enabled': '0' }),
+  ], '1', { hash: '', search: '?q=ali&f=enabled&s=name-desc' });
+  assert.equal(h.search.value, 'ali');
+  assert.equal(h.filter.value, 'enabled');
+  assert.equal(h.sort.value, 'name-desc');
+  assert.equal(h.location.search, '', 'context params are one-shot');
+  assert.deepEqual(h.roster.children.map((r) => r.getAttribute('data-name')), ['bob', 'alice']);
+  assert.equal(h.roster.children.find((r) => r.getAttribute('data-name') === 'bob').hidden, true);
+  assert.equal(h.roster.children.find((r) => r.getAttribute('data-name') === 'alice').hidden, false);
 });
