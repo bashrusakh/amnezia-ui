@@ -1186,7 +1186,9 @@ summary.btn::-webkit-details-marker { display: none; }
      при 520px — 104 − 16 (иконка) − 4 (gap) − 8 (padding) = 76px. Общий
      type-scale задаёт .nav-item 14px, при котором «Мониторинг» = 85px;
      подпись берёт общий токен --type-xs (12px, 73px) и при нехватке места
-     переносится, а не обрезается. */
+     переносится, а не обрезается. На 520–522px активная жирная подпись
+     «Мониторинг» (76–76.4px) занимает две строки (nav 37 → 53px): принято,
+     подпись остаётся целиком; padding ради этого не поджимаем. */
   .app-nav .nav-item {
     flex: 1 1 0;
     min-width: 0;
@@ -1223,9 +1225,11 @@ summary.btn::-webkit-details-marker { display: none; }
   .clients-count { margin-left: 0; }
 }
 
-/* Narrow phones: stack labels under icons instead of hiding navigation names. */
+/* Narrow phones: stack labels under icons instead of hiding navigation names.
+   Scoped to .app-nav like the 520–639px budget rule above: equal specificity
+   plus source order restore the stacked padding instead of losing to it. */
 @media (max-width: 519px) {
-  .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
+  .app-nav .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
   .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 }
 

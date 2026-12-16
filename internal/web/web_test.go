@@ -5123,6 +5123,18 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
 	}
+	// The stacked rule must match the 520–639px budget rule's .app-nav .nav-item
+	// specificity; a bare .nav-item lost the 7px 2px stacked padding and grew the
+	// item from 52px to 53.8px. Source order then lets the stacked mode win.
+	stacked := ".app-nav .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }"
+	if !strings.Contains(block519, stacked) {
+		t.Errorf("519px stacked navigation rule = missing or not scoped like the 520–639px rule; want %q", stacked)
+	}
+	budgetAt := strings.Index(css, ".app-nav .nav-item {")
+	stackedAt := strings.Index(css, stacked)
+	if budgetAt < 0 || stackedAt < 0 || stackedAt < budgetAt {
+		t.Error("519px stacked rule must follow the 520–639px budget rule so equal specificity resolves to the stacked padding")
+	}
 	// 520–639px: the five labeled tabs must fit the 76px label budget. The
 	// shared type scale later sets .nav-item to 14px («Мониторинг» = 85px), so
 	// the mode rule is scoped to .app-nav to win on specificity, uses the
