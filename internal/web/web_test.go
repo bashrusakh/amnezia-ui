@@ -5578,6 +5578,140 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 			t.Errorf("card-mode rule %q must stay inside the ≤767px block", card)
 		}
 	}
+	// The selected sort order must stay readable on a phone: the sort select
+	// needs a basis for the longest localized option and wraps when it cannot
+	// share the toolbar row.
+	for _, want := range []string{
+		"#clients-filter { flex: 1 1 130px; min-width: 0; }",
+		"#clients-sort { flex: 1 1 280px; min-width: 0; }",
+		"#clients-sort { flex: 1 1 280px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks the readable-sort rule %q", want)
+		}
+	}
+}
+
+// TestPanelCSSRosterDensityFollowsContainerWidth — AWG-LAYOUT-002: the roomy
+// roster tracks need 748px (24+86+76+82+112+158+156+6×9), but the real content
+// box is 745px at 861 (72px rail) and 740px at 1024 (240px sidebar), so the
+// last track left the grid. Density must follow the measured inline-size
+// container (sidebar and classic scrollbar included), not the viewport alone.
+func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	roomy := "24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px"
+	tight := "24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px"
+	for _, want := range []string{
+		// The panel itself is the query container; the roomy tracks stay the
+		// default for wide content boxes.
+		"container-type: inline-size;",
+		"container-name: roster;",
+		"--client-cols: " + roomy + ";",
+		// Below the roomy minimum the shared header/row tracks reuse the
+		// 768–860 budget, so header and body axes stay identical.
+		"@container roster (max-width: 747px) {",
+		".roster-head, .row-summary {\n      --client-cols: " + tight + ";",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks roster density rule %q", want)
+		}
+	}
+
+	// Numeric guard: six 9px gaps plus the tight minimums must fit the
+	// narrowest content box, even with a 15px classic scrollbar (740-15=725).
+	px := regexp.MustCompile(`(\d+)px`)
+	minSum := func(cols string) int {
+		total := 0
+		matches := px.FindAllStringSubmatch(cols, -1)
+		if len(matches) != 7 {
+			t.Fatalf("roster tracks %q expose %d px minimums, want 7", cols, len(matches))
+		}
+		for _, m := range matches {
+			var n int
+			fmt.Sscanf(m[1], "%d", &n)
+			total += n
+		}
+		return total
+	}
+	if got := minSum(roomy) + 6*9; got != 748 {
+		t.Errorf("roomy roster minimum = %d, want 748 (the documented overflow)", got)
+	}
+	if got := minSum(tight) + 6*9; got > 725 {
+		t.Errorf("tight roster minimum = %d, must fit 725px (740 minus a classic scrollbar)", got)
+	}
+}
+
+// TestPanelCSSDashboardEventAxis — AWG-LAYOUT-004: the severity label is a
+// shared column, so every event message starts on one axis; a per-row
+// min-width let «Предупреждение» shift only its own message. Narrow rows use a
+// fixed two-line structure instead of flex wrapping.
+func TestPanelCSSDashboardEventAxis(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".event-list {\n  display: grid;\n  grid-template-columns: max-content max-content minmax(0, 1fr);\n  column-gap: 8px;\n}",
+		".event-list .event {\n  display: grid;\n  grid-template-columns: subgrid;\n  grid-column: 1 / -1;\n  align-items: baseline;",
+		".event-list .event-time { width: auto; white-space: nowrap; }",
+		".event-list .event { grid-template-rows: auto auto; row-gap: 2px; }",
+		".event-list .event-time { grid-column: 1; grid-row: 1; }",
+		".event-list .event-sev { grid-column: 2; grid-row: 1; }",
+		".event-list .event-msg { grid-column: 1 / -1; grid-row: 2; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks event axis rule %q", want)
+		}
+	}
+	if strings.Contains(css, ".event-list .event-sev { min-width: 68px") {
+		t.Error("per-row severity min-width must not return: it breaks the shared message axis")
+	}
+}
+
+// TestClientsRowNameTitleExposesFullIdentity — AWG-VIS-001: a truncated client
+// name is identifiable from the row itself via its native title; the note
+// stays a separate context on the identity cell instead of replacing the name.
+func TestClientsRowNameTitleExposesFullIdentity(t *testing.T) {
+	prefix := "same-prefix-client-name-"
+	long1 := prefix + strings.Repeat("a", 64-len(prefix))
+	long2 := prefix + strings.Repeat("b", 64-len(prefix))
+	note := "длинная заметка " + strings.Repeat("x", 200)
+
+	data := sampleClients(i18n.LangRU)
+	data.Clients[0].Name = long1
+	data.Clients[0].Notes = note
+	data.Clients[1].Name = long2
+	data.Clients[1].Notes = ""
+
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	for _, want := range []string{
+		`class="row-name" title="` + long1 + `"`,
+		`class="row-name" title="` + long2 + `"`,
+		`class="row-identity" role="cell" title="` + note + `"`,
+		`class="row-identity" role="cell" title=""`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("clients page lacks identity title %q", want)
+		}
+	}
+	// The name tooltip must not absorb the note, and the IP cell must not gain
+	// a tooltip of its own.
+	if strings.Contains(html, `class="row-name" title="`+long1+` `+note) {
+		t.Error("row-name title must expose the name only, not the note")
+	}
+	if strings.Contains(html, `class="row-ip mono" title=`) {
+		t.Error("row-ip must not gain its own tooltip")
+	}
 }
 
 // TestPanelCSSMonitoringOverflowContainment — AWG-LAYOUT-001: .mon-table-wrap
