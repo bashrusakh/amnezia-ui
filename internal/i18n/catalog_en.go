@@ -438,7 +438,7 @@ var catalogEN = map[string]string{
 	"monitoring.iface_absent":        "Not detected",
 	"monitoring.iface_cause_absent":  "The interface was not found in the AWG probe",
 	"monitoring.iface_cause_no_poll": "AWG polling is unavailable; the interface state is unknown",
-	"monitoring.online":              "ONLINE",
+	"monitoring.online":              "Online",
 	"monitoring.online_hint":         "Fresh handshake ≤ %s",
 	"monitoring.totals":              "Total",
 	"monitoring.total_upload":        "Total Upload (RX)",

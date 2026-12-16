@@ -135,25 +135,25 @@
 
         <span class="row-handshake" role="cell" data-label="{{t "clients.col.last_handshake"}}">
           <span class="sr-only">{{t "clients.col.last_handshake"}}: </span>
-{{if not $rt}}          <span class="mono">{{t "monitoring.no_poll"}}</span>
+{{if not $rt}}          <span>{{t "monitoring.no_poll"}}</span>
 {{else if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}          <span class="mono">{{printf "%.0f s" .LastHandshake.Seconds}}</span>
 {{else if and .HandshakeOK .LastHandshake}}          <span class="mono">{{uptime .LastHandshake}}</span>
 {{else}}          <span title="{{t "clients.no_handshake"}}">—</span><span class="sr-only"> {{t "clients.no_handshake"}}</span>
 {{end}}        </span>
 
-        <span class="row-traffic mono" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
+        <span class="row-traffic" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
           <span class="sr-only">{{t "clients.col.traffic_kb"}}: </span>
 {{if .CountersOK}}          <details class="traffic-disclosure">
-            <summary aria-label="{{t "clients.col.traffic_kb"}} — {{t "traffic.upload"}}: {{clientMB .UploadBytes}} MB; {{t "traffic.download"}}: {{clientMB .DownloadBytes}} MB"><span aria-hidden="true">↑ {{clientMB .UploadBytes}} · ↓ {{clientMB .DownloadBytes}}</span></summary>
-            <span class="traffic-full-value"><span>{{t "traffic.upload"}}:</span> <bdi>{{clientMB .UploadBytes}} MB</bdi></span>
-            <span class="traffic-full-value"><span>{{t "traffic.download"}}:</span> <bdi>{{clientMB .DownloadBytes}} MB</bdi></span>
+            <summary aria-label="{{t "clients.col.traffic_kb"}} — {{t "traffic.upload"}}: {{clientMB .UploadBytes}} MB; {{t "traffic.download"}}: {{clientMB .DownloadBytes}} MB"><span class="mono" aria-hidden="true">↑ {{clientMB .UploadBytes}} · ↓ {{clientMB .DownloadBytes}}</span></summary>
+            <span class="traffic-full-value"><span>{{t "traffic.upload"}}:</span> <bdi class="mono">{{clientMB .UploadBytes}} MB</bdi></span>
+            <span class="traffic-full-value"><span>{{t "traffic.download"}}:</span> <bdi class="mono">{{clientMB .DownloadBytes}} MB</bdi></span>
           </details>
 {{else}}          {{if not $rt}}{{t "monitoring.no_poll"}}{{else}}{{t "state.no_data"}}{{end}}
 {{end}}        </span>
 
         <div class="row-limits" role="cell" data-label="{{t "clients.col.limits_quota"}}">
           <span class="sr-only">{{t "clients.col.limits_quota"}}: </span>
-          <span class="limit-rate mono"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
+          <span class="limit-rate"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}<span class="mono">↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps</span>{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
 {{if .Quota.Configured}}          <span class="row-quota" title="{{if eq .Quota.Period "daily"}}{{t "clients.quota_period_daily"}}{{else if eq .Quota.Period "monthly"}}{{t "clients.quota_period_monthly"}}{{else}}{{t "clients.quota_period_none"}}{{end}}">
             <span class="sr-only">{{t "clients.col.quota"}}: </span>
             <details class="quota-disclosure">

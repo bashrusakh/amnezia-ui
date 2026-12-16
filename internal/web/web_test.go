@@ -358,12 +358,12 @@ func TestPagesRender(t *testing.T) {
 			`id="dash-status"`, `hx-get="/dashboard/status"`, `hx-trigger="every 10s"`,
 			"/static/vendor/htmx.min.js", "vpn.example.org", "55424",
 			"1d 02h 03m", "1.24 Mbps", "0.76 Mbps",
-			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
+			i18n.T(i18n.LangRU, "monitoring.online"), "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
 			`class="dash-status-strip"`, `href="/clients?status=online"`,
 			`aria-label="Показать клиентов онлайн: 3 из 5"`,
-			`<noscript><span class="dash-strip-value mono">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
+			`<noscript><span class="dash-strip-value">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
@@ -413,7 +413,7 @@ func TestPagesRender(t *testing.T) {
 			"График доступен с JavaScript.",
 			"График скорости сервера, 24.11 21:04–24.11 21:05, Upload/Download, Mbps",
 			"Upload", "Download", "Скорость", "Пик", "Последнее",
-			"ОНЛАЙН",
+			i18n.T(i18n.LangRU, "monitoring.online"),
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
 			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
 			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
@@ -692,7 +692,7 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	visible := visibleText(strip)
 
 	mustContain(t, "dashboard/strip/visible", visible, []string{
-		"awg0 обнаружен", "ОНЛАЙН", "3 / 5", "21:05", "1.24 Mbps", "0.76 Mbps",
+		"awg0 обнаружен", i18n.T(i18n.LangRU, "monitoring.online"), "3 / 5", "21:05", "1.24 Mbps", "0.76 Mbps",
 	})
 	for _, gone := range []string{
 		"Всего", "включено", "ПОРТ", "ENDPOINT", "55424", "vpn.example.org", "Данные на",
@@ -1937,8 +1937,8 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		}
 	}
 	for _, label := range []string{
-		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi>`,
-		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi>`,
+		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi class="mono">`,
+		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi class="mono">`,
 	} {
 		if got := strings.Count(html, `<span class="traffic-full-value"><span>`+label); got != countersReady {
 			t.Errorf("traffic visible label %q appears %d times, want %d", label, got, countersReady)
@@ -1979,7 +1979,7 @@ func TestClientsCompactUnits(t *testing.T) {
 		t.Error("English traffic header must be exactly Traffic, MB")
 	}
 
-	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	trafficAt := strings.Index(html, `class="row-traffic"`)
 	if trafficAt < 0 {
 		t.Fatal("traffic cell not found")
 	}
@@ -2045,7 +2045,7 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	c.DownloadBytes = 1_000_000_000_000
 
 	html := mustRenderClients(t, data)
-	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	trafficAt := strings.Index(html, `class="row-traffic"`)
 	if trafficAt < 0 {
 		t.Fatal("traffic cell not found")
 	}
@@ -2057,9 +2057,9 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	mustContain(t, "clients/traffic/one-tb", traffic, []string{
 		`<details class="traffic-disclosure">`,
 		`<summary aria-label="Трафик, МБ — Upload (RX): 1000000 MB; Download (TX): 1000000 MB">`,
-		`<span aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
-		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi>1000000 MB</bdi></span>`,
-		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi>1000000 MB</bdi></span>`,
+		`<span class="mono" aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
+		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
 		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
 	})
 }
@@ -2082,9 +2082,9 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			`<bdi>1.24 MB</bdi>`,
-			`<bdi>950 MB</bdi>`,
-			`<span aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
+			`<bdi class="mono">1.24 MB</bdi>`,
+			`<bdi class="mono">950 MB</bdi>`,
+			`<span class="mono" aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
 			`<span>` + tc.upload + `:</span>`,
 			`<span>` + tc.download + `:</span>`,
 		} {
@@ -2979,7 +2979,7 @@ func TestMonitoringPeersNotPresented(t *testing.T) {
 	}
 	mustContain(t, "monitoring/peerless-subline", html, []string{
 		`id="mon-iface-sub" data-none="—">55424</span>`,
-		"ОНЛАЙН", "1 / 2",
+		i18n.T(i18n.LangRU, "monitoring.online"), "1 / 2",
 	})
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
@@ -3487,11 +3487,11 @@ func TestMutationFormsOptIntoSubmitPending(t *testing.T) {
 // handshakeCell — текст первой ячейки data-mon="handshake" (Monitoring).
 func handshakeCell(t *testing.T, html string) string {
 	t.Helper()
-	m := regexp.MustCompile(`data-mon="handshake"[^>]*>([^<]*)</td>`).FindStringSubmatch(html)
+	m := regexp.MustCompile(`data-mon="handshake"[^>]*>(.*?)</td>`).FindStringSubmatch(html)
 	if m == nil {
 		t.Fatal("handshake cell not rendered")
 	}
-	return strings.TrimSpace(m[1])
+	return strings.TrimSpace(visibleText(m[1]))
 }
 
 // TestSubMinuteHandshakeDisplay — свежее рукопожатие (< 60 с) показывается
@@ -6301,6 +6301,54 @@ func TestPanelCSSSettingsHierarchy(t *testing.T) {
 	}
 	if strings.Contains(css, ".settings-section .field-label,\n.settings-section .field-hint,") {
 		t.Error("shared type scale must not flatten Settings field label/hint to --type-xs")
+	}
+}
+
+// TestPanelCSSTypographyRoles (AWG-VIS-004): heading roles share normal case
+// instead of the uppercase micro-label idiom (which widens and harms Cyrillic
+// scanning); mono stays on technical values while mixed prose/value containers
+// render their prose in sans.
+func TestPanelCSSTypographyRoles(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	if strings.Contains(css, "text-transform: uppercase") {
+		t.Error("panel.css must not force uppercase on headings or labels")
+	}
+	for _, want := range []string{
+		".system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }",
+		".mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
+		"font-variant-numeric: tabular-nums;\n  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks typography role rule %q", want)
+		}
+	}
+
+	templates := map[string][]string{
+		"templates/clients.html": {
+			`class="row-traffic mono"`, `class="limit-rate mono"`,
+		},
+		"templates/partials/monitoring-live.html": {
+			`class="mon-strip-value mono"`, `class="mon-line">`,
+		},
+		"templates/fragments/dashboard-status.html": {
+			`class="dash-strip-value mono`,
+		},
+	}
+	for name, gone := range templates {
+		raw, err := fs.ReadFile(assets, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, g := range gone {
+			if strings.Contains(text, g) {
+				t.Errorf("%s still puts mono on a mixed prose/value container: %q", name, g)
+			}
+		}
 	}
 }
 

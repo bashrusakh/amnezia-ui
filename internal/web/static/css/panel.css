@@ -386,8 +386,8 @@ body.is-minimal .page-container {
 }
 .table th, .data-table th {
   color: var(--text-2);
-  font-size: 10px; font-weight: 600;
-  text-transform: uppercase; letter-spacing: 0.05em;
+  font-size: 12px; font-weight: 600;
+  text-transform: none; letter-spacing: normal;
 }
 .table tbody tr:hover, .data-table tbody tr:hover { background: var(--surface-2); }
 .table tbody tr:last-child td, .data-table tbody tr:last-child td { border-bottom: none; }
@@ -1094,7 +1094,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .settings-about .kv dt {
   color: var(--text-2);
-  font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;
+  font-size: 12px; text-transform: none; letter-spacing: normal;
 }
 .settings-about .kv dd { font-size: 12px; }
 
@@ -1317,7 +1317,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .event-msg { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 .system-facts { margin-top: 10px; }
 .system-hint { color: var(--text-2); font-size: 0.8125rem; }
-.system-edit { font-size: 10px; white-space: nowrap; }
+.system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }
 
 /* ---------- Monitoring (P2): freshness, now, trend, per-client ---------- */
 .monitoring-actions { align-items: center; }
@@ -1473,7 +1473,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .dash-strip-label {
   color: var(--text-2); font-size: 11px;
-  text-transform: uppercase; letter-spacing: 0.05em;
+  text-transform: none; letter-spacing: normal;
   white-space: nowrap;
 }
 .dash-status-strip .status { font-size: 12px; }
@@ -1498,7 +1498,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .dash-metrics-title {
   margin: 0; color: var(--text); font-size: 12px; font-weight: 600;
-  line-height: 1.3; letter-spacing: 0.05em; text-transform: uppercase;
+  line-height: 1.3; letter-spacing: normal; text-transform: none;
 }
 .dash-disk {
   display: inline-flex; flex-wrap: wrap; align-items: center;
@@ -1548,7 +1548,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .dash-metric-icon svg { width: 14px; height: 14px; }
 .dash-metric-label {
   margin: 0; color: var(--text-2); font-size: 12px; font-weight: 600;
-  line-height: 1.3; letter-spacing: 0.04em; text-transform: uppercase;
+  line-height: 1.3; letter-spacing: normal; text-transform: none;
 }
 .dash-metric-cap {
   margin-left: auto; min-width: 0;
@@ -1621,7 +1621,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .block-title {
   color: var(--text-2); font-size: 10px; font-weight: 600;
-  text-transform: uppercase; letter-spacing: 0.06em;
+  text-transform: none; letter-spacing: normal;
 }
 .block-meta { color: var(--text-2); font-size: 10px; }
 .block-note { margin-top: 5px; color: var(--text-2); font-size: 10px; }
@@ -1729,7 +1729,7 @@ summary.btn::-webkit-details-marker { display: none; }
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em;
+  font-size: 10px; font-weight: 600; text-transform: none; letter-spacing: normal;
 }
 .roster { list-style: none; margin: 0; padding: 0; }
 .client-row {
@@ -1816,6 +1816,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .limit-rate {
   color: var(--text); font-size: 1em; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .row-quota {
@@ -2007,7 +2008,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .server-basic .field-wide { grid-column: 1 / -1; }
 .group-legend {
   font-size: 10px; font-weight: 600;
-  text-transform: uppercase; letter-spacing: 0.05em;
+  text-transform: none; letter-spacing: normal;
   color: var(--text-2);
 }
 /* Правило пользователя 2026-12-08 («рамка внутри рамки» недопустима, docs
@@ -2078,16 +2079,16 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .mon-strip-label {
   color: var(--text-2); font-size: 10.5px;
-  text-transform: uppercase; letter-spacing: 0.05em;
+  text-transform: none; letter-spacing: normal;
   white-space: nowrap;
 }
 .mon-strip-sub { color: var(--text-2); font-size: 10.5px; }
-.mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .mon-strip .status .mono,
 .mon-strip-total .mono,
 .freshness .mono { font-size: max(12px, 1em); }
 .mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }
-.mon-strip-total { color: var(--text-2); font-size: 10px; }
+.mon-strip-total { color: var(--text-2); font-size: 10px; font-variant-numeric: tabular-nums; }
 .mon-strip-fresh { margin-left: auto; }
 .mon-strip-note {
   flex-basis: 100%; margin: 0; line-height: 1.2;

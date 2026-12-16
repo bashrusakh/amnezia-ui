@@ -439,7 +439,7 @@ var catalogRU = map[string]string{
 	"monitoring.iface_absent":        "Не обнаружен",
 	"monitoring.iface_cause_absent":  "Интерфейс не найден в опросе AWG",
 	"monitoring.iface_cause_no_poll": "Опрос AWG недоступен; состояние интерфейса неизвестно",
-	"monitoring.online":              "ОНЛАЙН",
+	"monitoring.online":              "Онлайн",
 	"monitoring.online_hint":         "Свежий handshake ≤ %s",
 	"monitoring.totals":              "Всего",
 	"monitoring.total_upload":        "Общий Upload (RX)",
