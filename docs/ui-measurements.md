@@ -14,7 +14,7 @@ Capture the five authenticated pages using synthetic fixtures in Chromium/Playwr
 |---|---:|---|
 | Server readiness (`.server-chips`) | ≤40px | 768/800/1024 (one row; ≤767 — 2×2 wrap) |
 | Monitoring now (`.mon-strip`) | ≤64px | 1440/1024 |
-| Clients table row (`.client-row`) | ≤48px | ≥768, including 768 (compact row; 768–860 — tightened tracks) |
+| Clients table row (`.client-row`, ordinary) | ≤48px (measured 47) | ≥768, including 768 (compact row; 768–860 — tightened tracks); a quota-warning/autodisabled row may exceed it for the visible warning reason and progress bar |
 | Dashboard strip (`.dash-status-strip`) | ≤64px | 1440/1024; 861 measured 40px as table-reference |
 
 Mobile/card layouts may wrap and grow. A compact height must not override readability, truthful states, focus, touch targets or avoidance of horizontal page overflow.

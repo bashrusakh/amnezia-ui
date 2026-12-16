@@ -40,6 +40,8 @@ Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state a
 
 Below 768 px, wrapped chips/cards are exempt from these height targets; no page horizontal overflow. Server Basic is two columns at ≥720 px; HPK is one column below 768 px. Settings has two top sections at ≥1024 px; password fields use three columns at ≥1280, two at 1024–1279 and one below. Measurements are evidence, not new requirements: see [ui-measurements.md](ui-measurements.md).
 
+The Clients row target applies to an ordinary row. A row with an exceptional status (quota warning or autodisabled client) may exceed 48 px when the visible warning reason and progress bar justify the height, as long as the warning stays readable and prominent; ordinary rows remain ≤48 px.
+
 ## 4. Tokens and primitives
 
 Use the shared palette and typography tokens in `panel.css` (12/13/14/16/20/24 px scale). Preserve the light, dark and system themes; the system theme follows `prefers-color-scheme`. Use existing primary, secondary, ghost and destructive buttons, native inputs, segmented controls, status dots with text, field errors and dialogs. No new visual token family for a single page.
