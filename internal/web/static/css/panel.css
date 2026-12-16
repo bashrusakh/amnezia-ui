@@ -1035,28 +1035,32 @@ summary.btn::-webkit-details-marker { display: none; }
 .settings-page > .settings-row:first-child > .settings-section:first-child,
 .settings-page > .settings-section:first-child { border-top: 0; }
 .settings-section .section-head { align-items: baseline; gap: 3px 12px; margin: 0 0 10px; }
+/* P4 hierarchy (AWG-VIS-003): the section h2 is the only 16px level; labels and
+   controls are primary information (13/14px); hints stay secondary (12px).
+   Weight alone was too weak when h2, label, hint and button shared 12px. */
 .settings-section .section-title {
   color: var(--text);
-  font-size: 12px; font-weight: 600; line-height: 1.35;
+  font-size: var(--type-section); font-weight: 600; line-height: 1.3;
   text-transform: none; letter-spacing: normal;
 }
-.settings-section .section-desc { margin-top: 3px; font-size: 11px; line-height: 1.4; }
+.settings-section .section-desc { margin-top: 3px; font-size: var(--type-sm); line-height: 1.4; }
 .settings-section .form { gap: 9px; }
-.settings-disclosure > summary, .chart-details > summary { cursor: pointer; min-height: 28px; padding-block: 4px; font-size: var(--type-xs); }
+.settings-disclosure > summary, .chart-details > summary { cursor: pointer; min-height: 28px; padding-block: 4px; font-size: var(--type-sm); }
 .settings-disclosure[open] > summary { margin-bottom: 8px; }
 .settings-section .field { gap: 4px; }
-.settings-section .field-label { font-size: 11px; }
-.settings-section .field-hint { margin-top: 0; font-size: 10px; line-height: 1.4; }
-.settings-section .btn { min-height: 24px; padding: 3px 8px; font-size: 11px; }
+.settings-section .field-label { font-size: var(--type-sm); }
+.settings-section .field-hint { margin-top: 0; font-size: var(--type-xs); line-height: 1.4; }
+.settings-section .btn { min-height: 28px; padding: 4px 10px; font-size: var(--type-body); }
 .settings-section .seg-field legend { padding: 0 0 4px; }
-.settings-section .seg-btn { min-height: 24px; padding: 3px 9px; font-size: 11px; }
+.settings-section .seg-btn { min-height: 28px; padding: 4px 11px; font-size: var(--type-body); }
 .settings-section .seg-btn .ic { width: 13px; height: 13px; }
 .settings-section .input-unit { gap: 6px; }
-.settings-section .input-unit-tag { font-size: 12px; }
+.settings-section .input-unit-tag { font-size: var(--type-sm); }
+.settings-page .input { font-size: var(--type-body); }
 
 /* Поля — 1 колонка на мобильных, 2 на desktop; тема и язык — стопкой. */
 .settings-fields { grid-template-columns: minmax(0, 1fr); gap: 13px 12px; }
-.settings-page .group-legend { margin: 11px 0 5px; padding: 0; }
+.settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }
 .settings-monitoring .state-note { margin-top: 8px; }
 .settings-two { display: grid; gap: 8px; align-items: start; }
 .settings-block { min-width: 0; }
@@ -2291,10 +2295,6 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .server-chip, .server-chip-label, .server-chip .status,
 .server-chip a, .group-legend, .ack-row, .adv-group legend,
 .hpk-risk > summary, .diag-details > summary,
-.settings-section .section-title, .settings-section .section-desc,
-.settings-section .field-label, .settings-section .field-hint,
-.settings-section .btn, .settings-section .seg-btn,
-.settings-about .kv, .settings-about .kv dt, .settings-about .kv dd,
 .manage-title, .manage-block .field-label, .manage-block .field-hint,
 .manage-block .btn, .manage-facts {
   font-size: var(--type-xs);
@@ -2302,8 +2302,7 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .block-meta, .block-note, .system-details > summary, .clients-count,
 .bulk-label, .bulk-selected, .roster-head, .group-legend,
 .ack-row, .adv-group legend, .hpk-risk > summary,
-.diag-details > summary, .settings-section .field-label,
-.settings-section .field-hint, .settings-about .kv,
+.diag-details > summary, .settings-about .kv,
 .settings-about .kv dt, .settings-about .kv dd {
   font-size: var(--type-xs);
 }

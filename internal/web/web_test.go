@@ -6187,7 +6187,7 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".settings-section .form { gap: 9px; }",
 		".settings-two {",
 		".settings-fields { grid-template-columns: minmax(0, 1fr); gap: 13px 12px; }",
-		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; }",
+		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }",
 		".settings-section .field { gap: 4px; }",
 		".settings-account .settings-fields {",
 		".input-unit {",
@@ -6265,6 +6265,42 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		if !strings.Contains(block, want) {
 			t.Errorf("1024px settings block lacks %q", want)
 		}
+	}
+}
+
+// TestPanelCSSSettingsHierarchy (AWG-VIS-003): Settings h2, field label, hint
+// and button were all 12px, so weight alone had to carry the whole hierarchy.
+// The section title is the only 16px level; labels/values are primary
+// information; hints stay secondary; the shared 12/13/14/16 scale is reused
+// and the later type-scale block must not flatten Settings again.
+func TestPanelCSSSettingsHierarchy(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
+		".settings-section .section-desc { margin-top: 3px; font-size: var(--type-sm); line-height: 1.4; }",
+		".settings-section .field-label { font-size: var(--type-sm); }",
+		".settings-section .field-hint { margin-top: 0; font-size: var(--type-xs); line-height: 1.4; }",
+		".settings-section .btn { min-height: 28px; padding: 4px 10px; font-size: var(--type-body); }",
+		".settings-section .seg-btn { min-height: 28px; padding: 4px 11px; font-size: var(--type-body); }",
+		".settings-page .input { font-size: var(--type-body); }",
+		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks settings hierarchy rule %q", want)
+		}
+	}
+	// The shared type scale runs after the Settings block; listing these
+	// selectors there collapses the hierarchy back to a single 12px size.
+	if strings.Contains(css, ".settings-section .section-title, .settings-section .section-desc,") {
+		t.Error("shared type scale must not flatten Settings section title/desc to --type-xs")
+	}
+	if strings.Contains(css, ".settings-section .field-label,\n.settings-section .field-hint,") {
+		t.Error("shared type scale must not flatten Settings field label/hint to --type-xs")
 	}
 }
 
