@@ -1646,7 +1646,7 @@ summary.btn::-webkit-details-marker { display: none; }
   gap: 8px; margin-bottom: 7px;
 }
 .block-title {
-  color: var(--text-2); font-size: 10px; font-weight: 600;
+  color: var(--text); font-size: 10px; font-weight: 600;
   text-transform: none; letter-spacing: normal;
 }
 .block-meta { color: var(--text-2); font-size: 10px; }
