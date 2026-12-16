@@ -83,6 +83,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
     steps:
       - name: Require successful change classification
         if: ${{ needs.changes.result != 'success' }}
@@ -100,6 +102,7 @@ jobs:
           test -f renovate.json
           npx --yes --package renovate@45.30.1 -- renovate-config-validator --no-global renovate.json
       - name: Check JavaScript syntax
+        id: js-syntax
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         run: |
           set -euo pipefail
@@ -107,6 +110,7 @@ jobs:
             node --check "$file"
           done
       - name: Run JavaScript regression tests
+        id: js-tests
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         run: node --test tests/*.test.cjs
       - uses: actions/setup-go@v7
@@ -114,6 +118,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check Go toolchain consistency
+        if: ${{ needs.changes.outputs.skip_app != 'true' }}
+        run: |
+          set -eu
+          expected=$(awk '$1 == "go" {print $2}' go.mod)
+          image=$(sed -n 's/^FROM golang:\([0-9][0-9.]*\)-alpine.* AS go-toolchain$/\1/p' Dockerfile)
+          test -n "$expected"
+          test "$image" = "$expected"
+          test "$(go env GOVERSION)" = "go$expected"
       - name: Identify Go CI cache
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         id: go-ci-cache
@@ -147,10 +160,12 @@ jobs:
           set -euo pipefail
           bash .github/scripts/go-ci-cache.sh plan "$MOD" "$BUILD" .ci-go-cache/manifest "$PREFIX" "$MATCHED" >> "$GITHUB_OUTPUT"
       - name: Run Go tests
+        id: go-tests
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
-        env:
-          GOTOOLCHAIN: local
-        run: go test -race ./...
+        run: go test -count=1 -race ./...
+      - name: Require actual application checks
+        if: ${{ needs.changes.outputs.skip_app == 'false' && (steps.js-syntax.outcome != 'success' || steps.js-tests.outcome != 'success' || steps.go-tests.outcome != 'success') }}
+        run: exit 1
       - name: Validate populated Go CI cache
         if: ${{ needs.changes.outputs.skip_app != 'true' }}
         id: go-ci-final
@@ -201,6 +216,7 @@ jobs:
           builder: ${{ steps.buildx.outputs.name }}
           platform: amd64
       - name: Build image without publishing
+        id: docker-image
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
         uses: docker/build-push-action@v7
         with:
@@ -215,8 +231,12 @@ jobs:
             type=gha
           cache-to: type=gha,mode=max,ignore-error=true
       - name: Smoke-test image
+        id: docker-smoke
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
         run: sh scripts/ci-smoke-test.sh amnezia-ui:ci
+      - name: Require actual Docker checks
+        if: ${{ needs.changes.outputs.skip_app == 'false' && (steps.docker-image.outcome != 'success' || steps.docker-smoke.outcome != 'success') }}
+        run: exit 1
       - name: Save populated Go Docker caches
         if: ${{ steps.go-cache.outputs.needs-save == 'true' }}
         continue-on-error: true
