@@ -6285,8 +6285,8 @@ func TestPanelCSSSettingsHierarchy(t *testing.T) {
 		".settings-section .section-desc { margin-top: 3px; font-size: var(--type-sm); line-height: 1.4; }",
 		".settings-section .field-label { font-size: var(--type-sm); }",
 		".settings-section .field-hint { margin-top: 0; font-size: var(--type-xs); line-height: 1.4; }",
-		".settings-section .btn { min-height: 28px; padding: 4px 10px; font-size: var(--type-body); }",
-		".settings-section .seg-btn { min-height: 28px; padding: 4px 11px; font-size: var(--type-body); }",
+		".settings-section .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }",
+		".settings-section .seg-btn { min-height: 32px; padding: 4px 11px; font-size: var(--type-body); }",
 		".settings-page .input { font-size: var(--type-body); }",
 		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }",
 	} {
@@ -6349,6 +6349,55 @@ func TestPanelCSSTypographyRoles(t *testing.T) {
 				t.Errorf("%s still puts mono on a mixed prose/value container: %q", name, g)
 			}
 		}
+	}
+}
+
+// TestPanelCSSCompactRailAndFieldErgonomics (AWG-VIS-006): the 640–1023 icon
+// rail keeps its accessible label but now reveals the same label as a tooltip
+// on hover and keyboard focus (no collapse toggle, no duplicated name); field
+// outlines reach non-text contrast with existing tokens instead of a new
+// palette, and their hover state stays stronger than the resting border.
+func TestPanelCSSCompactRailAndFieldErgonomics(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));",
+		".input:hover { border-color: color-mix(in srgb, var(--text-2) 90%, var(--border)); }",
+		".nav-item:hover .nav-label,\n  .nav-item:focus-visible .nav-label {",
+		"clip: auto; clip-path: none;",
+		"pointer-events: none;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks rail/field ergonomics rule %q", want)
+		}
+	}
+
+	// The tooltip override must live in the tablet rail block, where the label
+	// is visually hidden, and must key off both hover and focus-visible.
+	at := strings.Index(css, "@media (min-width: 640px) and (max-width: 1023px)")
+	if at < 0 {
+		t.Fatal("tablet rail media block missing")
+	}
+	rest := css[at:]
+	end := len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block := rest[:end]
+	for _, want := range []string{
+		".nav-item:hover .nav-label,", ".nav-item:focus-visible .nav-label {",
+		"left: calc(100% + 10px); top: 50%;",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("tablet rail block lacks %q", want)
+		}
+	}
+	if strings.Contains(block, ".nav-collapse") {
+		t.Error("rail must not add a manual collapse control")
 	}
 }
 

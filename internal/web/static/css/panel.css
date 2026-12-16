@@ -507,14 +507,17 @@ body.is-minimal .page-container {
 .input {
   width: 100%;
   padding: 6px 9px;
-  border: 1px solid var(--border);
+  /* Field outline: --border alone is 1.22:1 (light) / 1.40:1 (dark) against
+     the field background. Mixing it toward --text-2 with the existing tokens
+     reaches >=3:1 non-text contrast without changing the palette. */
+  border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   font-size: 12px;
   transition: border-color var(--transition);
 }
-.input:hover { border-color: color-mix(in srgb, var(--text-2) 55%, var(--border)); }
+.input:hover { border-color: color-mix(in srgb, var(--text-2) 90%, var(--border)); }
 .input:focus-visible { border-color: var(--accent); }
 .input[aria-invalid='true'] { border-color: var(--err); }
 select.input { cursor: pointer; }
@@ -535,7 +538,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
@@ -1050,9 +1053,9 @@ summary.btn::-webkit-details-marker { display: none; }
 .settings-section .field { gap: 4px; }
 .settings-section .field-label { font-size: var(--type-sm); }
 .settings-section .field-hint { margin-top: 0; font-size: var(--type-xs); line-height: 1.4; }
-.settings-section .btn { min-height: 28px; padding: 4px 10px; font-size: var(--type-body); }
+.settings-section .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }
 .settings-section .seg-field legend { padding: 0 0 4px; }
-.settings-section .seg-btn { min-height: 28px; padding: 4px 11px; font-size: var(--type-body); }
+.settings-section .seg-btn { min-height: 32px; padding: 4px 11px; font-size: var(--type-body); }
 .settings-section .seg-btn .ic { width: 13px; height: 13px; }
 .settings-section .input-unit { gap: 6px; }
 .settings-section .input-unit-tag { font-size: var(--type-sm); }
@@ -1154,6 +1157,29 @@ summary.btn::-webkit-details-marker { display: none; }
   .app-foot { flex-direction: column; gap: 8px; width: 100%; }
   .who { max-width: 100%; text-align: center; font-size: 0.6875rem; }
   .page-container { padding: 26px 24px 48px; }
+  /* AWG-VIS-006: the rail keeps the accessible label in the tree; hovering or
+     keyboard-focusing a link reveals that same label as a quiet tooltip to the
+     right of the rail. No collapse toggle and no second copy of the name. */
+  .nav-item:hover, .nav-item:focus-visible { z-index: 30; }
+  .nav-item:hover .nav-label,
+  .nav-item:focus-visible .nav-label {
+    position: absolute;
+    left: calc(100% + 10px); top: 50%;
+    transform: translateY(-50%);
+    width: auto; height: auto;
+    margin: 0; padding: 4px 8px;
+    overflow: visible;
+    clip: auto; clip-path: none;
+    white-space: nowrap;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--type-xs);
+    line-height: 1.35;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
+    pointer-events: none;
+  }
 }
 
 /* Mobile: двухрядный верхний бар — бренд и аккаунт, затем пять вкладок. */
