@@ -136,8 +136,7 @@
         <span class="row-handshake" role="cell" data-label="{{t "clients.col.last_handshake"}}">
           <span class="sr-only">{{t "clients.col.last_handshake"}}: </span>
 {{if not $rt}}          <span>{{t "monitoring.no_poll"}}</span>
-{{else if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}          <span class="mono">{{printf "%.0f s" .LastHandshake.Seconds}}</span>
-{{else if and .HandshakeOK .LastHandshake}}          <span class="mono">{{uptime .LastHandshake}}</span>
+{{else if .HandshakeOK}}          <span class="mono">{{duration .LastHandshake}}</span>
 {{else}}          <span title="{{t "clients.no_handshake"}}">—</span><span class="sr-only"> {{t "clients.no_handshake"}}</span>
 {{end}}        </span>
 

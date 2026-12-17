@@ -109,7 +109,7 @@
 {{end}}{{else if .Enabled}}            <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
 {{end}}
           </td>
-          <td data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}">{{if $rt}}{{if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}<span class="mono">{{printf "%.0f s" .LastHandshake.Seconds}}</span>{{else if and .HandshakeOK .LastHandshake}}<span class="mono">{{uptime .LastHandshake}}</span>{{else}}—{{end}}{{else}}{{t "monitoring.no_poll"}}{{end}}</td>
+          <td data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}">{{if $rt}}{{if .HandshakeOK}}<span class="mono">{{duration .LastHandshake}}</span>{{else}}—{{end}}{{else}}{{t "monitoring.no_poll"}}{{end}}</td>
           <td class="num" data-mon="traffic" data-label="{{t "monitoring.col_traffic"}}">
 {{if .CountersOK}}            <span class="mon-line mono"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{bytes .UploadBytes}}</span>
             <span class="mon-line mono"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{bytes .DownloadBytes}}</span>

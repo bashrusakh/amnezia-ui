@@ -3549,6 +3549,34 @@ func TestSubMinuteHandshakeDisplay(t *testing.T) {
 	})
 }
 
+// TestHumanDurationFormat — handshake и uptime используют один форматтер:
+// секунды до минуты, затем минуты/часы/дни; валидный нулевой handshake — «0 s»,
+// а нулевой uptime остаётся «—» (нет данных).
+func TestHumanDurationFormat(t *testing.T) {
+	for _, tc := range []struct {
+		in   time.Duration
+		want string
+	}{
+		{0, "0 s"},
+		{25 * time.Second, "25 s"},
+		{59 * time.Second, "59 s"},
+		{time.Minute, "1m"},
+		{90 * time.Second, "2m"},
+		{2*time.Hour + 5*time.Minute, "2h 05m"},
+		{26*time.Hour + 3*time.Minute, "1d 02h 03m"},
+	} {
+		if got := humanDuration(tc.in); got != tc.want {
+			t.Errorf("humanDuration(%v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := humanUptime(0); got != "—" {
+		t.Errorf("humanUptime(0) = %q, want «—» (no data)", got)
+	}
+	if got := humanUptime(45 * time.Second); got != "45 s" {
+		t.Errorf("humanUptime(45s) = %q, want \"45 s\"", got)
+	}
+}
+
 func mustRenderClients(t *testing.T, data ClientsData) string {
 	t.Helper()
 	var sb strings.Builder
@@ -5608,6 +5636,13 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
 		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
 		".traffic-disclosure > summary:focus-visible {",
+		// Saved enabled is not the inactive grey default: it has its own dot,
+		// while the runtime state keeps its separate label/dot (§5).
+		".status-enabled::before { background: var(--ok); }",
+		// Native traffic/quota disclosures are controls: a 24px target with
+		// the text vertically centered (4px block padding).
+		"position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;",
+		"position: relative; padding-right: 10px; padding-block: 4px; min-width: 0; min-height: 24px;",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
 		".create-client > summary", ".bulk-danger-body {",
@@ -6166,6 +6201,9 @@ func TestPanelCSSServerSettings(t *testing.T) {
 
 	for _, want := range []string{
 		".server-chip {",
+		// The chip label sits next to its status dot/text: a 1px gap read as
+		// glued text («Конфиг●Найден»); 5px keeps the pill compact.
+		"display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 5px;",
 		".hpk-row {",
 		".hpk-form {",
 		"grid-template-columns: repeat(4, max-content);",
@@ -6173,6 +6211,12 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		"min-height: 24px; padding-inline: 0;",
 		".form-group {",
 		".group-legend {",
+		// Fieldset groups are not flex, so the legend needs its own small
+		// margin instead of the dead gap declaration.
+		".server-basic .group-legend { margin: 4px 0; }",
+		// HPK is a named section with a real h2: the shared 16px section level,
+		// not a 12px caption below body text.
+		".hpk-title { margin: 0; font-size: var(--type-section); font-weight: 600; }",
 		".server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }",
 		".field-wide { grid-column: 1 / -1; }",
 		".ack-block.is-required .ack-row { font-weight: 600; }",
