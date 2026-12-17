@@ -33,11 +33,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Test Go cache policy
+      - name: Validate release tag
+        if: ${{ github.ref_type == 'tag' }}
+        run: bash .github/scripts/release-tag.sh validate
+      - name: Test CI helper scripts
         run: |
           bash .github/scripts/go-ci-cache.test.sh
           bash .github/scripts/go-docker-cache.test.sh
           bash .github/scripts/image-inputs.test.sh
+          bash .github/scripts/release-tag.test.sh
       - name: Classify changes
         id: diff
         shell: bash
@@ -204,6 +208,19 @@ jobs:
           test "$TESTS" = success
       - uses: actions/checkout@v7
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
+      - name: Resolve panel version
+        id: panel-version
+        if: ${{ needs.changes.outputs.skip_app == 'false' }}
+        run: |
+          set -eu
+          version=''
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "$GITHUB_REF_NAME" in
+              v*) version=${GITHUB_REF_NAME#v} ;;
+              *) echo "Release tag must start with v: $GITHUB_REF_NAME"; exit 1 ;;
+            esac
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
         id: buildx
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
@@ -226,6 +243,7 @@ jobs:
           build-args: |
             GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
             GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
+            PANEL_VERSION=${{ steps.panel-version.outputs.value }}
           cache-from: |
             type=registry,ref=ghcr.io/bashrusakh/amnezia-ui:buildcache-amd64
             type=gha
@@ -233,7 +251,9 @@ jobs:
       - name: Smoke-test image
         id: docker-smoke
         if: ${{ needs.changes.outputs.skip_app == 'false' }}
-        run: sh scripts/ci-smoke-test.sh amnezia-ui:ci
+        env:
+          EXPECTED_VERSION: ${{ steps.panel-version.outputs.value }}
+        run: sh scripts/ci-smoke-test.sh amnezia-ui:ci "$EXPECTED_VERSION"
       - name: Require actual Docker checks
         if: ${{ needs.changes.outputs.skip_app == 'false' && (steps.docker-image.outcome != 'success' || steps.docker-smoke.outcome != 'success') }}
         run: exit 1
@@ -313,6 +333,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Resolve panel version
+        id: panel-version
+        run: |
+          set -eu
+          version=''
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "$GITHUB_REF_NAME" in
+              v*) version=${GITHUB_REF_NAME#v} ;;
+              *) echo "Release tag must start with v: $GITHUB_REF_NAME"; exit 1 ;;
+            esac
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
         id: buildx
       - uses: docker/login-action@v4
@@ -326,8 +358,8 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,prefix=sha-
+            type=raw,value=beta,enable=${{ github.ref == 'refs/heads/master' }}
+            type=sha,format=long,prefix=sha-,enable=${{ github.ref == 'refs/heads/master' }}
             type=semver,pattern={{version}}
       - name: Prepare Go Docker caches
         id: go-cache
@@ -345,6 +377,7 @@ jobs:
           build-args: |
             GO_CACHE_TOOLCHAIN=${{ steps.go-cache.outputs.toolchain }}
             GO_CACHE_SEED=${{ steps.go-cache.outputs.seed }}
+            PANEL_VERSION=${{ steps.panel-version.outputs.value }}
           # metadata-action derives a repository-level license label from the
           # repo LICENSE; the explicit label must stay after it so the later
           # duplicate --label wins and the composite license is advertised.
@@ -358,11 +391,12 @@ jobs:
       - name: Test staged image by digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
+          EXPECTED_VERSION: ${{ steps.panel-version.outputs.value }}
         run: |
           set -eu
           image="ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
           docker pull "$image"
-          sh scripts/ci-smoke-test.sh "$image"
+          sh scripts/ci-smoke-test.sh "$image" "$EXPECTED_VERSION"
       - name: Save populated Go Docker caches
         if: ${{ steps.go-cache.outputs.needs-save == 'true' }}
         continue-on-error: true
@@ -385,10 +419,35 @@ jobs:
             echo "Refusing stale master publication: $GITHUB_SHA (newer image inputs on master)"
             exit 1
           fi
-          args=()
+          tags=()
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            args+=(--tag "$tag")
+            tags+=("$tag")
           done <<< "$TAGS"
-          test "${#args[@]}" -gt 0
+          test "${#tags[@]}" -gt 0
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # Revalidate under the serialized publication lock: latest/stable
+            # move only for the highest stable tag, so re-running an older tag
+            # cannot roll the aliases back. Prereleases never move them.
+            current="$(bash .github/scripts/release-tag.sh current)"
+            case "$current" in
+              true)
+                tags+=("ghcr.io/${GITHUB_REPOSITORY}:stable" "ghcr.io/${GITHUB_REPOSITORY}:latest")
+                ;;
+              false) ;;
+              *) echo "release-tag.sh current returned '$current'"; exit 1 ;;
+            esac
+          fi
+          args=()
+          for tag in "${tags[@]}"; do
+            args+=(--tag "$tag")
+          done
           docker buildx imagetools create "${args[@]}" "ghcr.io/${GITHUB_REPOSITORY}@$DIGEST"
+          # Every promoted tag must resolve to exactly the tested digest.
+          for tag in "${tags[@]}"; do
+            resolved="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')"
+            if [ "$resolved" != "$DIGEST" ]; then
+              echo "Tag $tag resolves to $resolved, expected $DIGEST"
+              exit 1
+            fi
+          done

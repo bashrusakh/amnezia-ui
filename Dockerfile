@@ -30,6 +30,8 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 ARG GO_CACHE_SEED
 ARG GO_CACHE_TOOLCHAIN
+# PROJECT: версия панели для ldflags; пусто → дефолт из internal/store/bbolt.go
+ARG PANEL_VERSION
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     set -eu; \
@@ -37,7 +39,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     if [ -n "${GO_CACHE_TOOLCHAIN:-}" ]; then test "$GO_CACHE_TOOLCHAIN" = "$key"; fi; \
     : "${GO_CACHE_SEED:-}"; \
     export GOCACHE="/root/.cache/go-build/$key"; \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/awg-panel ./cmd/panel
+    ldflags="-s -w"; \
+    if [ -n "${PANEL_VERSION:-}" ]; then ldflags="$ldflags -X amnezia-ui/internal/store.PanelVersion=$PANEL_VERSION"; fi; \
+    CGO_ENABLED=0 go build -trimpath -ldflags="$ldflags" -o /out/awg-panel ./cmd/panel
 
 # Export populated cache mounts separately; never include them in the image.
 FROM go-toolchain AS go-cache-collect

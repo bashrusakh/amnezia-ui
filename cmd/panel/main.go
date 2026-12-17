@@ -3,8 +3,9 @@
 // SIGTERM/SIGINT (ТЗ §3.3, §13). Статусный endpoint GET /status и логи
 // завершения Этапа 1 сохранены; /status перенесён в маршрутизатор panel.
 //
-// Сабкоманда `awg-panel bootstrap-token` печатает одноразовый bootstrap-токен
-// (CLI-канал выдачи, ТЗ §7.1); обычный foreground-запуск — без аргументов.
+// Сабкоманды CLI: `awg-panel bootstrap-token` печатает одноразовый
+// bootstrap-токен (CLI-канал выдачи, ТЗ §7.1), `awg-panel version` — версию
+// панели; обычный foreground-запуск — без аргументов.
 package main
 
 import (
@@ -53,12 +54,20 @@ func run(args []string) int {
 	if len(args) == 1 && args[0] == "bootstrap-token" {
 		return printBootstrapToken()
 	}
+	if len(args) == 1 && args[0] == "version" {
+		return printVersion()
+	}
 	// foreground-режим — без аргументов (допускается пустой аргумент Docker CMD).
 	if len(args) > 0 && !(len(args) == 1 && args[0] == "") {
-		fmt.Fprintln(os.Stderr, "usage: awg-panel [bootstrap-token]")
+		fmt.Fprintln(os.Stderr, "usage: awg-panel [bootstrap-token|version]")
 		return 2
 	}
 	return serve()
+}
+
+func printVersion() int {
+	fmt.Println(store.PanelVersion)
+	return 0
 }
 
 func printBootstrapToken() int {
