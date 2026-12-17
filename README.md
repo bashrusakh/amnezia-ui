@@ -116,7 +116,7 @@ If the host has no AmneziaWG kernel module, the runtime falls back to userspace 
 | Fact | Value |
 |---|---|
 | **Registry** | `ghcr.io/bashrusakh/amnezia-ui` |
-| **Tags** | `latest`, `sha-<short-commit>`, version tags from Git releases (e.g. `0.2.0`) |
+| **Tags** | `beta`, `sha-<full-commit>`, release version tags such as `0.3.0` (and prereleases such as `0.3.0-rc.1`), `stable`, `latest` |
 | **Pull size** | **~17.5 MB compressed** (registry layers) |
 | **On disk** | **~57.7 MB** uncompressed |
 | **Platform** | `linux/amd64` |
@@ -125,9 +125,17 @@ The compressed pull is what Docker downloads from GHCR; the on-disk figure is wh
 
 Sizes are approximate; they may change with subsequent builds.
 
-The image is published publicly to GHCR by [`.github/workflows/ci.yml`](.github/workflows/ci.yml) after successful checks on `master` pushes that affect image or publication inputs, on version-tag pushes (`v*`), or by a manual run with `publish: true` on `master` or a version tag. Documentation-only and other non-image changes do not trigger publication; superseded master builds are not promoted.
+The image is published publicly to GHCR by [`.github/workflows/ci.yml`](.github/workflows/ci.yml) after successful checks. Master pushes that affect image inputs publish `beta` and `sha-<commit>`; `vX.Y.Z` tag pushes publish `X.Y.Z` and, only for the highest stable tag, `stable` and `latest`; prerelease tags (`vX.Y.Z-...`) publish only their own version. Manual `publish: true` runs follow the ref they run on. Documentation-only and other non-image changes do not publish; superseded master builds are not promoted.
 
-> **Tags.** `latest` tracks the latest successfully published master image. Version tags are published from matching Git version tags, not from master builds. The existing `0.2.0` tag was historically a moving master alias; do not treat it as an immutable release. For reproducible deployments, pin the image digest; even a `sha-<short-commit>` tag is not an immutable identifier.
+#### Tags and releases
+
+- **`beta`** — tested master build. It moves forward with master publications and is not a release.
+- **`sha-<full-commit>`** — build of that exact master commit.
+- **`X.Y.Z` / `X.Y.Z-<prerelease>`** — image built from the matching Git tag `vX.Y.Z` / `vX.Y.Z-...`. Release images report that version (without `v`) as the panel version.
+- **`stable` and `latest`** — the same highest stable release. They move only when the highest stable tag is published, so re-running an older release never rolls them back.
+- **Release order:** merge to `master` → create `vX.Y.Z` on a master commit → CI validates and publishes `X.Y.Z` → `stable` and `latest` move if it is the highest stable tag.
+- **Tags `v0.2.0` and lower are rejected** — the `0.2.0` GHCR image already exists; historically it was a moving master alias, not an immutable release.
+- For reproducible deployments, pin the image digest.
 
 ```bash
 docker pull ghcr.io/bashrusakh/amnezia-ui:latest
@@ -225,7 +233,7 @@ Back up `./amnezia-data` before updating. It is a bind-mounted host directory, n
 - **Backups contain keys.** A backup archive includes client private keys and preshared keys. Store it encrypted, restrict access, and treat it like the server's private key.
 - **Data directory.** `./amnezia-data` contains server and client key material. It is ignored by git; keep it out of backups you do not control and out of world-readable paths.
 - **UDP exposure.** The AWG port must be reachable by clients. Expose only the ports you need, and keep the panel HTTP port private.
-- **Updates.** `latest` moves with successful master publications. Resolve and pin the digest for production, and review the release diff before recreating the container.
+- **Updates.** `beta` moves with master publications, while `stable` and `latest` move only when the highest stable release is published. Resolve and pin the digest for production, and review the release diff before recreating the container.
 
 ## Documentation
 

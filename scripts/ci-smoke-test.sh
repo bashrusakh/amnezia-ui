@@ -2,6 +2,7 @@
 # Validate packaging, then start the normal entrypoint on an isolated fresh container.
 set -eu
 image=${1:?image required}
+expected_version=${2:-}
 docker run --rm --entrypoint /bin/sh "$image" -ec '
   test -x /opt/amnezia/bin/awg-panel
   test -x /opt/amnezia/start.sh
@@ -39,4 +40,14 @@ if [ "$ready" != true ]; then
   exit 1
 fi
 docker exec "$cid" /opt/amnezia/bin/awg-panel bootstrap-token >/dev/null
+
+version=$(docker exec "$cid" /opt/amnezia/bin/awg-panel version)
+if [ -z "$version" ]; then
+  echo 'awg-panel version printed an empty version' >&2
+  exit 1
+fi
+if [ -n "$expected_version" ] && [ "$version" != "$expected_version" ]; then
+  echo "awg-panel version = '$version', expected '$expected_version'" >&2
+  exit 1
+fi
 echo 'Container startup and HTTP smoke test passed'
