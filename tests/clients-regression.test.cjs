@@ -162,7 +162,9 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   rowForm.querySelectorAll = selector => selector === 'input, textarea, select' ? rowFields : [];
   const createForm = new Element({ method: 'post', action: '/clients' });
   createForm.tagName = 'FORM';
-  const createFields = [];
+  // Fields present at page load (the script snapshots their rendered values);
+  // tests may still edit them afterwards to simulate a user edit.
+  const createFields = (options.createFields || []).slice();
   createForm.querySelectorAll = selector => selector === 'input, textarea, select' ? createFields : [];
   forms.push(createForm, rowForm);
   const rowSummary = { parentElement: { querySelector: sel => sel === '.row-delete-form' ? rowForm : null } };
@@ -749,11 +751,10 @@ test('bulk submits only visible selections; filtering clears hidden checks', () 
 });
 
 test('submitting while another form is dirty asks once; cancel keeps both, confirm proceeds', () => {
-  const h = harness([record('alice')]);
-  h.createFields.push({
-    name: 'name', type: 'text', tagName: 'INPUT', disabled: false,
-    value: 'typed but unsaved', defaultValue: '',
+  const h = harness([record('alice')], '1', { hash: '', search: '' }, {
+    createFields: [{ name: 'name', type: 'text', tagName: 'INPUT', disabled: false, value: '', defaultValue: '' }],
   });
+  h.createFields[0].value = 'typed but unsaved';
 
   h.decide(false);
   h.submit(h.bulkForm, h.deleteButton);
@@ -766,6 +767,49 @@ test('submitting while another form is dirty asks once; cancel keeps both, confi
   assert.equal(h.prompts.length, 2);
   assert.equal(h.submissions.length, 1);
   assert.notEqual(h.sessionStorage.getItem(contextKey), null);
+});
+
+// The quota period select is rendered without any `selected` option when the
+// client has no quota: the browser displays the first option while every
+// defaultSelected flag stays false. That is not an edit.
+test('a select with no selected option is not dirty until the user changes it', () => {
+  const select = {
+    name: 'period', type: 'select-one', tagName: 'SELECT', disabled: false,
+    value: 'daily',
+    options: [
+      { value: 'daily', selected: true, defaultSelected: false },
+      { value: 'monthly', selected: false, defaultSelected: false },
+      { value: 'none', selected: false, defaultSelected: false },
+    ],
+  };
+  const h = harness([record('alice')], '1', { hash: '', search: '' }, { createFields: [select] });
+
+  // Fresh load: the rendered first option is the baseline, so a POST from
+  // another form proceeds without a confirmation.
+  h.decide(false);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, []);
+  assert.equal(h.submissions.length, 1);
+
+  // A real edit is reported exactly once; cancel keeps both forms usable.
+  select.value = 'monthly';
+  select.options[0].selected = false;
+  select.options[1].selected = true;
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, ['Discard unsaved changes?']);
+  assert.equal(h.submissions.length, 1);
+  h.decide(true);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 2);
+
+  // Returning the control to its rendered baseline clears the warning.
+  select.value = 'daily';
+  select.options[0].selected = true;
+  select.options[1].selected = false;
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 3);
 });
 
 // AWG-UX-004 (server round-trip): a create/delete/bulk redirect carries the

@@ -589,19 +589,32 @@
   // document and discards unsaved input in the others. Make that explicit
   // with one confirmation instead of losing the input silently; without JS
   // the browser's normal reload behavior remains.
+  //
+  // The baseline is the RENDERED state captured once at load, not the
+  // defaultValue/defaultSelected attributes: a select whose markup has no
+  // `selected` option still displays its first option while every
+  // defaultSelected flag stays false, so attribute comparison would report
+  // an untouched form as dirty forever.
+  var fieldBaseline = new WeakMap();
+
+  function captureBaselines() {
+    if (typeof document.querySelectorAll !== 'function') return;
+    var forms = document.querySelectorAll('form');
+    for (var i = 0; i < forms.length; i++) {
+      var fields = forms[i].querySelectorAll ? forms[i].querySelectorAll('input, textarea, select') : [];
+      for (var j = 0; j < fields.length; j++) fieldBaseline.set(fields[j], fields[j].value);
+    }
+  }
+
   function dirtyField(field) {
     var type = String(field.type || '').toLowerCase();
     if (!field.name || field.disabled) return false;
     if (type === 'file' || type === 'checkbox' || type === 'radio' ||
         type === 'submit' || type === 'button' || type === 'hidden') return false;
-    if (field.tagName === 'SELECT') {
-      var options = field.options || [];
-      for (var i = 0; i < options.length; i++) {
-        if (options[i].selected !== options[i].defaultSelected) return true;
-      }
-      return false;
-    }
-    return field.value !== field.defaultValue;
+    // A control inserted after load has no rendered baseline; never guess it
+    // dirty from attribute defaults (nothing on this page creates controls).
+    if (!fieldBaseline.has(field)) return false;
+    return field.value !== fieldBaseline.get(field);
   }
 
   function dirtyForm(form) {
@@ -756,6 +769,9 @@
     window.addEventListener('popstate', restoreNavigation);
     window.addEventListener('hashchange', restoreNavigation);
   }
+  // Every restored value (q/f/s, one-shot context, hash) is in place: record
+  // the rendered baseline before the user can edit anything.
+  captureBaselines();
 
   /* ---------- 10. Полное имя клиента: доступно с клавиатуры и касанием ----------
      Усечённое имя хранит полный текст в DOM. Только реально усечённая строка
