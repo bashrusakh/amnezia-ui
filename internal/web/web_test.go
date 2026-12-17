@@ -394,7 +394,7 @@ func TestPagesRender(t *testing.T) {
 			`name="endpoint"`, `name="restart_ack" value="1"`, `name="compatibility_ack" value="1"`,
 			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
 			`type="checkbox" name="confirm" value="regenerate" required`,
-			"Основные параметры", "Дополнительные параметры AWG 3.x",
+			i18n.T(i18n.LangRU, "server.basic"), i18n.T(i18n.LangRU, "server.advanced"),
 			i18n.T(i18n.LangRU, "server.diag.title"),
 			// P4: полоса готовности и группы основной формы.
 			i18n.T(i18n.LangRU, "server.ready.title"),
@@ -5926,7 +5926,7 @@ func TestPanelCSSMonitoringOverflowContainment(t *testing.T) {
 
 // TestPanelCSSBulkPopoverAndManageLayout — bulk delete is an absolute popover
 // (no bulk-bar growth / row shift); row manage uses the compact 1/2/3-column
-// rhythm with side-by-side limit/quota fields and 24px actions.
+// rhythm with side-by-side limit/quota fields and 32px form actions.
 func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -5949,10 +5949,10 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 		"@media (min-width: 1024px) {\n  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
 		"@media (min-width: 1440px) {\n  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }",
 		".manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }",
-		".manage-title {\n  color: var(--text);\n  font-size: 12px; font-weight: 600;",
+		".manage-title {\n  color: var(--text);\n  font-size: var(--type-section); font-weight: 600;",
 		"text-transform: none; letter-spacing: normal;",
-		".manage-block .input { min-height: 32px; }",
-		".manage-block .btn { min-height: 24px;",
+		".manage-block .input { font-size: var(--type-body); }",
+		".manage-block .btn { min-height: 32px;",
 		".row-delete {",
 		".row-delete .ic { width: 14px; height: 14px; }",
 		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
@@ -6181,7 +6181,7 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".settings-row {",
 		".settings-section {",
 		".settings-section .section-title {",
-		"font-size: 12px; font-weight: 600; line-height: 1.35;",
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
 		"text-transform: none; letter-spacing: normal;",
 		".settings-section .section-head { align-items: baseline; gap: 3px 12px; margin: 0 0 10px; }",
 		".settings-section .form { gap: 9px; }",
@@ -6268,6 +6268,47 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
+// sharedTypeScaleSelectors returns the selector text of every rule after the
+// shared --type-* token block that sets a font size from that scale. That late
+// block used to flatten component hierarchies back to one 12px size, so the
+// hierarchy guards assert their owner selectors never reappear there.
+func sharedTypeScaleSelectors(t *testing.T, css string) []string {
+	t.Helper()
+	at := strings.Index(css, "--type-xs: 12px;")
+	if at < 0 {
+		t.Fatal("shared --type-* token block missing from panel.css")
+	}
+	css = css[at:]
+	for {
+		start := strings.Index(css, "/*")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(css[start:], "*/")
+		if end < 0 {
+			break
+		}
+		css = css[:start] + css[start+end+2:]
+	}
+	var out []string
+	for _, chunk := range strings.Split(css, "}") {
+		i := strings.LastIndex(chunk, "font-size: ")
+		if i < 0 || !strings.HasPrefix(chunk[i:], "font-size: var(--type-") {
+			continue
+		}
+		open := strings.LastIndex(chunk[:i], "{")
+		if open < 0 {
+			continue
+		}
+		prev := strings.LastIndex(chunk[:open], "{")
+		out = append(out, strings.TrimSpace(chunk[prev+1:open]))
+	}
+	if len(out) == 0 {
+		t.Fatal("shared type scale has no font-size rules; the hierarchy guards would be vacuous")
+	}
+	return out
+}
+
 // TestPanelCSSSettingsHierarchy (AWG-VIS-003): Settings h2, field label, hint
 // and button were all 12px, so weight alone had to carry the whole hierarchy.
 // The section title is the only 16px level; labels/values are primary
@@ -6294,13 +6335,47 @@ func TestPanelCSSSettingsHierarchy(t *testing.T) {
 			t.Errorf("panel.css lacks settings hierarchy rule %q", want)
 		}
 	}
-	// The shared type scale runs after the Settings block; listing these
-	// selectors there collapses the hierarchy back to a single 12px size.
-	if strings.Contains(css, ".settings-section .section-title, .settings-section .section-desc,") {
-		t.Error("shared type scale must not flatten Settings section title/desc to --type-xs")
+	// Re-adding any of these to the shared type scale collapses the hierarchy
+	// back to a single size; the guard must name each level, not just two.
+	for _, sel := range sharedTypeScaleSelectors(t, css) {
+		for _, flattened := range []string{".settings-section", ".settings-about"} {
+			if strings.Contains(sel, flattened) {
+				t.Errorf("shared type scale flattens %s to one size (selector %q)", flattened, sel)
+			}
+		}
 	}
-	if strings.Contains(css, ".settings-section .field-label,\n.settings-section .field-hint,") {
-		t.Error("shared type scale must not flatten Settings field label/hint to --type-xs")
+}
+
+// TestPanelCSSManageHierarchy (AWG-VIS-003): the client management disclosure
+// repeated the flat 12px problem Settings had: the block h3, field label, hint
+// and button shared one size. It now mirrors the Settings scale (h3 16,
+// label 13, hint/facts 12, button 14 at 32px, 14px inputs) and the shared
+// type-scale block must not flatten it again.
+func TestPanelCSSManageHierarchy(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
+		".manage-block .input { font-size: var(--type-body); }",
+		".manage-block .field-label { font-size: var(--type-sm); }",
+		".manage-block .field-hint { font-size: var(--type-xs); line-height: 1.4; }",
+		".manage-block .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }",
+		".manage-facts { gap: 3px 10px; font-size: var(--type-xs); }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks manage hierarchy rule %q", want)
+		}
+	}
+	for _, sel := range sharedTypeScaleSelectors(t, css) {
+		for _, flattened := range []string{".manage-title", ".manage-block", ".manage-facts"} {
+			if strings.Contains(sel, flattened) {
+				t.Errorf("shared type scale flattens %s to one size (selector %q)", flattened, sel)
+			}
+		}
 	}
 }
 

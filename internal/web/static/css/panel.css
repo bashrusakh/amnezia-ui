@@ -1089,11 +1089,12 @@ summary.btn::-webkit-details-marker { display: none; }
   line-height: 1.35;
 }
 
-/* Версии — компактная inline-строка, а не отдельная просторная карточка. */
+/* Версии — компактная inline-строка, а не отдельная просторная карточка:
+   вторичные метаданные держат 12px нижнего уровня шкалы. */
 .settings-about .kv {
   display: flex; flex-wrap: wrap; align-items: baseline;
   gap: 2px 16px;
-  font-size: 11px;
+  font-size: var(--type-xs);
 }
 .settings-about .kv dt {
   color: var(--text-2);
@@ -1964,9 +1965,12 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .manage-block { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .manage-block + .manage-block { border-top: 0; padding-top: 0; }
+/* P4 hierarchy (AWG-VIS-003), the same scale as Settings: the block h3 is the
+   only 16px level, labels and controls are primary information (13/14px),
+   hints and facts stay secondary (12px). */
 .manage-title {
   color: var(--text);
-  font-size: 12px; font-weight: 600; line-height: 1.35;
+  font-size: var(--type-section); font-weight: 600; line-height: 1.3;
   margin: 0 0 8px;
   text-transform: none; letter-spacing: normal;
 }
@@ -1979,12 +1983,12 @@ summary.btn::-webkit-details-marker { display: none; }
 .manage-block .form { gap: 6px; }
 .manage-block .form + .form { margin-top: 8px; }
 .manage-block .field { gap: 4px; }
-.manage-block .input { min-height: 32px; }
-.manage-block .field-label { font-size: 11px; }
-.manage-block .field-hint { font-size: 10px; line-height: 1.4; }
-.manage-block .btn { min-height: 24px; padding: 3px 8px; font-size: 11px; }
+.manage-block .input { font-size: var(--type-body); }
+.manage-block .field-label { font-size: var(--type-sm); }
+.manage-block .field-hint { font-size: var(--type-xs); line-height: 1.4; }
+.manage-block .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }
 .manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
-.manage-facts { gap: 3px 10px; font-size: 10px; }
+.manage-facts { gap: 3px 10px; font-size: var(--type-xs); }
 .manage-facts .field-hint { display: block; margin-top: 1px; }
 @media (min-width: 1024px) {
   .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2321,21 +2325,17 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
 .mon-table td, .mon-table .client-ip,
 .server-chip, .server-chip-label, .server-chip .status,
 .server-chip a, .group-legend, .ack-row, .adv-group legend,
-.hpk-risk > summary, .diag-details > summary,
-.manage-title, .manage-block .field-label, .manage-block .field-hint,
-.manage-block .btn, .manage-facts {
+.hpk-risk > summary, .diag-details > summary {
   font-size: var(--type-xs);
 }
 .block-meta, .block-note, .system-details > summary, .clients-count,
 .bulk-label, .bulk-selected, .roster-head, .group-legend,
 .ack-row, .adv-group legend, .hpk-risk > summary,
-.diag-details > summary, .settings-about .kv,
-.settings-about .kv dt, .settings-about .kv dd {
+.diag-details > summary {
   font-size: var(--type-xs);
 }
 .event-list .event-time, .system-edit, .fact-label,
-.system-details .system-facts, .row-fact-label,
-.manage-facts dt, .manage-facts dd, .server-chip-label {
+.system-details .system-facts, .row-fact-label, .server-chip-label {
   font-size: var(--type-xs);
 }
 .flash, .auth-foot, .vpn-status, .empty-state,
