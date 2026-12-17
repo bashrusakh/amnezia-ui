@@ -165,6 +165,10 @@ type ClientCounts struct {
 
 // EventItem — строка журнала событий; Message уже переведён вызывающей стороной.
 type EventItem struct {
+	// ID — стабильная DOM-идентичность события (не позиции в списке): строка
+	// журнала и её action-ссылка получают id/ID-action, чтобы HTMX-опрос
+	// возвращал фокус тому же событию, а не соседнему после вставки/удаления.
+	ID          string
 	Ts          time.Time
 	Severity    string // info | warning | error
 	Message     string
@@ -346,6 +350,12 @@ type ClientsData struct {
 	// (echo введённых значений, своя карта Errors на каждую форму, §5).
 	Limits LimitsForm
 	Quota  QuotaForm
+	// Search/Filter/Sort — контекст списка (поиск/фильтр/сортировка),
+	// возвращённый мутацией (create/delete/bulk) или POST-ошибкой: контролы
+	// рендерятся с этими значениями, JS применяет их к ростеру.
+	Search string
+	Filter string
+	Sort   string
 }
 
 // LimitsForm — форма лимитов скорости строки /clients (§6.1, контракт §13).

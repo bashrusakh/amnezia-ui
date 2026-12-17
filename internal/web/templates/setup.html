@@ -11,7 +11,7 @@
     </header>
     {{if .ApplyFailed}}<div class="callout callout-warning" role="status">{{t "login.apply_failed_hint"}}</div>
     {{else if .RestoreWarnings}}<div class="callout callout-warning" role="status">{{t "login.restore_warnings_hint"}}</div>{{end}}
-    <form class="form" method="post" action="/setup{{if .ApplyFailed}}?apply_failed=1{{else if .RestoreWarnings}}?restore_warnings=1{{end}}">
+    <form class="form" method="post" action="/setup{{if .ApplyFailed}}?apply_failed=1{{else if .RestoreWarnings}}?restore_warnings=1{{end}}" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
         <span class="field-label">{{t "field.token"}}</span>

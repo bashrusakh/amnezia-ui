@@ -115,6 +115,7 @@ func funcs(lang string) template.FuncMap {
 		"bytes":         humanBytes,
 		"speed":         humanSpeed,
 		"uptime":        humanUptime,
+		"duration":      humanDuration,
 		"fieldError":    fieldError,
 		"gbnum":         quotaGBValue,
 		"quotaPair":     quotaPair,
@@ -122,6 +123,11 @@ func funcs(lang string) template.FuncMap {
 		"clientIP":      clientIP,
 		"onlineCount":   onlineCountRows,
 		"coarseBuckets": coarseBuckets,
+		"clock":         clockTime,
+		"clockHM":       clockHM,
+		"clockStamp":    clockStamp,
+		"clockShort":    clockShort,
+		"serverZone":    serverZone,
 	}
 }
 
@@ -261,10 +267,11 @@ func clientIP(endpoint string) string {
 	return host
 }
 
-// humanUptime — длительность в читаемый uptime; 0 → «—» (нет данных).
-func humanUptime(d time.Duration) string {
-	if d <= 0 {
-		return "—"
+// humanDuration — длительность в компактном виде; секунды до минуты, затем
+// минуты/часы/дни. Формат секунд совпадает с fmtDur в monitoring.js ("25 s").
+func humanDuration(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%.0f s", d.Seconds())
 	}
 	d = d.Round(time.Minute)
 	h := int(d.Hours())
@@ -277,6 +284,15 @@ func humanUptime(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dm", m)
 	}
+}
+
+// humanUptime — uptime интерфейса/контейнера; 0 → «—» (нет данных).
+// Валидный нулевой handshake идёт через humanDuration и печатает «0 s».
+func humanUptime(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	return humanDuration(d)
 }
 
 // quotaGBValue — лимит квоты в GB для value= формы: "0", "5", "1.5"

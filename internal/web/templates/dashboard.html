@@ -6,7 +6,7 @@
   </div>
 </header>
 <p class="status status-stale" data-dash-refresh-error role="status" aria-live="polite" hidden>{{t "dash.refresh_error"}}</p>
-<div id="dash-status" hx-get="/dashboard/status" hx-trigger="every 10s" hx-swap="innerHTML">
+<div id="dash-status" tabindex="-1" hx-get="/dashboard/status" hx-trigger="every 10s" hx-swap="innerHTML">
 {{template "dashboard-status" .}}
 </div>
 {{end}}

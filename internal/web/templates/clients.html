@@ -10,7 +10,7 @@
 
 {{if not $rt}}<div class="callout">{{t "clients.runtime_off"}}</div>{{end}}
 
-<section class="clients-panel" aria-labelledby="clients-list-title">
+<section class="clients-panel" aria-labelledby="clients-list-title" data-unsaved-confirm="{{t "clients.unsaved_neighbor"}}">
   <h2 class="sr-only" id="clients-list-title">{{t "clients.list_title"}}</h2>
 
   <noscript><style>#clients-search,#clients-filter,#clients-sort{display:none}</style><p class="state-note">{{t "clients.no_js"}}</p></noscript>
@@ -19,6 +19,7 @@
   <details class="create-client" id="create-client"{{if or .Errors (not $hasClients)}} open{{end}}>
     <summary class="btn btn-primary btn-sm">{{t "clients.create_title"}}</summary>
     <form class="form" method="post" action="/clients" data-submit-pending="{{t "action.pending"}}">
+      <input type="hidden" name="q" value="{{.Search}}"><input type="hidden" name="f" value="{{.Filter}}"><input type="hidden" name="s" value="{{.Sort}}">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
         <span class="field-label">{{t "field.name"}}</span>
@@ -37,28 +38,28 @@
   </div>
 
   <div class="clients-toolbar">
-    <input class="input" type="search" id="clients-search" placeholder="{{t "clients.search_placeholder"}}" aria-label="{{t "clients.search_label"}}" autocomplete="off">
+    <input class="input" type="search" id="clients-search" value="{{.Search}}" placeholder="{{t "clients.search_placeholder"}}" aria-label="{{t "clients.search_label"}}" autocomplete="off">
     <select class="input" id="clients-filter" aria-label="{{t "clients.filter_label"}}">
-      <option value="all">{{t "clients.filter_all"}}</option>
-      <option value="enabled">{{t "clients.filter_enabled"}}</option>
-      <option value="disabled">{{t "clients.filter_disabled"}}</option>
-      <option value="online"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}>{{t "clients.filter_online"}}</option>
-      <option value="offline"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}>{{t "clients.filter_offline"}}</option>
+      <option value="all"{{if or (eq .Filter "") (eq .Filter "all")}} selected{{end}}>{{t "clients.filter_all"}}</option>
+      <option value="enabled"{{if eq .Filter "enabled"}} selected{{end}}>{{t "clients.filter_enabled"}}</option>
+      <option value="disabled"{{if eq .Filter "disabled"}} selected{{end}}>{{t "clients.filter_disabled"}}</option>
+      <option value="online"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}{{if eq .Filter "online"}} selected{{end}}>{{t "clients.filter_online"}}</option>
+      <option value="offline"{{if not $rt}} disabled title="{{t "clients.runtime_off"}}"{{end}}{{if eq .Filter "offline"}} selected{{end}}>{{t "clients.filter_offline"}}</option>
     </select>
     <select class="input" id="clients-sort" aria-label="{{t "clients.sort_label"}}">
-      <option value="created-desc" selected>{{t "clients.sort_created"}}</option>
-      <option value="created-asc">{{t "clients.sort_created_oldest"}}</option>
-      <option value="name-asc">{{t "clients.sort_name_asc"}}</option>
-      <option value="name-desc">{{t "clients.sort_name_desc"}}</option>
-      <option value="ip-asc">{{t "clients.sort_ip_asc"}}</option>
-      <option value="ip-desc">{{t "clients.sort_ip_desc"}}</option>
-      <option value="handshake-asc">{{t "clients.sort_handshake"}}</option>
-      <option value="handshake-desc">{{t "clients.sort_handshake_oldest"}}</option>
-      <option value="rx-desc">{{t "clients.sort_rx_desc"}}</option>
-      <option value="rx-asc">{{t "clients.sort_rx_asc"}}</option>
-      <option value="tx-desc">{{t "clients.sort_tx_desc"}}</option>
-      <option value="tx-asc">{{t "clients.sort_tx_asc"}}</option>
-      <option value="traffic-desc">{{t "clients.sort_traffic"}}</option>
+      <option value="created-desc"{{if or (eq .Sort "") (eq .Sort "created-desc")}} selected{{end}}>{{t "clients.sort_created"}}</option>
+      <option value="created-asc"{{if eq .Sort "created-asc"}} selected{{end}}>{{t "clients.sort_created_oldest"}}</option>
+      <option value="name-asc"{{if eq .Sort "name-asc"}} selected{{end}}>{{t "clients.sort_name_asc"}}</option>
+      <option value="name-desc"{{if eq .Sort "name-desc"}} selected{{end}}>{{t "clients.sort_name_desc"}}</option>
+      <option value="ip-asc"{{if eq .Sort "ip-asc"}} selected{{end}}>{{t "clients.sort_ip_asc"}}</option>
+      <option value="ip-desc"{{if eq .Sort "ip-desc"}} selected{{end}}>{{t "clients.sort_ip_desc"}}</option>
+      <option value="handshake-asc"{{if eq .Sort "handshake-asc"}} selected{{end}}>{{t "clients.sort_handshake"}}</option>
+      <option value="handshake-desc"{{if eq .Sort "handshake-desc"}} selected{{end}}>{{t "clients.sort_handshake_oldest"}}</option>
+      <option value="rx-desc"{{if eq .Sort "rx-desc"}} selected{{end}}>{{t "clients.sort_rx_desc"}}</option>
+      <option value="rx-asc"{{if eq .Sort "rx-asc"}} selected{{end}}>{{t "clients.sort_rx_asc"}}</option>
+      <option value="tx-desc"{{if eq .Sort "tx-desc"}} selected{{end}}>{{t "clients.sort_tx_desc"}}</option>
+      <option value="tx-asc"{{if eq .Sort "tx-asc"}} selected{{end}}>{{t "clients.sort_tx_asc"}}</option>
+      <option value="traffic-desc"{{if eq .Sort "traffic-desc"}} selected{{end}}>{{t "clients.sort_traffic"}}</option>
     </select>
     <p class="clients-count" id="clients-count" data-count-tpl="{{t "clients.shown"}}">{{t "clients.shown" (len .Clients) (len .Clients)}}</p>
   </div>
@@ -67,7 +68,8 @@
   <div class="form-error" id="export-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></div>
 
 {{if $hasClients}}
-  <form id="clients-bulk" class="bulk-bar" method="post" action="/clients/bulk">
+  <form id="clients-bulk" class="bulk-bar" method="post" action="/clients/bulk" data-submit-pending="{{t "action.pending"}}">
+    <input type="hidden" name="q" value="{{.Search}}"><input type="hidden" name="f" value="{{.Filter}}"><input type="hidden" name="s" value="{{.Sort}}">
     <label class="bulk-check" id="clients-select-visible" hidden>
       <input type="checkbox" id="clients-all" form="clients-bulk" aria-label="{{t "clients.select_visible"}}">
       <span class="bulk-label">{{t "clients.select_visible"}}</span>
@@ -115,7 +117,8 @@
 
         <div class="row-identity" role="cell" title="{{if .Notes}}{{.Notes}}{{end}}">
           <span class="sr-only">{{t "monitoring.col_client"}}: </span>
-          <strong class="row-name">{{if .Name}}{{.Name}}{{else}}—{{end}}</strong>
+          <strong class="row-name" title="{{.Name}}">{{if .Name}}{{.Name}}{{else}}—{{end}}</strong>
+          <span class="row-name-full" aria-hidden="true">{{.Name}}</span>
           <span class="row-ip mono"><span class="sr-only">{{t "clients.col.ip"}}: </span>{{if .VPNIP}}{{.VPNIP}}{{else}}—{{end}}</span>
 {{if .Notes}}          <span class="sr-only">{{t "field.notes"}}: {{.Notes}}</span>
 {{end}}        </div>
@@ -132,25 +135,24 @@
 
         <span class="row-handshake" role="cell" data-label="{{t "clients.col.last_handshake"}}">
           <span class="sr-only">{{t "clients.col.last_handshake"}}: </span>
-{{if not $rt}}          <span class="mono">{{t "monitoring.no_poll"}}</span>
-{{else if and .HandshakeOK (lt .LastHandshake.Seconds 60.0)}}          <span class="mono">{{printf "%.0f s" .LastHandshake.Seconds}}</span>
-{{else if and .HandshakeOK .LastHandshake}}          <span class="mono">{{uptime .LastHandshake}}</span>
+{{if not $rt}}          <span>{{t "monitoring.no_poll"}}</span>
+{{else if .HandshakeOK}}          <span class="mono">{{duration .LastHandshake}}</span>
 {{else}}          <span title="{{t "clients.no_handshake"}}">—</span><span class="sr-only"> {{t "clients.no_handshake"}}</span>
 {{end}}        </span>
 
-        <span class="row-traffic mono" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
+        <span class="row-traffic" role="cell" data-label="{{t "clients.col.traffic_kb"}}">
           <span class="sr-only">{{t "clients.col.traffic_kb"}}: </span>
 {{if .CountersOK}}          <details class="traffic-disclosure">
-            <summary aria-label="{{t "clients.col.traffic_kb"}} — {{t "traffic.upload"}}: {{clientMB .UploadBytes}} MB; {{t "traffic.download"}}: {{clientMB .DownloadBytes}} MB"><span aria-hidden="true">↑ {{clientMB .UploadBytes}} · ↓ {{clientMB .DownloadBytes}}</span></summary>
-            <span class="traffic-full-value"><span>{{t "traffic.upload"}}:</span> <bdi>{{clientMB .UploadBytes}} MB</bdi></span>
-            <span class="traffic-full-value"><span>{{t "traffic.download"}}:</span> <bdi>{{clientMB .DownloadBytes}} MB</bdi></span>
+            <summary aria-label="{{t "clients.col.traffic_kb"}} — {{t "traffic.upload"}}: {{clientMB .UploadBytes}} MB; {{t "traffic.download"}}: {{clientMB .DownloadBytes}} MB"><span class="mono" aria-hidden="true">↑ {{clientMB .UploadBytes}} · ↓ {{clientMB .DownloadBytes}}</span></summary>
+            <span class="traffic-full-value"><span>{{t "traffic.upload"}}:</span> <bdi class="mono">{{clientMB .UploadBytes}} MB</bdi></span>
+            <span class="traffic-full-value"><span>{{t "traffic.download"}}:</span> <bdi class="mono">{{clientMB .DownloadBytes}} MB</bdi></span>
           </details>
 {{else}}          {{if not $rt}}{{t "monitoring.no_poll"}}{{else}}{{t "state.no_data"}}{{end}}
 {{end}}        </span>
 
         <div class="row-limits" role="cell" data-label="{{t "clients.col.limits_quota"}}">
           <span class="sr-only">{{t "clients.col.limits_quota"}}: </span>
-          <span class="limit-rate mono"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
+          <span class="limit-rate"><span class="sr-only">{{t "clients.col.rate_limit"}}: </span>{{- if or .DownMbps .UpMbps -}}<span class="mono">↓ {{if .DownMbps}}{{.DownMbps}}{{else}}—{{end}} / ↑ {{if .UpMbps}}{{.UpMbps}}{{else}}—{{end}} Mbps</span>{{- else -}}{{t "clients.limits_none"}}{{- end -}}</span>
 {{if .Quota.Configured}}          <span class="row-quota" title="{{if eq .Quota.Period "daily"}}{{t "clients.quota_period_daily"}}{{else if eq .Quota.Period "monthly"}}{{t "clients.quota_period_monthly"}}{{else}}{{t "clients.quota_period_none"}}{{end}}">
             <span class="sr-only">{{t "clients.col.quota"}}: </span>
             <details class="quota-disclosure">
@@ -184,11 +186,11 @@
           <section class="manage-block">
             <div class="manage-block-head">
               <h3 class="manage-title">{{t "clients.manage_access"}}</h3>
-              <form method="post" action="/clients/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}">
+              <form method="post" action="/clients/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" data-submit-pending="{{t "action.pending"}}">
                 <button class="btn btn-sm" type="submit">{{if .Enabled}}{{t "clients.disable"}}{{else}}{{t "clients.enable"}}{{end}}<span class="sr-only"> {{.Name}}</span></button>
               </form>
             </div>
-            <form class="form" method="post" action="/clients/{{.ID}}/metadata" aria-label="{{t "clients.manage_access"}}">
+            <form class="form" method="post" action="/clients/{{.ID}}/metadata" aria-label="{{t "clients.manage_access"}}" data-submit-pending="{{t "action.pending"}}">
               {{if $edit}}{{with fieldError $meta.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
               <label class="field">
                 <span class="field-label">{{t "field.name"}}</span>
@@ -206,7 +208,7 @@
 
           <section class="manage-block">
             <h3 class="manage-title">{{t "clients.manage_limits"}}</h3>
-            <form class="form" method="post" action="/clients/{{.ID}}/limits" aria-label="{{t "clients.col.rate_limit"}}">
+            <form class="form" method="post" action="/clients/{{.ID}}/limits" aria-label="{{t "clients.col.rate_limit"}}" data-submit-pending="{{t "action.pending"}}">
               {{if $limEdit}}{{with fieldError $lf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
               <div class="form-grid manage-fields">
                 <label class="field">
@@ -222,7 +224,7 @@
               </div>
               <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_limits"}}">{{t "clients.save_limits"}}</button>
             </form>
-            <form class="form" method="post" action="/clients/{{.ID}}/quota" aria-label="{{t "clients.col.quota"}}">
+            <form class="form" method="post" action="/clients/{{.ID}}/quota" aria-label="{{t "clients.col.quota"}}" data-submit-pending="{{t "action.pending"}}">
               {{if $quotaEdit}}{{with fieldError $qf.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}{{end}}
               <div class="form-grid manage-fields">
                 <label class="field">
@@ -243,7 +245,7 @@
               <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{t "clients.save_quota"}}">{{t "clients.save_quota"}}</button>
             </form>
             {{if .Quota.AutoDisabled}}
-            <form method="post" action="/clients/{{.ID}}/quota/restore">
+            <form method="post" action="/clients/{{.ID}}/quota/restore" data-submit-pending="{{t "action.pending"}}">
               <button class="btn btn-secondary btn-sm btn-block" type="submit">{{t "clients.quota_restore"}}</button>
             </form>
             {{end}}
@@ -263,7 +265,8 @@
           <div class="manage-delete">
           <details class="row-delete-disclosure">
             <summary class="btn btn-sm btn-destructive row-delete" aria-label="{{t "clients.delete"}} {{.Name}}" title="{{t "clients.delete"}} {{.Name}}"><span class="ic ic-trash" aria-hidden="true"></span><span>{{t "clients.delete"}}</span></summary>
-            <form class="row-delete-form" method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}">
+            <form class="row-delete-form" method="post" action="/clients/{{.ID}}/delete" data-confirm="{{t "clients.delete_confirm" .Name}}" data-submit-pending="{{t "action.pending"}}">
+              <input type="hidden" name="q" value="{{$.Search}}"><input type="hidden" name="f" value="{{$.Filter}}"><input type="hidden" name="s" value="{{$.Sort}}">
               <noscript><p class="field-hint">{{t "clients.delete_confirm" .Name}}</p></noscript>
               <button class="btn btn-sm btn-destructive row-delete-confirm" type="submit">{{t "clients.delete"}} {{.Name}}</button>
             </form>

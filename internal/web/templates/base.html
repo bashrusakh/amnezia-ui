@@ -11,6 +11,7 @@
 <script src="/static/vendor/htmx.min.js" defer></script>
 <script src="/static/js/panel.js" defer></script>
 <script src="/static/js/mutations.js" defer></script>
+<script src="/static/js/clock.js" defer></script>
 </head>
 <body{{if .Minimal}} class="is-minimal"{{end}}>
 <a class="skip-link" href="#main">{{t "nav.skip"}}</a>
@@ -45,7 +46,7 @@
 {{if .Username}}
     <div class="app-foot">
       <span class="who" title="{{.Username}}">{{.Username}}</span>
-      <form method="post" action="/logout">
+      <form method="post" action="/logout" data-submit-pending="{{t "action.pending"}}">
         <button class="btn btn-ghost btn-sm" type="submit"><span class="ic ic-logout" aria-hidden="true"></span><span class="btn-label">{{t "action.logout"}}</span></button>
       </form>
     </div>

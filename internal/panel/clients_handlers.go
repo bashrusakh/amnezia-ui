@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/skip2/go-qrcode"
@@ -39,6 +40,7 @@ func (a *App) clientsData(r *http.Request, errs map[string]string) (web.ClientsD
 	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
 	defer cancel()
 
+	listCtx := clientListContextFromRequest(r)
 	res, err := a.clients.List(ctx)
 	if err != nil {
 		return web.ClientsData{}, err
@@ -87,7 +89,74 @@ func (a *App) clientsData(r *http.Request, errs map[string]string) (web.ClientsD
 		Clients:   rows,
 		RuntimeOK: res.RuntimeOK,
 		Errors:    errs,
+		Search:    listCtx.Search,
+		Filter:    listCtx.Filter,
+		Sort:      listCtx.Sort,
 	}, nil
+}
+
+// ---------- контекст списка (поиск/фильтр/сортировка) ----------
+
+// clientListFilters/clientListSorts mirror the roster controls
+// (clients.html, clients.js): only these values are accepted from a request,
+// so a mutation return cannot inject arbitrary URL state.
+var clientListFilters = map[string]bool{
+	"all": true, "enabled": true, "disabled": true, "online": true, "offline": true,
+}
+var clientListSorts = map[string]bool{
+	"created-desc": true, "created-asc": true, "name-asc": true, "name-desc": true,
+	"ip-asc": true, "ip-desc": true, "handshake-asc": true, "handshake-desc": true,
+	"rx-desc": true, "rx-asc": true, "tx-desc": true, "tx-asc": true, "traffic-desc": true,
+}
+
+// clientListSearchMax bounds the returned search term: the roster search is a
+// substring match, and the context travels in a URL.
+const clientListSearchMax = 200
+
+// clientListContext is the roster view a mutation returns to.
+type clientListContext struct{ Search, Filter, Sort string }
+
+// clientListContextFromRequest reads q/f/s from the form (POST) or query
+// (GET). A malformed body yields the default context, exactly like absent
+// fields: the context is presentation state and never fails a mutation.
+func clientListContextFromRequest(r *http.Request) clientListContext {
+	if r.Form == nil {
+		_ = r.ParseForm()
+	}
+	c := clientListContext{
+		Search: strings.TrimSpace(r.Form.Get("q")),
+		Filter: r.Form.Get("f"),
+		Sort:   r.Form.Get("s"),
+	}
+	if runes := []rune(c.Search); len(runes) > clientListSearchMax {
+		c.Search = string(runes[:clientListSearchMax])
+	}
+	if !clientListFilters[c.Filter] {
+		c.Filter = ""
+	}
+	if !clientListSorts[c.Sort] {
+		c.Sort = ""
+	}
+	return c
+}
+
+// target is the /clients return URL; defaults are omitted so an operation
+// without context still redirects to the plain list.
+func (c clientListContext) target() string {
+	v := url.Values{}
+	if c.Search != "" {
+		v.Set("q", c.Search)
+	}
+	if c.Filter != "" && c.Filter != "all" {
+		v.Set("f", c.Filter)
+	}
+	if c.Sort != "" && c.Sort != "created-desc" {
+		v.Set("s", c.Sort)
+	}
+	if len(v) == 0 {
+		return "/clients"
+	}
+	return "/clients?" + v.Encode()
 }
 
 // quotaInfo — модель квоты строки (§6.2). Percent безопасен для ЛЮБОГО
@@ -165,7 +234,7 @@ func (a *App) handleClientCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Client-Id", client.ID)
 	a.setFlash(r, "success", tText(lang, "flash.client_created"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, clientListContextFromRequest(r).target(), http.StatusSeeOther)
 }
 
 // handleClientMetadata — POST /clients/{id}/metadata: переименование/заметки.
@@ -254,7 +323,7 @@ func (a *App) handleClientDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setFlash(r, "success", tText(lang, "flash.client_deleted"))
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, clientListContextFromRequest(r).target(), http.StatusSeeOther)
 }
 
 // handleClientsBulk — POST /clients/bulk: action=enable|disable|delete,
@@ -270,7 +339,7 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, clients.ErrInvalidAction) {
 			a.setFlash(r, "error", tText(lang, "flash.error"))
-			http.Redirect(w, r, "/clients", http.StatusSeeOther)
+			http.Redirect(w, r, clientListContextFromRequest(r).target(), http.StatusSeeOther)
 			return
 		}
 		a.internalError(w, r, err)
@@ -307,7 +376,7 @@ func (a *App) handleClientsBulk(w http.ResponseWriter, r *http.Request) {
 		message += " • " + name + ": " + tText(lang, key)
 	}
 	a.setFlash(r, level, message)
-	http.Redirect(w, r, "/clients", http.StatusSeeOther)
+	http.Redirect(w, r, clientListContextFromRequest(r).target(), http.StatusSeeOther)
 }
 
 // handleClientsReconcile — POST /clients/reconcile: сверка store ↔ [Peer] ↔

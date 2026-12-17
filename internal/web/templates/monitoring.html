@@ -1,6 +1,6 @@
 {{define "content"}}
-{{$rangeFrom := ""}}{{$rangeTo := ""}}
-{{range $i, $p := .History}}{{if eq $i 0}}{{$rangeFrom = $p.Ts.Format "02.01 15:04"}}{{end}}{{$rangeTo = $p.Ts.Format "02.01 15:04"}}{{end}}
+{{$rangeFrom := ""}}{{$rangeTo := ""}}{{$rangeFromISO := ""}}{{$rangeToISO := ""}}
+{{range $i, $p := .History}}{{if eq $i 0}}{{$rangeFrom = clockShort $p.Ts}}{{$rangeFromISO = $p.Ts.Format "2006-01-02T15:04:05Z07:00"}}{{end}}{{$rangeTo = clockShort $p.Ts}}{{$rangeToISO = $p.Ts.Format "2006-01-02T15:04:05Z07:00"}}{{end}}
 <header class="page-head mon-head">
   <h1>{{t "monitoring.title"}}</h1>
   <div class="page-actions">
@@ -16,10 +16,12 @@
     <h2 class="block-title" id="mon-trend-title">{{t "monitoring.history"}}</h2>
     <span class="block-meta mono" id="mon-range"
           data-range="{{t "monitoring.range" "%s" "%s"}}"
-          data-range-last="{{t "monitoring.range_last" "%s"}}">{{if .History}}{{t "monitoring.range" $rangeFrom $rangeTo}}{{else}}—{{end}}</span>
+          data-range-last="{{t "monitoring.range_last" "%s"}}"
+          data-local-hint="{{t "time.local_hint"}}" title="{{t "time.server_hint"}}"
+          {{if .History}}data-clock-range data-range-from="{{$rangeFromISO}}" data-range-to="{{$rangeToISO}}"{{end}}>{{if .History}}{{t "monitoring.range" $rangeFrom $rangeTo}} ({{serverZone}}){{else}}—{{end}}</span>
   </div>
   <div class="chart" id="mon-chart" role="img"
-       aria-label="{{if .History}}{{t "monitoring.chart_aria" $rangeFrom $rangeTo}}{{else}}{{t "monitoring.history_empty"}}{{end}}"
+       aria-label="{{if .History}}{{t "monitoring.chart_aria" $rangeFrom $rangeTo}} ({{serverZone}}){{else}}{{t "monitoring.history_empty"}}{{end}}"
        data-interval="{{printf "%.0f" .HistoryInterval.Seconds}}"
        data-empty="{{t "monitoring.history_empty"}}"
        data-aria="{{t "monitoring.chart_aria" "%s" "%s"}}">

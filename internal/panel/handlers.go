@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"hash/fnv"
 	"net/http"
+	"strconv"
 	"time"
 
 	"amnezia-ui/internal/awg"
@@ -84,8 +86,21 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 	for _, row := range clients.Rows {
 		knownClients[row.Client.ID] = true
 	}
+	// Одинаковые по всем полям события (один UnixNano + тип + клиент + Detail)
+	// теоретически возможны: bbolt различает их sequence-суффиксом ключа, но
+	// Event его не несёт. Суффикс -N сохраняет уникальность HTML id; такие
+	// записи неразличимы и по смыслу, поэтому стабильность фокуса между ними
+	// не гарантируется сильнее, чем их собственная идентичность.
+	idCount := make(map[string]int, len(events))
 	for _, ev := range events {
+		base := eventAnchorID(ev)
+		id := base
+		if n := idCount[base]; n > 0 {
+			id = base + "-" + strconv.Itoa(n)
+		}
+		idCount[base]++
 		item := web.EventItem{
+			ID:       id,
 			Ts:       ev.Ts,
 			Severity: ev.Severity,
 			Message:  eventMessage(lang, ev),
@@ -162,6 +177,20 @@ func (a *App) dashboardData(r *http.Request) (web.DashboardData, error) {
 		Events:  items,
 		System:  a.systemStats(),
 	}, nil
+}
+
+// eventAnchorID — стабильная HTML-идентичность события журнала, выведенная
+// только из его собственных полей (время, тип, важность, клиент, Detail), но не
+// из позиции в списке. FNV-1a даёт короткий детерминированный id из [0-9a-f],
+// пригодный для id без экранирования; вставка/удаление/перестановка соседних
+// событий не меняет id оставшихся. Клиентскую часть шаблон использует как
+// id действия: <ID>-action.
+func eventAnchorID(ev store.Event) string {
+	key := strconv.FormatInt(ev.Ts.UnixNano(), 10) + "\x00" + ev.Type + "\x00" +
+		ev.Severity + "\x00" + ev.ClientID + "\x00" + ev.Detail
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	return "event-" + strconv.FormatUint(h.Sum64(), 16)
 }
 
 // handleSettings — версии панели/AWG + формы (ошибки приходят из POST);

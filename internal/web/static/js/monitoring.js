@@ -29,6 +29,8 @@
   var historyMeta = document.getElementById('mon-history-meta');
 
   var none = updated.getAttribute('data-none') || '—';
+  // Shared clock labeler (clock.js); the server text stays when it is absent.
+  var clock = window.PanelClock || null;
   var lastSuccess = null;
   var freshnessState = 'offline';
   var lastAcceptedRequestId = 0;
@@ -90,8 +92,11 @@
     return isNaN(d.getTime()) ? null : d;
   }
 
+  // Every clock display names its zone; the browser zone applies after JS.
+  function zoneLabel(d) { return clock ? ' (' + clock.zone(d) + ')' : ''; }
+
   function fmtClock(d) {
-    return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+    return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + zoneLabel(d);
   }
 
   function fmtRange(d) {
@@ -306,12 +311,12 @@
 
     if (rangeEl) {
       var tpl = rangeEl.getAttribute('data-range');
-      rangeEl.textContent = tpl
-        ? fill2(tpl, fmtRange(minTs), fmtRange(maxTs))
-        : fmtRange(minTs) + '–' + fmtRange(maxTs);
+      rangeEl.textContent = clock
+        ? clock.range(minTs, maxTs, tpl)
+        : tpl ? fill2(tpl, fmtRange(minTs), fmtRange(maxTs)) : fmtRange(minTs) + '–' + fmtRange(maxTs);
     }
     var aria = chart.getAttribute('data-aria');
-    if (aria) chart.setAttribute('aria-label', fill2(aria, fmtRange(minTs), fmtRange(maxTs)));
+    if (aria) chart.setAttribute('aria-label', fill2(aria, fmtRange(minTs), fmtRange(maxTs)) + zoneLabel(maxTs));
   }
 
   function updateHistory(points, intervalSec) {
@@ -393,6 +398,8 @@
     ageEl = document.getElementById('mon-age');
     updated = document.getElementById('mon-updated');
     none = updated && updated.getAttribute('data-none') || none;
+    var now = document.getElementById('mon-now');
+    if (clock && now) clock.localize(now);
   }
 
   /* ---------- polling: cadence stays within 5–15 s ---------- */

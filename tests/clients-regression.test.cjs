@@ -27,16 +27,20 @@ class Element {
     this.children = [];
   }
   getAttribute(name) { return this.attrs[name] ?? null; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
   dispatch(type, target = this) {
     for (const fn of this.handlers[type] || []) fn({ target, preventDefault() {} });
   }
   querySelector(selector) {
     if (selector === 'input[name="id"]') return this.checkbox;
+    if (selector === '.row-name') return this.nameEl;
     return null;
   }
   querySelectorAll(selector) {
     if (selector === '[data-client-row]') return this.children;
+    if (selector === '.row-name') return this.children.flatMap((child) => (child.nameEl ? [child.nameEl] : []));
     return [];
   }
   appendChild(row) {
@@ -52,6 +56,9 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
     el.checkbox = new Element();
     el.checkbox.name = 'id';
     el.checkbox.checked = false;
+    el.nameEl = new Element();
+    el.nameEl.scrollWidth = 0;
+    el.nameEl.clientWidth = 0;
     return el;
   };
   const rows = initialRows.map(row);
@@ -102,7 +109,8 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   if (options.openManageId && management[options.openManageId]) {
     management[options.openManageId].open = true;
   }
-  const storageData = new Map(Object.entries(options.storage || {}));
+  const storageData = options.storage instanceof Map
+    ? options.storage : new Map(Object.entries(options.storage || {}));
   const sessionStorage = {
     getItem(key) { return storageData.has(key) ? storageData.get(key) : null; },
     setItem(key, value) { storageData.set(key, String(value)); },
@@ -110,9 +118,13 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   };
   const listeners = {};
   const documentEvents = {};
+  const forms = [];
+  const panel = new Element({ 'data-unsaved-confirm': 'Discard unsaved changes?' });
   const document = {
     getElementById(id) { return ids[id] || null; },
     addEventListener(type, fn) { (documentEvents[type] ||= []).push(fn); },
+    querySelector(selector) { return selector === '.clients-panel' ? panel : null; },
+    querySelectorAll(selector) { return selector === 'form' ? forms : []; },
   };
   function dispatchDocument(type, target, submitter) {
     const ev = { target, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -137,22 +149,37 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
         : { action: 'row-delete' });
     }
   }
+  bulkForm.setAttribute('method', 'post');
+  bulkForm.setAttribute('action', '/clients/bulk');
   bulkForm.hasAttribute = name => bulkForm.getAttribute(name) !== null;
   bulkForm.requestSubmit = submitter => submit(bulkForm, submitter);
-  const rowForm = new Element({ 'data-confirm': 'Delete alice?' });
+  forms.push(bulkForm);
+  const rowForm = new Element({ 'data-confirm': 'Delete alice?', method: 'post', action: `/clients/${initialRows[0] && initialRows[0]['data-id'] || '0123456789abcdef'}/delete` });
   rowForm.tagName = 'FORM';
   rowForm.hasAttribute = name => rowForm.getAttribute(name) !== null;
   rowForm.requestSubmit = () => submit(rowForm);
+  const rowFields = [];
+  rowForm.querySelectorAll = selector => selector === 'input, textarea, select' ? rowFields : [];
+  const createForm = new Element({ method: 'post', action: '/clients' });
+  createForm.tagName = 'FORM';
+  // Fields present at page load (the script snapshots their rendered values);
+  // tests may still edit them afterwards to simulate a user edit.
+  const createFields = (options.createFields || []).slice();
+  createForm.querySelectorAll = selector => selector === 'input, textarea, select' ? createFields : [];
+  forms.push(createForm, rowForm);
   const rowSummary = { parentElement: { querySelector: sel => sel === '.row-delete-form' ? rowForm : null } };
   const bulkSummary = { parentElement: { querySelector: sel => sel === 'button[name="action"][value="delete"]' ? deleteButton : null } };
   const click = (selector, node) => dispatchDocument('click', { closest: sel => sel === selector ? node : null });
   vm.runInNewContext(script, { document, window: {
     addEventListener(type, fn) { listeners[type] = fn; },
+    setTimeout(fn) { fn(); return 1; },
+    clearTimeout() {},
     confirm(message) { prompts.push(message); return decision; },
   }, navigator: {}, location, history, URLSearchParams, sessionStorage });
   return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
     bulkActions, management, listeners, location, history, prompts, submissions,
     rowForm, rowSummary, bulkForm, bulkSummary, deleteButton, click, submit,
+    createForm, createFields, rowFields,
     decide(value) { decision = value; } };
 }
 
@@ -213,8 +240,8 @@ test('native sort control exposes all legacy criteria and directions in RU and E
       'sort_rx_desc', 'sort_rx_asc', 'sort_tx_desc', 'sort_tx_asc', 'sort_traffic',
     ]) assert.match(catalog, new RegExp(`"clients\\.${value}"\\s*:`));
   }
-  assert.match(ru, /RX \/ Upload/);
-  assert.match(ru, /TX \/ Download/);
+  assert.match(ru, /RX \/ отправка/);
+  assert.match(ru, /TX \/ получение/);
   assert.match(en, /RX \/ Upload/);
   assert.match(en, /TX \/ Download/);
 });
@@ -590,4 +617,215 @@ test('error re-render restores mutation context, keeps target visible, never reo
   assert.equal(success.rows[0].hidden, false);
   assert.equal(success.rows[1].hidden, true);
   assert.equal(success.management[id].open, true);
+});
+
+// AWG-VIS-001: an ellipsized row name becomes focusable so keyboard focus and
+// a touch tap reveal the full name; a name that already fits keeps no extra
+// tab stop, and resizing re-evaluates both directions.
+test('truncated row names are focusable, fitting names are not', () => {
+  const h = harness([record('long-name'), record('short')]);
+  const long = h.rows.find((r) => r.getAttribute('data-name') === 'long-name');
+  const short = h.rows.find((r) => r.getAttribute('data-name') === 'short');
+
+  // Initial sync ran with zero widths: nothing is marked.
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+
+  // Narrow viewport: only the long name is ellipsized.
+  long.nameEl.scrollWidth = 437; long.nameEl.clientWidth = 73;
+  short.nameEl.scrollWidth = 40; short.nameEl.clientWidth = 73;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), '0');
+  assert.equal(short.nameEl.getAttribute('tabindex'), null);
+
+  // Wide viewport: the long name fits again, so its tab stop is removed.
+  long.nameEl.scrollWidth = 73;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+
+  // A filtered-out row (zero box) loses the tab stop; re-showing it restores
+  // it on the next filter pass.
+  long.nameEl.scrollWidth = 0; long.nameEl.clientWidth = 0;
+  h.listeners.resize();
+  assert.equal(long.nameEl.getAttribute('tabindex'), null);
+  long.nameEl.scrollWidth = 437; long.nameEl.clientWidth = 73;
+  h.filter.value = 'enabled';
+  h.filter.dispatch('change');
+  assert.equal(long.nameEl.getAttribute('tabindex'), '0');
+});
+
+// AWG-UX-004: create, delete and bulk all land on the plain /clients redirect.
+// The one-shot context written on submit must restore search/filter/sort (and
+// the chosen sort order) exactly once on the next clients page load.
+const contextKey = 'amnezia.clients.mutation-context';
+
+test('create, bulk and delete contexts restore search/filter/sort once on the next list', () => {
+  const cases = [
+    ['create', (h) => h.createForm, 'create'],
+    ['bulk', (h) => h.bulkForm, 'bulk'],
+    ['delete', (h) => h.rowForm, 'delete'],
+  ];
+  for (const [name, pick, kind] of cases) {
+    const rows = () => [
+      record('alice', { 'data-id': '0123456789abcdef', 'data-enabled': '1' }),
+      record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' }),
+    ];
+    const first = harness(rows());
+    first.search.value = 'ali';
+    first.filter.value = 'enabled';
+    first.sort.value = 'name-desc';
+    first.decide(true); // row delete goes through its confirmation
+    first.submit(pick(first));
+
+    const saved = JSON.parse(first.sessionStorage.getItem(contextKey));
+    assert.equal(saved.kind, kind, name);
+    assert.equal(saved.search, 'ali', name);
+    assert.equal(saved.filter, 'enabled', name);
+    assert.equal(saved.sort, 'name-desc', name);
+    if (kind === 'delete') assert.equal(saved.id, '0123456789abcdef');
+
+    const storage = new Map([[contextKey, JSON.stringify(saved)]]);
+    const second = harness(rows(), '1', { hash: '', search: '' }, { storage });
+    assert.equal(second.search.value, 'ali', name);
+    assert.equal(second.filter.value, 'enabled', name);
+    assert.equal(second.sort.value, 'name-desc', name);
+    assert.deepEqual(second.roster.children.map((r) => r.getAttribute('data-name')), ['bob', 'alice'], name + ': sort applied');
+    const byName = (h, n) => h.roster.children.find((r) => r.getAttribute('data-name') === n);
+    assert.equal(byName(second, 'bob').hidden, true, name + ': filter hides non-matching rows');
+    assert.equal(byName(second, 'alice').hidden, false, name + ': matching row stays visible');
+    assert.equal(second.sessionStorage.getItem(contextKey), null, name + ': consumed once');
+    if (kind === 'delete') {
+      assert.equal(second.management['0123456789abcdef'].open, false, 'deleted target is never reopened');
+    }
+
+    const third = harness(rows(), '1', { hash: '', search: '' }, { storage });
+    // Already consumed in the second load, so the third one starts clean.
+    assert.equal(third.search.value, '', name + ': no second application');
+    assert.equal(third.filter.value, 'all', name);
+    assert.equal(third.sort.value, 'created-desc', name);
+  }
+});
+
+test('deleting the last visible object keeps the filter and shows the no-match state', () => {
+  const first = harness([
+    record('alice', { 'data-id': '0123456789abcdef', 'data-enabled': '1' }),
+    record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' }),
+  ]);
+  first.filter.value = 'enabled';
+  first.filter.dispatch('change');
+  first.decide(true);
+  first.submit(first.rowForm);
+  const saved = JSON.parse(first.sessionStorage.getItem(contextKey));
+
+  // The deleted row is gone from the redirect page; the filter now matches
+  // nothing. Defined behavior: keep the filter, show the explicit no-match
+  // state with its reset action instead of silently clearing the context.
+  const second = harness([record('bob', { 'data-id': 'fedcba9876543210', 'data-enabled': '0' })],
+    '1', { hash: '', search: '' }, { storage: { [contextKey]: JSON.stringify(saved) } });
+  assert.equal(second.filter.value, 'enabled');
+  assert.equal(second.noMatch.hidden, false);
+  assert.equal(second.rows.every((r) => r.hidden), true);
+  assert.equal(second.management['0123456789abcdef'], undefined);
+});
+
+test('an ordinary entry into the section never saves list context', () => {
+  const h = harness([record('alice')]);
+  h.search.value = 'ali'; h.search.dispatch('input');
+  h.filter.value = 'enabled'; h.filter.dispatch('change');
+  h.sort.value = 'name-asc'; h.sort.dispatch('change');
+  assert.equal(h.sessionStorage.getItem(contextKey), null);
+});
+
+test('bulk submits only visible selections; filtering clears hidden checks', () => {
+  const h = harness([
+    record('alice', { 'data-enabled': '1' }),
+    record('bob', { 'data-enabled': '0' }),
+  ]);
+  h.rows.forEach((r) => { r.checkbox.checked = true; });
+  h.filter.value = 'enabled';
+  h.filter.dispatch('change');
+  assert.equal(h.rows[1].checkbox.checked, false, 'hidden selection was not cleared');
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.submissions.at(-1), { action: 'delete', ids: ['alice'] });
+  const saved = JSON.parse(h.sessionStorage.getItem(contextKey));
+  assert.equal(saved.kind, 'bulk');
+});
+
+test('submitting while another form is dirty asks once; cancel keeps both, confirm proceeds', () => {
+  const h = harness([record('alice')], '1', { hash: '', search: '' }, {
+    createFields: [{ name: 'name', type: 'text', tagName: 'INPUT', disabled: false, value: '', defaultValue: '' }],
+  });
+  h.createFields[0].value = 'typed but unsaved';
+
+  h.decide(false);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, ['Discard unsaved changes?']);
+  assert.deepEqual(h.submissions, []);
+  assert.equal(h.sessionStorage.getItem(contextKey), null, 'cancelled submit must not save context');
+
+  h.decide(true);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 1);
+  assert.notEqual(h.sessionStorage.getItem(contextKey), null);
+});
+
+// The quota period select is rendered without any `selected` option when the
+// client has no quota: the browser displays the first option while every
+// defaultSelected flag stays false. That is not an edit.
+test('a select with no selected option is not dirty until the user changes it', () => {
+  const select = {
+    name: 'period', type: 'select-one', tagName: 'SELECT', disabled: false,
+    value: 'daily',
+    options: [
+      { value: 'daily', selected: true, defaultSelected: false },
+      { value: 'monthly', selected: false, defaultSelected: false },
+      { value: 'none', selected: false, defaultSelected: false },
+    ],
+  };
+  const h = harness([record('alice')], '1', { hash: '', search: '' }, { createFields: [select] });
+
+  // Fresh load: the rendered first option is the baseline, so a POST from
+  // another form proceeds without a confirmation.
+  h.decide(false);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, []);
+  assert.equal(h.submissions.length, 1);
+
+  // A real edit is reported exactly once; cancel keeps both forms usable.
+  select.value = 'monthly';
+  select.options[0].selected = false;
+  select.options[1].selected = true;
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.deepEqual(h.prompts, ['Discard unsaved changes?']);
+  assert.equal(h.submissions.length, 1);
+  h.decide(true);
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 2);
+
+  // Returning the control to its rendered baseline clears the warning.
+  select.value = 'daily';
+  select.options[0].selected = true;
+  select.options[1].selected = false;
+  h.submit(h.bulkForm, h.deleteButton);
+  assert.equal(h.prompts.length, 2);
+  assert.equal(h.submissions.length, 3);
+});
+
+// AWG-UX-004 (server round-trip): a create/delete/bulk redirect carries the
+// roster context as q/f/s. The controls are pre-filled by the server, applied
+// once by the script, and the parameters are stripped so a reload is a plain
+// visit; only whitelisted values ever come back.
+test('server list context q/f/s applies once and is stripped from the URL', () => {
+  const h = harness([
+    record('alice', { 'data-enabled': '1' }),
+    record('bob', { 'data-enabled': '0' }),
+  ], '1', { hash: '', search: '?q=ali&f=enabled&s=name-desc' });
+  assert.equal(h.search.value, 'ali');
+  assert.equal(h.filter.value, 'enabled');
+  assert.equal(h.sort.value, 'name-desc');
+  assert.equal(h.location.search, '', 'context params are one-shot');
+  assert.deepEqual(h.roster.children.map((r) => r.getAttribute('data-name')), ['bob', 'alice']);
+  assert.equal(h.roster.children.find((r) => r.getAttribute('data-name') === 'bob').hidden, true);
+  assert.equal(h.roster.children.find((r) => r.getAttribute('data-name') === 'alice').hidden, false);
 });

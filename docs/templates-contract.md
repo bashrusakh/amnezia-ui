@@ -190,6 +190,8 @@ web.MetaForm{ ID, Name, Notes string; Errors map[string]string }
 
 `{id}` — 16 hex characters (`^[a-f0-9]{16}$`); any other format → 404.
 
+List context: `GET /clients` accepts the presentation-only query parameters `q` (search), `f` (status filter) and `s` (sort). The roster controls render them, and a successful create/delete/bulk POST echoes the same context (from the form's hidden `q`/`f`/`s` fields) back in its 303 `Location`, so the list returns as the user left it. Values are whitelisted server-side (unknown filter/sort and an over-long search are dropped) and are inert without JS; the row `manage` signal is unchanged.
+
 Mutation error classes (a single rule for the table rows above):
 
 - **Validation** → 200 with the `Errors`/`Meta.Errors` map of the source form; the echo of entered values is preserved.

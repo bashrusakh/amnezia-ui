@@ -15,6 +15,13 @@ import (
 	"amnezia-ui/internal/i18n"
 )
 
+// TestMain pins the server zone for deterministic clock labels: the clock
+// helpers render in time.Local, which follows the host TZ otherwise.
+func TestMain(m *testing.M) {
+	time.Local = time.UTC
+	os.Exit(m.Run())
+}
+
 func newSite(t *testing.T) *Site {
 	t.Helper()
 	s, err := New()
@@ -351,12 +358,12 @@ func TestPagesRender(t *testing.T) {
 			`id="dash-status"`, `hx-get="/dashboard/status"`, `hx-trigger="every 10s"`,
 			"/static/vendor/htmx.min.js", "vpn.example.org", "55424",
 			"1d 02h 03m", "1.24 Mbps", "0.76 Mbps",
-			"ОНЛАЙН", "3 / 5", "awg0 обнаружен",
+			i18n.T(i18n.LangRU, "monitoring.online"), "3 / 5", "awg0 обнаружен",
 			"21:05", "23.11 21:05",
 			`title="Всего 5 · включено 2"`,
 			`class="dash-status-strip"`, `href="/clients?status=online"`,
 			`aria-label="Показать клиентов онлайн: 3 из 5"`,
-			`<noscript><span class="dash-strip-value mono">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
+			`<noscript><span class="dash-strip-value">3 / 5</span></noscript>`, "События", "Предупреждение", "Ошибка",
 			`aria-current="page"`, "admin", "ok", // навигация, юзер, flash
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
@@ -387,7 +394,7 @@ func TestPagesRender(t *testing.T) {
 			`name="endpoint"`, `name="restart_ack" value="1"`, `name="compatibility_ack" value="1"`,
 			// B4: шлюз HPK — видимый обязательный чекбокс, не hidden input.
 			`type="checkbox" name="confirm" value="regenerate" required`,
-			"Основные параметры", "Advanced AWG 3.x",
+			i18n.T(i18n.LangRU, "server.basic"), i18n.T(i18n.LangRU, "server.advanced"),
 			i18n.T(i18n.LangRU, "server.diag.title"),
 			// P4: полоса готовности и группы основной формы.
 			i18n.T(i18n.LangRU, "server.ready.title"),
@@ -404,11 +411,11 @@ func TestPagesRender(t *testing.T) {
 			"1 / 2", "1m", "&lt;0.01 MB", "1.05 MB", "1.24 Mbps", "&lt;0.01 Mbps",
 			"Точек: 3 · интервал 5 с", `id="mon-chart"`, `data-interval="5"`,
 			"График доступен с JavaScript.",
-			"График скорости сервера, 24.11 21:04–24.11 21:05, Upload/Download, Mbps",
-			"Upload", "Download", "Скорость", "Пик", "Последнее",
-			"ОНЛАЙН",
+			"График скорости сервера, 24.11 21:04–24.11 21:05, отправка/получение, Mbps",
+			"Отправка", "Получение", "Скорость", "Пик", "Последнее",
+			i18n.T(i18n.LangRU, "monitoring.online"),
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
-			"10.8.1.5", "Клиенты", "Клиент", "Последний handshake", "Трафик",
+			"10.8.1.5", "Клиенты", "Клиент", "Последнее рукопожатие", "Трафик",
 			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
 			`href="/clients#manage-0123456789abcdef"`, `id="mon-client-0123456789abcdef"`, `class="chart-details"`,
 		}},
@@ -431,7 +438,7 @@ func TestPagesRender(t *testing.T) {
 			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
 			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
-			`<form class="form" method="post" action="/settings/monitoring">`,
+			`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			// Форма настроек мониторинга (контракт §14).
 			`action="/settings/monitoring"`, `name="online_threshold_seconds"`,
 			`name="metrics_retention_hours"`, `name="metrics_max_points"`,
@@ -685,7 +692,7 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	visible := visibleText(strip)
 
 	mustContain(t, "dashboard/strip/visible", visible, []string{
-		"awg0 обнаружен", "ОНЛАЙН", "3 / 5", "21:05", "1.24 Mbps", "0.76 Mbps",
+		"awg0 обнаружен", i18n.T(i18n.LangRU, "monitoring.online"), "3 / 5", "21:05", "1.24 Mbps", "0.76 Mbps",
 	})
 	for _, gone := range []string{
 		"Всего", "включено", "ПОРТ", "ENDPOINT", "55424", "vpn.example.org", "Данные на",
@@ -696,7 +703,9 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	}
 	mustContain(t, "dashboard/strip/hidden", strip, []string{
 		`title="Всего 5 · включено 2"`,
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" title="21:05:00">21:05</time>`,
+		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`data-clock-at="2026-11-23T21:05:00Z" data-clock-title="hms"`,
+		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
 	})
 	mustContain(t, "dashboard/system/details", html, []string{
 		`<dt>Endpoint</dt>`,
@@ -758,7 +767,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
 		html := render(sampleDashboard(i18n.LangEN))
 		mustContain(t, "dashboard/fresh", html, []string{
-			`title="21:05:00"`, ">21:05</time>", "1.24 Mbps", "0.76 Mbps",
+			`title="21:05:00 (UTC)"`, ">21:05 (UTC)</time>", "1.24 Mbps", "0.76 Mbps",
 		})
 		if strings.Contains(html, "Data at 21:05:00") {
 			t.Error("dashboard strip must show time only, not a data-at lede")
@@ -775,7 +784,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		data.Traffic.RateAt = time.Date(2026, 11, 23, 21, 5, 0, 0, time.UTC)
 		html := render(data)
 		mustContain(t, "dashboard/stale", html, []string{
-			"Data is stale", "Last successful sample: 21:05:00",
+			"Data is stale", "Last successful sample: 21:05:00 (UTC)",
 		})
 		if strings.Contains(html, "Data at 21:05:00") {
 			t.Error("stale counters must not be presented as fresh")
@@ -800,7 +809,7 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 		data.Traffic.RateAt = time.Time{}
 		html := render(data)
 		mustContain(t, "dashboard/stale-single-sample", html, []string{
-			"Data is stale", "Last successful sample: 21:05:00",
+			"Data is stale", "Last successful sample: 21:05:00 (UTC)",
 		})
 		if strings.Contains(html, "Counters have not been polled yet") ||
 			strings.Contains(html, "Traffic unavailable") {
@@ -866,10 +875,10 @@ func TestDashboardTrafficTruthfulness(t *testing.T) {
 func TestDashboardDirectionFrame(t *testing.T) {
 	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 		for key, frame := range map[string]string{
-			"monitoring.total_upload":   "Upload (RX)",
-			"monitoring.total_download": "Download (TX)",
+			"monitoring.total_upload":   i18n.T(lang, "traffic.upload"),
+			"monitoring.total_download": i18n.T(lang, "traffic.download"),
 		} {
-			if got := i18n.T(lang, key); !strings.Contains(got, frame) {
+			if got := i18n.T(lang, key); !strings.Contains(strings.ToLower(got), strings.ToLower(frame)) {
 				t.Errorf("%s/%s = %q, want the unified frame %q", lang, key, got, frame)
 			}
 		}
@@ -882,10 +891,10 @@ func TestDashboardDirectionFrame(t *testing.T) {
 	html := sb.String()
 	mustContain(t, "dashboard/strip-rates", html, []string{
 		`class="dash-status-strip"`,
-		`title="Upload (RX) / Download (TX)"`,
+		`title="Отправка (RX) / Получение (TX)"`,
 		"↑ 1.24 Mbps · ↓ 0.76 Mbps",
 	})
-	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общий Upload (RX)", "Общий Download (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
+	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общая отправка (RX)", "Общее получение (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
 		if strings.Contains(html, gone) {
 			t.Errorf("dashboard must not retain removed traffic card content %q", gone)
 		}
@@ -985,12 +994,12 @@ func TestDashboardMetricsStructure(t *testing.T) {
 		`<span>сред. 1.25 GB · пик 1.6 GB</span>`,
 		`<article class="dash-metric-card dash-metric-card--network" aria-labelledby="dash-metric-network">`,
 		`<h3 class="dash-metric-label" id="dash-metric-network">Сеть</h3>`,
-		`<span class="dash-metric-cap" title="Upload (RX): 1.05 MB · Download (TX): 2.4 MB">awg0</span>`,
-		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
-		`<span><span class="sr-only">Upload (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
-		`<span><span class="sr-only">Download (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
-		`title="Доступных точек: 37 · последняя точка: 21:05:00"`,
-		`title="Сохранённых точек: 37 · последняя точка: 21:05:00"`,
+		`<span class="dash-metric-cap" title="Отправка (RX): 1.05 MB · Получение (TX): 2.4 MB">awg0</span>`,
+		`<div class="dash-metric-value dash-metric-value-net"><span class="dash-net-rate"><span class="sr-only">Отправка (RX): </span><span aria-hidden="true">↑</span> 1.24 Mbps</span><span class="dash-net-sep" aria-hidden="true">·</span><span class="dash-net-rate"><span class="sr-only">Получение (TX): </span><span aria-hidden="true">↓</span> 0.76 Mbps</span></div>`,
+		`<span><span class="sr-only">Отправка (RX): </span><span aria-hidden="true">↑</span> сред. 0.98 Mbps · пик 1.24 Mbps</span>`,
+		`<span><span class="sr-only">Получение (TX): </span><span aria-hidden="true">↓</span> сред. 0.61 Mbps · пик 0.76 Mbps</span>`,
+		`title="Доступных точек: 37 · последняя точка: 21:05:00 (UTC)"`,
+		`title="Сохранённых точек: 37 · последняя точка: 21:05:00 (UTC)"`,
 	})
 
 	// Structure/order: strip stays first, then metrics, events, system details.
@@ -1025,10 +1034,10 @@ func TestDashboardMetricsStructure(t *testing.T) {
 	if bars != 300 {
 		t.Errorf("charts must render 50+25 CPU, 50+25 RAM and 2×(50+25) network bars, got %d", bars)
 	}
-	if got := strings.Count(block, `title="Доступных точек: 37 · последняя точка: 21:05:00"`); got != 2 {
+	if got := strings.Count(block, `title="Доступных точек: 37 · последняя точка: 21:05:00 (UTC)"`); got != 2 {
 		t.Errorf("CPU/RAM available-sample titles = %d, want 2", got)
 	}
-	if got := strings.Count(block, `title="Сохранённых точек: 37 · последняя точка: 21:05:00"`); got != 1 {
+	if got := strings.Count(block, `title="Сохранённых точек: 37 · последняя точка: 21:05:00 (UTC)"`); got != 1 {
 		t.Errorf("network stored-sample titles = %d, want 1", got)
 	}
 	if got := strings.Count(block, "<progress"); got != 1 {
@@ -1177,7 +1186,9 @@ func TestDashboardMetricsStates(t *testing.T) {
 				d.Network.CountersOK, d.Network.TotalsKnown, d.Network.RateAvailable = false, false, false
 			},
 			want: []string{
-				`class="status status-stale" title="Последний успешный опрос: 21:05:00">Данные устарели</span>`,
+				`class="status status-stale" title="Последний успешный опрос: 21:05:00 (UTC)"`,
+				`data-clock-title-at="2026-11-23T21:05:00Z"`,
+				`data-clock-title-template="Последний успешный опрос: %s">Данные устарели</span>`,
 				`сред. 0.98 Mbps · пик 1.24 Mbps`,
 			},
 			gone: []string{"dash-metric-value-net"},
@@ -1341,15 +1352,15 @@ func TestDashboardHistoryTitlesHonest(t *testing.T) {
 	}{
 		{
 			i18n.LangRU,
-			`title="Доступных точек: 12 · последняя точка: 21:03:07"`,
-			`title="Доступных точек: 34 · последняя точка: 21:04:09"`,
-			`title="Сохранённых точек: 56 · последняя точка: 21:06:11"`,
+			`title="Доступных точек: 12 · последняя точка: 21:03:07 (UTC)"`,
+			`title="Доступных точек: 34 · последняя точка: 21:04:09 (UTC)"`,
+			`title="Сохранённых точек: 56 · последняя точка: 21:06:11 (UTC)"`,
 		},
 		{
 			i18n.LangEN,
-			`title="Available samples: 12 · last point: 21:03:07"`,
-			`title="Available samples: 34 · last point: 21:04:09"`,
-			`title="Stored samples: 56 · last point: 21:06:11"`,
+			`title="Available samples: 12 · last point: 21:03:07 (UTC)"`,
+			`title="Available samples: 34 · last point: 21:04:09 (UTC)"`,
+			`title="Stored samples: 56 · last point: 21:06:11 (UTC)"`,
 		},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
@@ -1926,8 +1937,8 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		}
 	}
 	for _, label := range []string{
-		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi>`,
-		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi>`,
+		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi class="mono">`,
+		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi class="mono">`,
 	} {
 		if got := strings.Count(html, `<span class="traffic-full-value"><span>`+label); got != countersReady {
 			t.Errorf("traffic visible label %q appears %d times, want %d", label, got, countersReady)
@@ -1968,7 +1979,7 @@ func TestClientsCompactUnits(t *testing.T) {
 		t.Error("English traffic header must be exactly Traffic, MB")
 	}
 
-	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	trafficAt := strings.Index(html, `class="row-traffic"`)
 	if trafficAt < 0 {
 		t.Fatal("traffic cell not found")
 	}
@@ -2034,7 +2045,7 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	c.DownloadBytes = 1_000_000_000_000
 
 	html := mustRenderClients(t, data)
-	trafficAt := strings.Index(html, `class="row-traffic mono"`)
+	trafficAt := strings.Index(html, `class="row-traffic"`)
 	if trafficAt < 0 {
 		t.Fatal("traffic cell not found")
 	}
@@ -2045,10 +2056,10 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	traffic := html[trafficAt : trafficAt+trafficEnd]
 	mustContain(t, "clients/traffic/one-tb", traffic, []string{
 		`<details class="traffic-disclosure">`,
-		`<summary aria-label="Трафик, МБ — Upload (RX): 1000000 MB; Download (TX): 1000000 MB">`,
-		`<span aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
-		`<span class="traffic-full-value"><span>Upload (RX):</span> <bdi>1000000 MB</bdi></span>`,
-		`<span class="traffic-full-value"><span>Download (TX):</span> <bdi>1000000 MB</bdi></span>`,
+		`<summary aria-label="Трафик, МБ — Отправка (RX): 1000000 MB; Получение (TX): 1000000 MB">`,
+		`<span class="mono" aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
+		`<span class="traffic-full-value"><span>Отправка (RX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Получение (TX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
 		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
 	})
 }
@@ -2058,7 +2069,7 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 	for _, tc := range []struct {
 		lang, upload, download string
 	}{
-		{i18n.LangRU, "Upload (RX)", "Download (TX)"},
+		{i18n.LangRU, "Отправка (RX)", "Получение (TX)"},
 		{i18n.LangEN, "Upload (RX)", "Download (TX)"},
 	} {
 		data := sampleClients(tc.lang)
@@ -2071,9 +2082,9 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			`<bdi>1.24 MB</bdi>`,
-			`<bdi>950 MB</bdi>`,
-			`<span aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
+			`<bdi class="mono">1.24 MB</bdi>`,
+			`<bdi class="mono">950 MB</bdi>`,
+			`<span class="mono" aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
 			`<span>` + tc.upload + `:</span>`,
 			`<span>` + tc.download + `:</span>`,
 		} {
@@ -2831,7 +2842,7 @@ func TestMonitoringPageStates(t *testing.T) {
 		data.Clients[0].RateAvailable = false
 		html := renderMonitoringPage(t, data)
 		mustContain(t, "monitoring/counters-stale", html, []string{
-			"Данные устарели", "Последний успешный опрос: 21:05:06",
+			"Данные устарели", "Последний успешный опрос:", "21:05:06 (UTC)</time>",
 			"Нет данных", "awg0", "1 / 2",
 		})
 		if strings.Contains(html, "Данные на 21:05:06") {
@@ -2968,7 +2979,7 @@ func TestMonitoringPeersNotPresented(t *testing.T) {
 	}
 	mustContain(t, "monitoring/peerless-subline", html, []string{
 		`id="mon-iface-sub" data-none="—">55424</span>`,
-		"ОНЛАЙН", "1 / 2",
+		i18n.T(i18n.LangRU, "monitoring.online"), "1 / 2",
 	})
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
@@ -3071,7 +3082,7 @@ func TestSettingsMonitoringForm(t *testing.T) {
 func TestOnlineThresholdHintBoundary(t *testing.T) {
 	ru := i18n.T(i18n.LangRU, "settings.mon_online_hint")
 	en := i18n.T(i18n.LangEN, "settings.mon_online_hint")
-	if ru != "Клиент считается online, когда возраст последнего рукопожатия в пределах порога (≤)." {
+	if ru != "Клиент считается онлайн, когда возраст последнего рукопожатия в пределах порога (≤)." {
 		t.Errorf("RU online hint = %q, want inclusive boundary copy", ru)
 	}
 	if en != "A client counts as online when the last handshake age is within the threshold (≤)." {
@@ -3124,7 +3135,7 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`href="/settings/backup"`,
 			// Форма восстановления обязана работать без JS.
 			`<form class="form" method="post" action="/settings/restore" ` +
-				`enctype="multipart/form-data" data-submit-pending="`+i18n.T(i18n.LangRU, "action.pending")+`">`,
+				`enctype="multipart/form-data" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			`type="file" name="file"`,
 			`name="confirm" value="restore"`,
 			`class="btn btn-destructive" type="submit"`,
@@ -3208,10 +3219,10 @@ func TestSettingsSectionsGrouping(t *testing.T) {
 		`action="/settings/lang"`, `name="lang"`,
 		// Мониторинг: одна форма, один fieldset данных; online-поле без
 		// дублирующего legend.
-		`<form class="form" method="post" action="/settings/monitoring">`,
+		`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 		`<legend class="group-legend">` + i18n.T(i18n.LangRU, "settings.mon.legend_data") + `</legend>`,
 		// Человеческие подписи и единицы рядом с техническими именами.
-		"Порог online",
+		"Порог онлайна",
 		i18n.T(i18n.LangRU, "settings.mon.metrics_ret_label"),
 		i18n.T(i18n.LangRU, "settings.mon.points_label"),
 		i18n.T(i18n.LangRU, "settings.mon.events_ret_label"),
@@ -3420,14 +3431,67 @@ func TestClientsMutationFormsArePost(t *testing.T) {
 	}
 }
 
+// TestMutationFormsOptIntoSubmitPending pins the single opt-in contract for
+// the double-submit guard: every server POST form carries the pending marker
+// with the localized label, so a second submit (double click/Enter) is
+// prevented while the first request is in flight. Presentation-only local
+// forms (method="dialog") are exempt.
+func TestMutationFormsOptIntoSubmitPending(t *testing.T) {
+	s := newSite(t)
+	actionRe := regexp.MustCompile(`action="([^"]*)"`)
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		pending := `data-submit-pending="` + i18n.T(lang, "action.pending") + `"`
+		pages := []struct {
+			name string
+			page string
+			data any
+		}{
+			{"clients", PageClients, sampleClients(lang)},
+			{"server", PageServer, sampleServer(lang)},
+			{"settings", PageSettings, SettingsData{Base: NewBase(PageSettings, lang, ThemeSystem)}},
+			{"login", PageLogin, LoginData{Base: NewBase(PageLogin, lang, ThemeSystem)}},
+			{"setup", PageSetup, SetupData{Base: NewBase(PageSetup, lang, ThemeSystem)}},
+		}
+		for _, p := range pages {
+			var sb strings.Builder
+			if err := s.Render(&sb, p.page, lang, p.data); err != nil {
+				t.Fatalf("%s/%s: Render: %v", lang, p.name, err)
+			}
+			html := sb.String()
+			forms := 0
+			for _, tag := range formTagRe.FindAllString(html, -1) {
+				if strings.Contains(tag, `method="dialog"`) {
+					continue
+				}
+				if !strings.Contains(tag, `method="post"`) {
+					t.Errorf("%s/%s: form is not POST: %s", lang, p.name, tag)
+					continue
+				}
+				forms++
+				m := actionRe.FindStringSubmatch(tag)
+				if m == nil {
+					t.Errorf("%s/%s: POST form without action: %s", lang, p.name, tag)
+					continue
+				}
+				if !strings.Contains(tag, pending) {
+					t.Errorf("%s/%s: POST form %s does not opt into data-submit-pending", lang, p.name, m[1])
+				}
+			}
+			if forms == 0 {
+				t.Errorf("%s/%s: no POST forms rendered", lang, p.name)
+			}
+		}
+	}
+}
+
 // handshakeCell — текст первой ячейки data-mon="handshake" (Monitoring).
 func handshakeCell(t *testing.T, html string) string {
 	t.Helper()
-	m := regexp.MustCompile(`data-mon="handshake"[^>]*>([^<]*)</td>`).FindStringSubmatch(html)
+	m := regexp.MustCompile(`data-mon="handshake"[^>]*>(.*?)</td>`).FindStringSubmatch(html)
 	if m == nil {
 		t.Fatal("handshake cell not rendered")
 	}
-	return strings.TrimSpace(m[1])
+	return strings.TrimSpace(visibleText(m[1]))
 }
 
 // TestSubMinuteHandshakeDisplay — свежее рукопожатие (< 60 с) показывается
@@ -3483,6 +3547,34 @@ func TestSubMinuteHandshakeDisplay(t *testing.T) {
 			t.Errorf("monitoring handshake cell = %q, want \"2m\"", got)
 		}
 	})
+}
+
+// TestHumanDurationFormat — handshake и uptime используют один форматтер:
+// секунды до минуты, затем минуты/часы/дни; валидный нулевой handshake — «0 s»,
+// а нулевой uptime остаётся «—» (нет данных).
+func TestHumanDurationFormat(t *testing.T) {
+	for _, tc := range []struct {
+		in   time.Duration
+		want string
+	}{
+		{0, "0 s"},
+		{25 * time.Second, "25 s"},
+		{59 * time.Second, "59 s"},
+		{time.Minute, "1m"},
+		{90 * time.Second, "2m"},
+		{2*time.Hour + 5*time.Minute, "2h 05m"},
+		{26*time.Hour + 3*time.Minute, "1d 02h 03m"},
+	} {
+		if got := humanDuration(tc.in); got != tc.want {
+			t.Errorf("humanDuration(%v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := humanUptime(0); got != "—" {
+		t.Errorf("humanUptime(0) = %q, want «—» (no data)", got)
+	}
+	if got := humanUptime(45 * time.Second); got != "45 s" {
+		t.Errorf("humanUptime(45s) = %q, want \"45 s\"", got)
+	}
 }
 
 func mustRenderClients(t *testing.T, data ClientsData) string {
@@ -3589,23 +3681,34 @@ func TestZeroSecondHandshake(t *testing.T) {
 
 }
 
-// TestMonitoringJSStaleWordingTruthful — generated_at — свежесть страницы, а не
-// время последнего успешного счётчика. После polling stale-ветка говорит только
-// «Данные устарели», без ложной временной метки.
+// TestMonitoringJSStaleWordingTruthful — generated_at остаётся свежестью
+// страницы, а не временем последнего успешного опроса счётчиков: JS не читает
+// время счётчиков для часов свежести, а устаревший сэмпл показывается только в
+// подписанной заметке «Данные устарели · Последний успешный опрос: … (зона)».
 func TestMonitoringJSStaleWordingTruthful(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	for _, forbidden := range []string{"lastCountersAt", "data-last-sample"} {
+	for _, forbidden := range []string{"lastCountersAt", "data-counters-at"} {
 		if strings.Contains(src, forbidden) {
 			t.Errorf("monitoring.js still uses %q", forbidden)
 		}
 	}
-	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
-	if strings.Contains(html, `data-last-sample=`) {
-		t.Error("monitoring template still advertises a stale counter sample to JS")
+	data := sampleMonitoring(i18n.LangRU)
+	data.Server.CountersOK = false
+	data.Server.RateAvailable = false
+	html := renderMonitoringPage(t, data)
+	note := html[strings.Index(html, `id="mon-traffic-note"`):]
+	note = note[:strings.Index(note, "</p>")]
+	for _, want := range []string{`data-clock="hms"`, `data-clock-at="2026-11-24T21:05:06Z"`, "Последний успешный опрос:", "21:05:06 (UTC)"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("stale counter note missing %q", want)
+		}
+	}
+	if strings.Contains(note, `id="mon-updated"`) {
+		t.Error("the counter sample must not be presented as the freshness clock")
 	}
 }
 
@@ -3962,6 +4065,32 @@ func TestClientsQuotaFullValuesLocalizedAndDisclosureAccessible(t *testing.T) {
 // TestMonitoringSpeedFormattingMbps — polling/chart formatter mirrors the Go
 // Mbps-only rule: zero, "<0.01" for tiny nonzero, otherwise ≤2 decimals. Tiny
 // chart ticks intentionally collapse to "<0.01 Mbps"; units never switch.
+// TestClockTimesNameTheirZoneAndKeepISO: without JavaScript every clock time
+// is rendered in the server zone with an explicit zone label, and the ISO
+// source stays in datetime/data attributes so clock.js can relabel the same
+// node in the browser zone. The JS relabeling itself is pinned by
+// tests/clock.test.cjs.
+func TestClockTimesNameTheirZoneAndKeepISO(t *testing.T) {
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	mustContain(t, "monitoring/clock", mon, []string{
+		`id="mon-updated"`, `data-clock="hms"`,
+		`data-clock-at="2026-11-24T21:05:06Z"`,
+		`>21:05:06 (UTC)</span>`,
+		`data-clock-range`,
+		`data-range-from="2026-11-24T21:04:56Z"`,
+		`data-range-to="2026-11-24T21:05:06Z"`,
+	})
+
+	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
+	mustContain(t, "dashboard/clock", dash, []string{
+		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`data-clock-title="hms"`,
+		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
+		`<time class="event-time mono" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
+		`>23.11 21:05 (UTC)</time>`,
+	})
+}
+
 func TestMonitoringSpeedFormattingMbps(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/js/monitoring.js")
 	if err != nil {
@@ -4943,6 +5072,57 @@ func TestDashboardEventsPreserveOrder(t *testing.T) {
 	})
 }
 
+// TestDashboardEventAnchorsAndFocusTargets — строка журнала и её action-ссылка
+// несут одну стабильную идентичность EventItem.ID (<id> и <id>-action), а
+// заголовок журнала и корень опроса принимают программный фокус: после
+// исчезновения сфокусированного события JS возвращает фокус туда, а не на
+// соседнюю строку. Пустой ID не рендерит пустой атрибут.
+func TestDashboardEventAnchorsAndFocusTargets(t *testing.T) {
+	s := newSite(t)
+	render := func(data DashboardData) string {
+		t.Helper()
+		var sb strings.Builder
+		if err := s.RenderFragment(&sb, "dashboard-status", data.Lang, data); err != nil {
+			t.Fatalf("RenderFragment: %v", err)
+		}
+		return sb.String()
+	}
+	data := sampleDashboard(i18n.LangRU)
+	data.Events = []EventItem{
+		{ID: "event-1a2b", Ts: time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), Severity: "warning",
+			Message: "warning", ActionHref: "/clients#manage-x", ActionLabel: "manage"},
+		{ID: "event-3c4d", Ts: time.Date(2026, 12, 16, 10, 1, 0, 0, time.UTC), Severity: "info", Message: "info"},
+	}
+	html := render(data)
+	for _, want := range []string{
+		`<li class="event event-warning" id="event-1a2b">`,
+		`<a href="/clients#manage-x" id="event-1a2b-action">`,
+		`<li class="event event-info" id="event-3c4d">`,
+		`<h2 class="block-title" id="dash-events-title" tabindex="-1">`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard fragment lacks %q", want)
+		}
+	}
+	if strings.Contains(html, `id=""`) {
+		t.Error("dashboard fragment rendered an empty id attribute")
+	}
+
+	// Старые/тестовые EventItem без ID остаются валидными: атрибут не выводится.
+	data.Events = []EventItem{{Severity: "info", Message: "no identity"}}
+	if html := render(data); strings.Contains(html, `id=""`) || strings.Contains(html, `-action"`) {
+		t.Error("event without an identity must not render id/-action attributes")
+	}
+
+	var page strings.Builder
+	if err := s.Render(&page, PageDashboard, i18n.LangRU, sampleDashboard(i18n.LangRU)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), `id="dash-status" tabindex="-1"`) {
+		t.Error("poll target must be programmatically focusable for the focus fallback")
+	}
+}
+
 // TestDashboardSingleMonitoringLink — ссылка «Мониторинг →» на дашборде одна:
 // в шапке страницы; панель трафика дубликат больше не несёт (в каркасе остаётся
 // только пункт навигации sidebar).
@@ -5071,6 +5251,42 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 		if !strings.Contains(block519, want) {
 			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
+	}
+	// The stacked rule must match the 520–639px budget rule's .app-nav .nav-item
+	// specificity; a bare .nav-item lost the 7px 2px stacked padding and grew the
+	// item from 52px to 53.8px. Source order then lets the stacked mode win.
+	stacked := ".app-nav .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }"
+	if !strings.Contains(block519, stacked) {
+		t.Errorf("519px stacked navigation rule = missing or not scoped like the 520–639px rule; want %q", stacked)
+	}
+	budgetAt := strings.Index(css, ".app-nav .nav-item {")
+	stackedAt := strings.Index(css, stacked)
+	if budgetAt < 0 || stackedAt < 0 || stackedAt < budgetAt {
+		t.Error("519px stacked rule must follow the 520–639px budget rule so equal specificity resolves to the stacked padding")
+	}
+	// 520–639px: the five labeled tabs must fit the 76px label budget. The
+	// shared type scale later sets .nav-item to 14px («Мониторинг» = 85px), so
+	// the mode rule is scoped to .app-nav to win on specificity, uses the
+	// --type-xs token (12px) and wraps instead of clipping.
+	block639 := mediaBlock(0, "@media (max-width: 639px)")
+	for _, want := range []string{
+		".app-nav .nav-item {",
+		"font-size: var(--type-xs);",
+		".app-nav .nav-label { white-space: normal; overflow-wrap: anywhere; }",
+	} {
+		if !strings.Contains(block639, want) {
+			t.Errorf("520–639px labeled navigation block lacks %q", want)
+		}
+	}
+	navRule := block639
+	if i := strings.Index(navRule, ".app-nav .nav-item {"); i >= 0 {
+		navRule = navRule[i:]
+		if j := strings.Index(navRule, "}"); j >= 0 {
+			navRule = navRule[:j]
+		}
+	}
+	if strings.Contains(navRule, "0.75rem") {
+		t.Error("520–639px navigation must use the shared --type-xs token, not a hardcoded size")
 	}
 	// Старый порог 379px больше не управляет подписями навигации.
 	block379 := mediaBlock(0, "@media (max-width: 379px)")
@@ -5420,6 +5636,13 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
 		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
 		".traffic-disclosure > summary:focus-visible {",
+		// Saved enabled is not the inactive grey default: it has its own dot,
+		// while the runtime state keeps its separate label/dot (§5).
+		".status-enabled::before { background: var(--ok); }",
+		// Native traffic/quota disclosures are controls: a 24px target with
+		// the text vertically centered (4px block padding).
+		"position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;",
+		"position: relative; padding-right: 10px; padding-block: 4px; min-width: 0; min-height: 24px;",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
 		".create-client > summary", ".bulk-danger-body {",
@@ -5503,11 +5726,242 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 			t.Errorf("card-mode rule %q must stay inside the ≤767px block", card)
 		}
 	}
+	// The selected sort order must stay readable on a phone: the sort select
+	// needs a basis for the longest localized option and wraps when it cannot
+	// share the toolbar row.
+	for _, want := range []string{
+		"#clients-filter { flex: 1 1 130px; min-width: 0; }",
+		"#clients-sort { flex: 1 1 280px; min-width: 0; }",
+		"#clients-sort { flex: 1 1 280px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks the readable-sort rule %q", want)
+		}
+	}
+}
+
+// TestPanelCSSRosterDensityFollowsContainerWidth — AWG-LAYOUT-002: the roomy
+// roster tracks need 748px (24+86+76+82+112+158+156+6×9), but the real content
+// box is 745px at 861 (72px rail) and 740px at 1024 (240px sidebar), so the
+// last track left the grid. Density must follow the measured inline-size
+// container (sidebar and classic scrollbar included), not the viewport alone.
+func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	roomy := "24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px"
+	tight := "24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px"
+	for _, want := range []string{
+		// The panel itself is the query container; the roomy tracks stay the
+		// default for wide content boxes.
+		"container-type: inline-size;",
+		"container-name: roster;",
+		"--client-cols: " + roomy + ";",
+		// Below the roomy minimum the shared header/row tracks reuse the
+		// 768–860 budget, so header and body axes stay identical.
+		"@container roster (max-width: 747px) {",
+		".roster-head, .row-summary {\n      --client-cols: " + tight + ";",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks roster density rule %q", want)
+		}
+	}
+
+	// Numeric guard: six 9px gaps plus the tight minimums must fit the
+	// narrowest content box, even with a 15px classic scrollbar (740-15=725).
+	px := regexp.MustCompile(`(\d+)px`)
+	minSum := func(cols string) int {
+		total := 0
+		matches := px.FindAllStringSubmatch(cols, -1)
+		if len(matches) != 7 {
+			t.Fatalf("roster tracks %q expose %d px minimums, want 7", cols, len(matches))
+		}
+		for _, m := range matches {
+			var n int
+			fmt.Sscanf(m[1], "%d", &n)
+			total += n
+		}
+		return total
+	}
+	if got := minSum(roomy) + 6*9; got != 748 {
+		t.Errorf("roomy roster minimum = %d, want 748 (the documented overflow)", got)
+	}
+	if got := minSum(tight) + 6*9; got > 725 {
+		t.Errorf("tight roster minimum = %d, must fit 725px (740 minus a classic scrollbar)", got)
+	}
+}
+
+// TestPanelCSSDashboardEventAxis — AWG-LAYOUT-004: the severity label is a
+// shared column, so every event message starts on one axis; a per-row
+// min-width let «Предупреждение» shift only its own message. Narrow rows use a
+// fixed two-line structure instead of flex wrapping.
+func TestPanelCSSDashboardEventAxis(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".event-list {\n  display: grid;\n  grid-template-columns: max-content max-content minmax(0, 1fr);\n  column-gap: 8px;\n}",
+		".event-list .event {\n  display: grid;\n  grid-template-columns: subgrid;\n  grid-column: 1 / -1;\n  align-items: baseline;",
+		".event-list .event-time { width: auto; white-space: nowrap; }",
+		".event-list .event { grid-template-rows: auto auto; row-gap: 2px; }",
+		".event-list .event-time { grid-column: 1; grid-row: 1; }",
+		".event-list .event-sev { grid-column: 2; grid-row: 1; }",
+		".event-list .event-msg { grid-column: 1 / -1; grid-row: 2; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks event axis rule %q", want)
+		}
+	}
+	if strings.Contains(css, ".event-list .event-sev { min-width: 68px") {
+		t.Error("per-row severity min-width must not return: it breaks the shared message axis")
+	}
+}
+
+// TestClientsRowNameTitleExposesFullIdentity — AWG-VIS-001: a truncated client
+// name is identifiable from the row itself via its native title; the note
+// stays a separate context on the identity cell instead of replacing the name.
+func TestClientsRowNameTitleExposesFullIdentity(t *testing.T) {
+	prefix := "same-prefix-client-name-"
+	long1 := prefix + strings.Repeat("a", 64-len(prefix))
+	long2 := prefix + strings.Repeat("b", 64-len(prefix))
+	note := "длинная заметка " + strings.Repeat("x", 200)
+
+	data := sampleClients(i18n.LangRU)
+	data.Clients[0].Name = long1
+	data.Clients[0].Notes = note
+	data.Clients[1].Name = long2
+	data.Clients[1].Notes = ""
+
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageClients, i18n.LangRU, data); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	for _, want := range []string{
+		`class="row-name" title="` + long1 + `"`,
+		`class="row-name" title="` + long2 + `"`,
+		`class="row-name-full" aria-hidden="true">` + long1 + `</span>`,
+		`class="row-name-full" aria-hidden="true">` + long2 + `</span>`,
+		`class="row-identity" role="cell" title="` + note + `"`,
+		`class="row-identity" role="cell" title=""`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("clients page lacks identity title %q", want)
+		}
+	}
+	// The name tooltip must not absorb the note, and the IP cell must not gain
+	// a tooltip of its own.
+	if strings.Contains(html, `class="row-name" title="`+long1+` `+note) {
+		t.Error("row-name title must expose the name only, not the note")
+	}
+	if strings.Contains(html, `class="row-name-full" aria-hidden="true">`+note) {
+		t.Error("row-name-full must expose the name only, not the note")
+	}
+	if strings.Contains(html, `class="row-ip mono" title=`) {
+		t.Error("row-ip must not gain its own tooltip")
+	}
+}
+
+// TestPanelCSSRowNameRevealOnFocus — AWG-VIS-001: the full name stays available
+// without hover. The focus overlay is absolutely positioned (no track, row or
+// neighbouring-cell shift), aria-hidden in the template, wraps long names and
+// stays inside the viewport on narrow screens.
+func TestPanelCSSRowNameRevealOnFocus(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }",
+		".row-name-full { display: none; }",
+		".row-name:focus + .row-name-full {",
+		"max-width: min(420px, calc(100vw - 120px));",
+		"white-space: normal;",
+		"pointer-events: none;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks name reveal rule %q", want)
+		}
+	}
+	rule := css
+	if i := strings.Index(rule, ".row-name:focus + .row-name-full {"); i >= 0 {
+		rule = rule[i:]
+		if j := strings.Index(rule, "}"); j >= 0 {
+			rule = rule[:j]
+		}
+	} else {
+		t.Fatal("name reveal rule missing")
+	}
+	for _, want := range []string{"position: absolute;", "z-index: 6;", "overflow-wrap: anywhere;"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("name reveal overlay lacks %q (it must overlay, not reflow)", want)
+		}
+	}
+	if strings.Contains(rule, "width: 100%;") {
+		t.Error("name reveal overlay must not claim the identity track width")
+	}
+}
+
+// TestPanelCSSMonitoringOverflowContainment — AWG-LAYOUT-001: .mon-table-wrap
+// обязан быть containing block для абсолютных .sr-only узлов внутри таблицы
+// (иначе они выходят из scroll-области и расширяют страницу на длинной строке),
+// а имя клиента переносится даже без пробелов. Page overflow запрещено
+// «чинить» скрытием overflow у body/html, sr-only-подписи и focus-контур
+// обёртки сохраняются.
+func TestPanelCSSMonitoringOverflowContainment(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".mon-table-wrap { position: relative; }",
+		".mon-table .client-name { display: block; font-weight: 550; overflow-wrap: anywhere; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks overflow containment rule %q", want)
+		}
+	}
+	for _, want := range []string{
+		".sr-only {\n  position: absolute;",
+		".mon-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lost accessibility rule %q", want)
+		}
+	}
+	for _, bad := range []string{"html, body { overflow", "body { overflow"} {
+		if strings.Contains(css, bad) {
+			t.Errorf("page overflow must not be hidden on body/html (%q)", bad)
+		}
+	}
+
+	// Валидный предел имени — 64 руны; длинное имя без пробелов остаётся
+	// целиком в тексте ссылки и в accessible name, регион таблицы — focusable.
+	longName := strings.Repeat("n", 64)
+	data := sampleMonitoring(i18n.LangRU)
+	data.Clients[0].Name = longName
+	html := renderMonitoringPage(t, data)
+	for _, want := range []string{
+		`>` + longName + `</a>`,
+		`aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + `: ` + longName + `"`,
+		`class="table-wrap mon-table-wrap" role="region" tabindex="0"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("monitoring page lacks %q", want)
+		}
+	}
 }
 
 // TestPanelCSSBulkPopoverAndManageLayout — bulk delete is an absolute popover
 // (no bulk-bar growth / row shift); row manage uses the compact 1/2/3-column
-// rhythm with side-by-side limit/quota fields and 24px actions.
+// rhythm with side-by-side limit/quota fields and 32px form actions.
 func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -5530,10 +5984,10 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 		"@media (min-width: 1024px) {\n  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
 		"@media (min-width: 1440px) {\n  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }",
 		".manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }",
-		".manage-title {\n  color: var(--text);\n  font-size: 12px; font-weight: 600;",
+		".manage-title {\n  color: var(--text);\n  font-size: var(--type-section); font-weight: 600;",
 		"text-transform: none; letter-spacing: normal;",
-		".manage-block .input { min-height: 32px; }",
-		".manage-block .btn { min-height: 24px;",
+		".manage-block .input { font-size: var(--type-body); }",
+		".manage-block .btn { min-height: 32px;",
 		".row-delete {",
 		".row-delete .ic { width: 14px; height: 14px; }",
 		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
@@ -5747,6 +6201,9 @@ func TestPanelCSSServerSettings(t *testing.T) {
 
 	for _, want := range []string{
 		".server-chip {",
+		// The chip label sits next to its status dot/text: a 1px gap read as
+		// glued text («Конфиг●Найден»); 5px keeps the pill compact.
+		"display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 5px;",
 		".hpk-row {",
 		".hpk-form {",
 		"grid-template-columns: repeat(4, max-content);",
@@ -5754,6 +6211,12 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		"min-height: 24px; padding-inline: 0;",
 		".form-group {",
 		".group-legend {",
+		// Fieldset groups are not flex, so the legend needs its own small
+		// margin instead of the dead gap declaration.
+		".server-basic .group-legend { margin: 4px 0; }",
+		// HPK is a named section with a real h2: the shared 16px section level,
+		// not a 12px caption below body text.
+		".hpk-title { margin: 0; font-size: var(--type-section); font-weight: 600; }",
 		".server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }",
 		".field-wide { grid-column: 1 / -1; }",
 		".ack-block.is-required .ack-row { font-weight: 600; }",
@@ -5762,13 +6225,13 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".settings-row {",
 		".settings-section {",
 		".settings-section .section-title {",
-		"font-size: 12px; font-weight: 600; line-height: 1.35;",
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
 		"text-transform: none; letter-spacing: normal;",
 		".settings-section .section-head { align-items: baseline; gap: 3px 12px; margin: 0 0 10px; }",
 		".settings-section .form { gap: 9px; }",
 		".settings-two {",
 		".settings-fields { grid-template-columns: minmax(0, 1fr); gap: 13px 12px; }",
-		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; }",
+		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }",
 		".settings-section .field { gap: 4px; }",
 		".settings-account .settings-fields {",
 		".input-unit {",
@@ -5846,6 +6309,214 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		if !strings.Contains(block, want) {
 			t.Errorf("1024px settings block lacks %q", want)
 		}
+	}
+}
+
+// sharedTypeScaleSelectors returns the selector text of every rule after the
+// shared --type-* token block that sets a font size from that scale. That late
+// block used to flatten component hierarchies back to one 12px size, so the
+// hierarchy guards assert their owner selectors never reappear there.
+func sharedTypeScaleSelectors(t *testing.T, css string) []string {
+	t.Helper()
+	at := strings.Index(css, "--type-xs: 12px;")
+	if at < 0 {
+		t.Fatal("shared --type-* token block missing from panel.css")
+	}
+	css = css[at:]
+	for {
+		start := strings.Index(css, "/*")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(css[start:], "*/")
+		if end < 0 {
+			break
+		}
+		css = css[:start] + css[start+end+2:]
+	}
+	var out []string
+	for _, chunk := range strings.Split(css, "}") {
+		i := strings.LastIndex(chunk, "font-size: ")
+		if i < 0 || !strings.HasPrefix(chunk[i:], "font-size: var(--type-") {
+			continue
+		}
+		open := strings.LastIndex(chunk[:i], "{")
+		if open < 0 {
+			continue
+		}
+		prev := strings.LastIndex(chunk[:open], "{")
+		out = append(out, strings.TrimSpace(chunk[prev+1:open]))
+	}
+	if len(out) == 0 {
+		t.Fatal("shared type scale has no font-size rules; the hierarchy guards would be vacuous")
+	}
+	return out
+}
+
+// TestPanelCSSSettingsHierarchy (AWG-VIS-003): Settings h2, field label, hint
+// and button were all 12px, so weight alone had to carry the whole hierarchy.
+// The section title is the only 16px level; labels/values are primary
+// information; hints stay secondary; the shared 12/13/14/16 scale is reused
+// and the later type-scale block must not flatten Settings again.
+func TestPanelCSSSettingsHierarchy(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
+		".settings-section .section-desc { margin-top: 3px; font-size: var(--type-sm); line-height: 1.4; }",
+		".settings-section .field-label { font-size: var(--type-sm); }",
+		".settings-section .field-hint { margin-top: 0; font-size: var(--type-xs); line-height: 1.4; }",
+		".settings-section .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }",
+		".settings-section .seg-btn { min-height: 32px; padding: 4px 11px; font-size: var(--type-body); }",
+		".settings-page .input { font-size: var(--type-body); }",
+		".settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks settings hierarchy rule %q", want)
+		}
+	}
+	// Re-adding any of these to the shared type scale collapses the hierarchy
+	// back to a single size; the guard must name each level, not just two.
+	for _, sel := range sharedTypeScaleSelectors(t, css) {
+		for _, flattened := range []string{".settings-section", ".settings-about"} {
+			if strings.Contains(sel, flattened) {
+				t.Errorf("shared type scale flattens %s to one size (selector %q)", flattened, sel)
+			}
+		}
+	}
+}
+
+// TestPanelCSSManageHierarchy (AWG-VIS-003): the client management disclosure
+// repeated the flat 12px problem Settings had: the block h3, field label, hint
+// and button shared one size. It now mirrors the Settings scale (h3 16,
+// label 13, hint/facts 12, button 14 at 32px, 14px inputs) and the shared
+// type-scale block must not flatten it again.
+func TestPanelCSSManageHierarchy(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"font-size: var(--type-section); font-weight: 600; line-height: 1.3;",
+		".manage-block .input { font-size: var(--type-body); }",
+		".manage-block .field-label { font-size: var(--type-sm); }",
+		".manage-block .field-hint { font-size: var(--type-xs); line-height: 1.4; }",
+		".manage-block .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }",
+		".manage-facts { gap: 3px 10px; font-size: var(--type-xs); }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks manage hierarchy rule %q", want)
+		}
+	}
+	for _, sel := range sharedTypeScaleSelectors(t, css) {
+		for _, flattened := range []string{".manage-title", ".manage-block", ".manage-facts"} {
+			if strings.Contains(sel, flattened) {
+				t.Errorf("shared type scale flattens %s to one size (selector %q)", flattened, sel)
+			}
+		}
+	}
+}
+
+// TestPanelCSSTypographyRoles (AWG-VIS-004): heading roles share normal case
+// instead of the uppercase micro-label idiom (which widens and harms Cyrillic
+// scanning); mono stays on technical values while mixed prose/value containers
+// render their prose in sans.
+func TestPanelCSSTypographyRoles(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	if strings.Contains(css, "text-transform: uppercase") {
+		t.Error("panel.css must not force uppercase on headings or labels")
+	}
+	for _, want := range []string{
+		".system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }",
+		".mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
+		"font-variant-numeric: tabular-nums;\n  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks typography role rule %q", want)
+		}
+	}
+
+	templates := map[string][]string{
+		"templates/clients.html": {
+			`class="row-traffic mono"`, `class="limit-rate mono"`,
+		},
+		"templates/partials/monitoring-live.html": {
+			`class="mon-strip-value mono"`, `class="mon-line">`,
+		},
+		"templates/fragments/dashboard-status.html": {
+			`class="dash-strip-value mono`,
+		},
+	}
+	for name, gone := range templates {
+		raw, err := fs.ReadFile(assets, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, g := range gone {
+			if strings.Contains(text, g) {
+				t.Errorf("%s still puts mono on a mixed prose/value container: %q", name, g)
+			}
+		}
+	}
+}
+
+// TestPanelCSSCompactRailAndFieldErgonomics (AWG-VIS-006): the 640–1023 icon
+// rail keeps its accessible label but now reveals the same label as a tooltip
+// on hover and keyboard focus (no collapse toggle, no duplicated name); field
+// outlines reach non-text contrast with existing tokens instead of a new
+// palette, and their hover state stays stronger than the resting border.
+func TestPanelCSSCompactRailAndFieldErgonomics(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	for _, want := range []string{
+		"border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));",
+		".input:hover { border-color: color-mix(in srgb, var(--text-2) 90%, var(--border)); }",
+		".nav-item:hover .nav-label,\n  .nav-item:focus-visible .nav-label {",
+		"clip: auto; clip-path: none;",
+		"pointer-events: none;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks rail/field ergonomics rule %q", want)
+		}
+	}
+
+	// The tooltip override must live in the tablet rail block, where the label
+	// is visually hidden, and must key off both hover and focus-visible.
+	at := strings.Index(css, "@media (min-width: 640px) and (max-width: 1023px)")
+	if at < 0 {
+		t.Fatal("tablet rail media block missing")
+	}
+	rest := css[at:]
+	end := len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block := rest[:end]
+	for _, want := range []string{
+		".nav-item:hover .nav-label,", ".nav-item:focus-visible .nav-label {",
+		"left: calc(100% + 10px); top: 50%;",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("tablet rail block lacks %q", want)
+		}
+	}
+	if strings.Contains(block, ".nav-collapse") {
+		t.Error("rail must not add a manual collapse control")
 	}
 }
 

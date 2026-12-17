@@ -40,6 +40,8 @@ Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state a
 
 Below 768 px, wrapped chips/cards are exempt from these height targets; no page horizontal overflow. Server Basic is two columns at ≥720 px; HPK is one column below 768 px. Settings has two top sections at ≥1024 px; password fields use three columns at ≥1280, two at 1024–1279 and one below. Measurements are evidence, not new requirements: see [ui-measurements.md](ui-measurements.md).
 
+The Clients row target applies to an ordinary row. A row with an exceptional status (quota warning or autodisabled client) may exceed 48 px when the visible warning reason and progress bar justify the height, as long as the warning stays readable and prominent; ordinary rows remain ≤48 px.
+
 ## 4. Tokens and primitives
 
 Use the shared palette and typography tokens in `panel.css` (12/13/14/16/20/24 px scale). Preserve the light, dark and system themes; the system theme follows `prefers-color-scheme`. Use existing primary, secondary, ghost and destructive buttons, native inputs, segmented controls, status dots with text, field errors and dialogs. No new visual token family for a single page.
@@ -122,7 +124,11 @@ Minimal centered form; clear error and recovery action. Never show secrets in er
 
 ## 7. Progressive enhancement and no-JS contract
 
-All navigation, regular GET exports, forms, required fields, gates, native disclosures and initial server snapshots work without JS. Filtering, sorting, instant theme, dialogs, hash opening and polling are enhancements. No-JS navigation to a client reaches its management summary; the user can open it. Keep errors attached to their source form, echo safe values, and open the containing disclosure. Do not clear form inputs unnecessarily. Without JS: logout and mutations remain native POSTs; export links lead directly to their GET responses; flash messages remain visible (dismissal is a JS enhancement); system theme uses CSS; chart summary and live data are a server snapshot. Required mutation fields are present in HTML: create name, bulk action/id, restart_ack, compatibility_ack, confirm=regenerate and confirm=restore. Delete disclosures include a visible consequence and named submit button; no-JS does not provide window.confirm. With JS, QR/VPN dialogs and clipboard fallback are enhancements, not replacements for the underlying links. Runtime-unavailable online/offline filters never claim unknown clients are offline.
+All navigation, regular GET exports, forms, required fields, gates, native disclosures and initial server snapshots work without JS. Filtering, sorting, instant theme, dialogs, hash opening and polling are enhancements.
+
+POST forms opt into the submit-pending guard with `data-submit-pending` (the localized pending label). The guard runs after validation and confirmation listeners, so a cancelled confirmation leaves the form usable; it never disables a named submitter (its name/value belongs to the POST), and back/forward restores the form. It does not forbid a retry after an error: an error response re-renders the page.
+
+Clock times name their zone: without JS the server zone is shown with its label; with JS the page shows the browser zone with an explicit GMT offset. The original ISO timestamp stays in `datetime`/`data-*` attributes, and the no-JS text remains readable. No-JS navigation to a client reaches its management summary; the user can open it. Keep errors attached to their source form, echo safe values, and open the containing disclosure. Do not clear form inputs unnecessarily. Without JS: logout and mutations remain native POSTs; export links lead directly to their GET responses; flash messages remain visible (dismissal is a JS enhancement); system theme uses CSS; chart summary and live data are a server snapshot. Required mutation fields are present in HTML: create name, bulk action/id, restart_ack, compatibility_ack, confirm=regenerate and confirm=restore. Delete disclosures include a visible consequence and named submit button; no-JS does not provide window.confirm. With JS, QR/VPN dialogs and clipboard fallback are enhancements, not replacements for the underlying links. Runtime-unavailable online/offline filters never claim unknown clients are offline.
 
 ## 8. Data presentation
 

@@ -143,6 +143,7 @@
     if (noMatch) noMatch.hidden = shown !== 0 || rows.length === 0;
     applyCountTpl(count, shown, rows.length);
     updateSelection();
+    syncNameReveal();
   }
 
   // Only the online filter is represented in the URL. Remember its last
@@ -582,23 +583,91 @@
     }
   }
 
-  // Restore one-shot context only for a matching client mutation result.
-  // Success redirects carry the target in the hash; 200 error re-renders
-  // keep the POST URL and open the source disclosure. ErrNoConfig
-  // redirects carry ?manage=<id>, stripped after the one-shot check.
+  /* ---------- 9. Независимые формы одной страницы ---------- */
+
+  // Several management forms can be edited at once, but any POST reloads the
+  // document and discards unsaved input in the others. Make that explicit
+  // with one confirmation instead of losing the input silently; without JS
+  // the browser's normal reload behavior remains.
+  //
+  // The baseline is the RENDERED state captured once at load, not the
+  // defaultValue/defaultSelected attributes: a select whose markup has no
+  // `selected` option still displays its first option while every
+  // defaultSelected flag stays false, so attribute comparison would report
+  // an untouched form as dirty forever.
+  var fieldBaseline = new WeakMap();
+
+  function captureBaselines() {
+    if (typeof document.querySelectorAll !== 'function') return;
+    var forms = document.querySelectorAll('form');
+    for (var i = 0; i < forms.length; i++) {
+      var fields = forms[i].querySelectorAll ? forms[i].querySelectorAll('input, textarea, select') : [];
+      for (var j = 0; j < fields.length; j++) fieldBaseline.set(fields[j], fields[j].value);
+    }
+  }
+
+  function dirtyField(field) {
+    var type = String(field.type || '').toLowerCase();
+    if (!field.name || field.disabled) return false;
+    if (type === 'file' || type === 'checkbox' || type === 'radio' ||
+        type === 'submit' || type === 'button' || type === 'hidden') return false;
+    // A control inserted after load has no rendered baseline; never guess it
+    // dirty from attribute defaults (nothing on this page creates controls).
+    if (!fieldBaseline.has(field)) return false;
+    return field.value !== fieldBaseline.get(field);
+  }
+
+  function dirtyForm(form) {
+    var fields = form.querySelectorAll ? form.querySelectorAll('input, textarea, select') : [];
+    for (var i = 0; i < fields.length; i++) {
+      if (dirtyField(fields[i])) return true;
+    }
+    return false;
+  }
+
+  document.addEventListener('submit', function (ev) {
+    var form = ev.target;
+    if (ev.defaultPrevented || !form || typeof document.querySelectorAll !== 'function') return;
+    if (String(attr(form, 'method') || '').toLowerCase() !== 'post') return;
+    var forms = document.querySelectorAll('form');
+    for (var i = 0; i < forms.length; i++) {
+      if (forms[i] === form || !dirtyForm(forms[i])) continue;
+      var panel = document.querySelector ? document.querySelector('.clients-panel') : null;
+      if (!window.confirm(attr(panel, 'data-unsaved-confirm') || '')) ev.preventDefault();
+      return;
+    }
+  });
+
+  // Restore one-shot list context around a mutation. Row operations are
+  // matched to their target (hash, server-opened disclosure, POST URL or
+  // ?manage=<id> signal, stripped after the check). Create, delete and bulk
+  // land on the plain list redirect: the saved search/filter/sort is
+  // reapplied once on the next clients page load. Context is written only on
+  // submit, never on an ordinary entry into the section; selections are
+  // deliberately not saved, and a deleted target is never reopened.
   var contextKey = 'amnezia.clients.mutation-context';
-  var mutationActionRe = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/;
+  var rowMutationRe = /^\/clients\/([a-fA-F0-9]{16})\/(metadata|enable|disable|limits|quota(?:\/restore)?)$/;
+  var deleteMutationRe = /^\/clients\/([a-fA-F0-9]{16})\/delete$/;
+
+  function mutationContext(form) {
+    var action = attr(form, 'action') || '';
+    var match = rowMutationRe.exec(action);
+    if (match) return { kind: 'row', id: match[1] };
+    match = deleteMutationRe.exec(action);
+    if (match) return { kind: 'delete', id: match[1] };
+    if (action === '/clients') return { kind: 'create' };
+    if (action === '/clients/bulk') return { kind: 'bulk' };
+    return null;
+  }
+
   document.addEventListener('submit', function (ev) {
     if (ev.defaultPrevented || typeof sessionStorage === 'undefined') return;
-    var action = attr(ev.target, 'action') || '';
-    var match = mutationActionRe.exec(action);
-    if (!match) return;
-    try {
-      sessionStorage.setItem(contextKey, JSON.stringify({
-        id: match[1], search: search ? search.value : '', filter: filter ? filter.value : 'all',
-        sort: sortSel ? sortSel.value : 'created-desc'
-      }));
-    } catch (_) {}
+    var context = mutationContext(ev.target);
+    if (!context) return;
+    context.search = search ? search.value : '';
+    context.filter = filter ? filter.value : 'all';
+    context.sort = sortSel ? sortSel.value : 'created-desc';
+    try { sessionStorage.setItem(contextKey, JSON.stringify(context)); } catch (_) {}
   });
 
   var restoredContextId = null;
@@ -621,18 +690,54 @@
       }
     } catch (_) { signalId = null; }
   }
+  // The server echoes the roster context of a create/delete/bulk redirect as
+  // q/f/s. Apply it once, then strip it so a reload is a plain visit; the
+  // hidden form fields carry the current context into the next mutation.
+  var listContext = null;
+  if (typeof location !== 'undefined' && typeof URLSearchParams === 'function') {
+    try {
+      var listParams = new URLSearchParams(location.search || '');
+      if (listParams.has('q') || listParams.has('f') || listParams.has('s')) {
+        listContext = { q: listParams.get('q'), f: listParams.get('f'), s: listParams.get('s') };
+        listParams.delete('q');
+        listParams.delete('f');
+        listParams.delete('s');
+        var listQuery = listParams.toString();
+        if (typeof history !== 'undefined' && history.replaceState) {
+          history.replaceState(history.state, '', location.pathname + (listQuery ? '?' + listQuery : '') + location.hash);
+        }
+      }
+    } catch (_) { listContext = null; }
+  }
   restoreOnlineQuery();
+  if (listContext) {
+    if (search && listContext.q !== null) search.value = listContext.q;
+    if (filter && listContext.f !== null &&
+        Array.from(filter.options).some(function (option) { return option.value === listContext.f && !option.disabled; })) {
+      filter.value = listContext.f;
+    }
+    if (sortSel && listContext.s !== null &&
+        Array.from(sortSel.options).some(function (option) { return option.value === listContext.s; })) {
+      sortSel.value = listContext.s;
+    }
+  }
   if (typeof sessionStorage !== 'undefined') {
     try {
       var saved = JSON.parse(sessionStorage.getItem(contextKey) || 'null');
       sessionStorage.removeItem(contextKey);
-      if (saved && saved.id) {
-        var savedDetails = document.getElementById('manage-' + saved.id);
-        var postMatch = typeof location !== 'undefined' ? mutationActionRe.exec(location.pathname || '') : null;
-        var isMutationResult = location.hash === '#manage-' + saved.id ||
-          (savedDetails && (savedDetails.open || signalId === saved.id || (postMatch && postMatch[1] === saved.id)));
+      if (saved && (saved.id || saved.kind)) {
+        var kind = saved.kind || 'row';
+        var savedDetails = saved.id ? document.getElementById('manage-' + saved.id) : null;
+        var isMutationResult;
+        if (kind === 'row') {
+          var postMatch = typeof location !== 'undefined' ? rowMutationRe.exec(location.pathname || '') : null;
+          isMutationResult = location.hash === '#manage-' + saved.id ||
+            (savedDetails && (savedDetails.open || signalId === saved.id || (postMatch && postMatch[1] === saved.id)));
+        } else {
+          isMutationResult = true;
+        }
         if (isMutationResult) {
-          restoredContextId = saved.id;
+          if (kind === 'row') restoredContextId = saved.id;
           if (search) search.value = saved.search;
           if (filter && Array.from(filter.options).some(function (option) { return option.value === saved.filter && !option.disabled; })) filter.value = saved.filter;
           if (sortSel && Array.from(sortSel.options).some(function (option) { return option.value === saved.sort; })) sortSel.value = saved.sort;
@@ -664,4 +769,29 @@
     window.addEventListener('popstate', restoreNavigation);
     window.addEventListener('hashchange', restoreNavigation);
   }
+  // Every restored value (q/f/s, one-shot context, hash) is in place: record
+  // the rendered baseline before the user can edit anything.
+  captureBaselines();
+
+  /* ---------- 10. Полное имя клиента: доступно с клавиатуры и касанием ----------
+     Усечённое имя хранит полный текст в DOM. Только реально усечённая строка
+     становится фокусируемой: фокус (клавиатура) или касание раскрывает
+     наложение с полным именем, а строки, где имя помещается, не получают
+     лишнюю точку табуляции. */
+  function syncNameReveal() {
+    var names = roster ? roster.querySelectorAll('.row-name') : [];
+    Array.prototype.forEach.call(names, function (name) {
+      if (name.scrollWidth > name.clientWidth + 1) name.setAttribute('tabindex', '0');
+      else name.removeAttribute('tabindex');
+    });
+  }
+  var nameRevealTimer = null;
+  function scheduleNameReveal() {
+    if (nameRevealTimer !== null) window.clearTimeout(nameRevealTimer);
+    nameRevealTimer = window.setTimeout(syncNameReveal, 100);
+  }
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(syncNameReveal);
+  }
+  if (window.addEventListener) window.addEventListener('resize', scheduleNameReveal);
 })();

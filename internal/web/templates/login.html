@@ -16,7 +16,7 @@
     {{else if .Restored}}
     <div class="callout callout-info" role="status">{{t "login.restored_hint"}}</div>
     {{end}}
-    <form class="form" method="post" action="/login{{if .ApplyFailed}}?apply_failed=1{{else if .RestoreWarnings}}?restore_warnings=1{{else if .Restored}}?restored=1{{end}}">
+    <form class="form" method="post" action="/login{{if .ApplyFailed}}?apply_failed=1{{else if .RestoreWarnings}}?restore_warnings=1{{else if .Restored}}?restored=1{{end}}" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="field">
         <span class="field-label">{{t "field.username"}}</span>
