@@ -82,11 +82,26 @@ func TestKeysSortedCopy(t *testing.T) {
 // term with its Russian translation. Standard AWG identifiers (RX/TX, Jc,
 // S1-S4, H1-H4, HeaderProtectionKey, Endpoint, AWG) are deliberately kept.
 func TestRussianTerminologyDictionary(t *testing.T) {
-	for _, word := range []string{"Handshake", "handshake", "Upload", "Download", "Advanced", "Online", "online"} {
+	// Case-insensitive: an all-caps "ONLINE" leftover is the same mixed term
+	// as "Online". Standard AWG identifiers are checked separately below.
+	for _, word := range []string{"handshake", "upload", "download", "advanced", "online"} {
 		for _, k := range Keys(LangRU) {
-			if v := T(LangRU, k); strings.Contains(v, word) {
+			if v := T(LangRU, k); strings.Contains(strings.ToLower(v), word) {
 				t.Errorf("ru %q still mixes English %q: %q", k, word, v)
 			}
+		}
+	}
+	// The English catalog keeps the standard terms: the Russian dictionary
+	// must not be "fixed" by deleting the English vocabulary.
+	for key, token := range map[string]string{
+		"clients.status.online":      "Online",
+		"clients.col.last_handshake": "Handshake",
+		"traffic.upload":             "Upload",
+		"traffic.download":           "Download",
+		"server.advanced":            "Advanced",
+	} {
+		if v := T(LangEN, key); !strings.Contains(v, token) {
+			t.Errorf("en %q = %q lost the standard term %q", key, v, token)
 		}
 	}
 	// Client perspective: upload is the server RX direction, download is TX.
