@@ -9,10 +9,17 @@ function harness() {
   const listeners = {};
   const pageListeners = {};
   vm.runInNewContext(script, {
-    document: { addEventListener(type, fn) { pageListeners[type] = fn; } },
+    document: {
+      addEventListener(type, fn) { pageListeners[type] = fn; },
+      createElement(tag) { return { tagName: tag.toUpperCase(), className: '', textContent: '', parentNode: null }; },
+    },
     window: { addEventListener(type, fn) { listeners[type] = fn; } },
   });
-  const button = (name = '', disabled = false) => ({ tagName: 'BUTTON', type: 'submit', name, disabled, textContent: 'Apply' });
+  const button = (name = '', disabled = false) => ({
+    tagName: 'BUTTON', type: 'submit', name, disabled, textContent: 'Apply', children: [],
+    appendChild(child) { this.children.push(child); child.parentNode = this; },
+    removeChild(child) { this.children = this.children.filter((c) => c !== child); child.parentNode = null; },
+  });
   const form = (elements, optedIn = true) => ({
     elements, attrs: {}, matches: () => optedIn,
     getAttribute: () => 'Working…',
@@ -64,16 +71,23 @@ test('the second submit of a double click/Enter is prevented while the first is 
   assert.equal(h.submit(f), true);
 });
 
-test('a button with markup keeps its accessible content while pending', () => {
+test('a button with markup keeps its accessible content and appends the pending state', () => {
   const h = harness();
   const b = h.button();
-  b.children = [{ tagName: 'SPAN' }];
+  const icon = { tagName: 'SPAN' };
+  b.children = [icon];
   const f = h.form([b]);
   assert.equal(h.submit(f), false);
   assert.equal(b.disabled, true);
-  assert.equal(b.textContent, 'Apply');
+  assert.equal(b.textContent, 'Apply', 'existing content is not replaced');
+  assert.equal(b.children.length, 2);
+  const label = b.children[1];
+  assert.equal(label.tagName, 'SPAN');
+  assert.equal(label.className, 'sr-only');
+  assert.equal(label.textContent, ' Working…');
   h.restore();
   assert.equal(b.disabled, false);
+  assert.deepEqual(b.children, [icon], 'the pending label is removed, the original markup kept');
 });
 
 test('a named submitter keeps its name/value and stays enabled', () => {

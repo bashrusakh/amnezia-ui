@@ -16,16 +16,27 @@
     }
     if (ev.defaultPrevented) return;
 
+    var pendingText = form.getAttribute('data-submit-pending') || '';
     var buttons = [];
     Array.from(form.elements).forEach(function (button) {
       // Do not disable named submitters: their name/value belongs to the POST.
       if (button.tagName !== 'BUTTON' || button.type !== 'submit' || button.name || button.disabled) return;
-      // Buttons with markup (icons, screen-reader text) keep their content:
-      // overwriting textContent would drop the accessible client name.
-      var text = button.children && button.children.length ? null : button.textContent;
-      if (text !== null) button.textContent = form.getAttribute('data-submit-pending');
+      var entry = { button: button, text: null, pendingLabel: null };
+      if (button.children && button.children.length) {
+        // Buttons with markup (icons, screen-reader text) keep their content:
+        // overwriting textContent would drop the accessible client name.
+        // Append the pending state instead, so both remain available.
+        var label = document.createElement('span');
+        label.className = 'sr-only';
+        label.textContent = pendingText ? ' ' + pendingText : '';
+        button.appendChild(label);
+        entry.pendingLabel = label;
+      } else {
+        entry.text = button.textContent;
+        button.textContent = pendingText;
+      }
       button.disabled = true;
-      buttons.push({ button: button, text: text });
+      buttons.push(entry);
     });
     pending.set(form, buttons);
     form.setAttribute('aria-busy', 'true');
@@ -35,7 +46,11 @@
   window.addEventListener('pageshow', function () {
     pending.forEach(function (buttons, form) {
       buttons.forEach(function (entry) {
-        if (entry.text !== null) entry.button.textContent = entry.text;
+        if (entry.pendingLabel) {
+          if (entry.pendingLabel.parentNode === entry.button) entry.button.removeChild(entry.pendingLabel);
+        } else if (entry.text !== null) {
+          entry.button.textContent = entry.text;
+        }
         entry.button.disabled = false;
       });
       form.removeAttribute('aria-busy');
