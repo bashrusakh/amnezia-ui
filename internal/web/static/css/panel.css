@@ -913,47 +913,21 @@ dialog.modal .field { margin-top: var(--space-2); }
 
 /* ---------- Раздел Clients (Этап 3, пакет P3: ростер строк) ---------- */
 
-/* Создание — disclosure во главе композиции списка (.clients-panel, первый
-   блок над тулбаром): summary как primary-кнопка с шевроном, открытая
-   форма — ограниченный блок в потоке на общей левой кромке композиции.
-   Popover-форма ≥640px устранена по feedback live-тестирования 2026-12-08
-   («список и поле создания нового налазят друг на друга»): форма и список —
-   одна композиция, наложения нет ни на одной ширине. Открыт сервером при
-   ошибке создания или пустом списке; без JS — нативный <details>. */
-.create-client { display: block; width: min(100%, 404px); }
-.create-client > summary {
-  display: inline-flex; align-items: center; gap: 7px;
-  list-style: none;
-}
-.create-client > summary::-webkit-details-marker { display: none; }
-.create-client > summary::after {
-  content: '';
-  width: 7px; height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg) translateY(-2px);
-  transition: transform var(--transition);
-}
-.create-client[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
-.create-client[open] {
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.create-client[open] > summary { margin-bottom: 10px; }
-.create-client .form { width: 100%; }
-
-.clients-toolbar {
-  display: flex; flex-wrap: wrap; gap: 10px;
-  align-items: flex-end;
-}
-.clients-toolbar .field { flex: 1 1 190px; }
-.clients-toolbar .clients-toolbar-filter { flex: 0 1 160px; }
-.clients-toolbar .clients-toolbar-sort { flex: 0 1 180px; }
-.clients-count { color: var(--text-2); font-size: var(--type-sm); margin: 0 0 2px auto; }
-.clients-toolbar .btn { margin-bottom: 1px; }
-#export-error { margin-bottom: 0; }
+/* Создание клиента (PR2-A): нативный <dialog>. Без JS открывается через
+   :target (CSS), сервер рендерит open при ошибках создания и пустом списке.
+   В потоке, пока диалог не модальный; PR2-C добавит showModal() и фокус, и
+   тогда :modal вернёт UA-центрирование. */
+.create-dialog:not(:modal) { position: static; margin: 0; }
+.create-dialog:target { display: block; }
+/* One Cancel at a time: the anchor covers the no-JS :target form (navigating
+   away from the anchor is its native close path), the dialog-form button
+   covers the open and modal states. */
+.create-cancel-target { display: none; }
+.create-dialog:target .create-cancel-target { display: inline-flex; }
+.create-dialog:target .create-cancel-dialog { display: none; }
+/* An open dialog is displayed by its attribute even after the anchor moved
+   the fragment, so the list-title target is also honoured as a close path. */
+body:has(#clients-list-title:target) .create-dialog:not(:modal) { display: none; }
 
 /* Массовые действия: кнопки и счётчик выбранного в одной строке, удаление —
    за отдельным danger-disclosure с явным текстом последствия. */
@@ -1004,7 +978,7 @@ dialog.modal .field { margin-top: var(--space-2); }
    announcement), overlays instead of reflowing, and carries the name only:
    the note remains a separate title on the identity cell. */
 .row-name-full { display: none; }
-.row-name:focus + .row-name-full {
+.row-name-link.is-truncated:is(:focus, :active) .row-name-full {
   display: block;
   position: absolute;
   z-index: 6;
@@ -1074,12 +1048,8 @@ dialog.modal .field { margin-top: var(--space-2); }
 .qr-thumb:hover { border-color: var(--accent); text-decoration: none; }
 .qr-thumb img { width: 32px; height: 32px; }
 
-/* Управление строкой: одна раскрываемая секция на строку; блоки разделены
-   волосяными линиями (без двойных коробок), опасная зона — единственная
-   ограниченная поверхность внутри. */
-.row-manage { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 2px; }
-.row-manage > summary { color: var(--text-2); font-size: var(--type-sm); }
-.row-manage > summary:hover { color: var(--text); }
+/* Управление строкой: панель клиента; блоки разделены волосяными линиями
+   (без двойных коробок), опасная зона отделена от обычных действий. */
 .manage-body { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
 .manage-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .manage-block + .manage-block {
@@ -1112,7 +1082,6 @@ dialog.modal .field { margin-top: var(--space-2); }
   .clients-toolbar .clients-toolbar-search { flex-basis: 100%; }
   .clients-toolbar .clients-toolbar-filter,
   .clients-toolbar .clients-toolbar-sort { flex: 1 1 140px; }
-  .create-client .form { width: 100%; }
 }
 
 /* ---------- Раздел Server (Этап 4, пакет 4.2) ---------- */
@@ -1869,7 +1838,11 @@ summary.btn::-webkit-details-marker { display: none; }
 
 /* ---------- Clients: flat roster, headers carry the labels ---------- */
 .clients-panel {
-  --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px;
+  /* One order for header and rows:
+     selection → Client → Actions → Status → Handshake → Traffic → Quota.
+     The handshake track only exists as a column at ≥1360px (below that the
+     value moves under the status, so the status spans both tracks). */
+  --client-cols: 24px minmax(86px, 240px) 112px 76px 104px 140px minmax(158px, 1fr);
   /* Roster density follows the real content box: the toolbar and rows live
      inside this inline-size container, so a classic scrollbar or the 72/240px
      sidebar is part of the measured width instead of an assumed viewport. */
@@ -1878,16 +1851,19 @@ summary.btn::-webkit-details-marker { display: none; }
   display: flex; flex-direction: column; gap: 7px;
 }
 .clients-grid { min-width: 0; }
-.clients-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.clients-actions .create-client:not([open]) { width: auto; }
 .bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .clients-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
+.clients-toolbar .btn { flex: none; }
 .clients-toolbar .input { width: auto; }
-#clients-search { flex: 1 1 240px; min-width: 160px; }
-#clients-filter { flex: 0 1 150px; }
-#clients-sort { flex: 0 1 170px; }
+/* One line at desktop widths: the search absorbs the slack, the selects cap
+   their width (the native arrow clips the longest option label) instead of
+   forcing a wrap with their intrinsic option width, and nothing shrinks
+   below a readable target. */
+#clients-search { flex: 1 1 120px; min-width: 120px; }
+#clients-filter { flex: 0 1 140px; max-width: 140px; min-width: 0; }
+#clients-sort { flex: 0 1 260px; max-width: 260px; min-width: 0; }
 .clients-count {
   margin-left: auto; color: var(--text);
   font-size: var(--type-sm); white-space: nowrap;
@@ -1940,6 +1916,14 @@ summary.btn::-webkit-details-marker { display: none; }
   color: var(--text-2);
   font-size: var(--type-sm); font-weight: 600; text-transform: none; letter-spacing: normal;
 }
+/* Explicit tracks: a visually hidden handshake header must not shift the rest. */
+.roster-head .col-check { grid-column: 1; }
+.roster-head .col-client { grid-column: 2; }
+.roster-head .col-actions { grid-column: 3; }
+.roster-head .col-status { grid-column: 4; }
+.roster-head .col-handshake { grid-column: 5; }
+.roster-head .col-traffic { grid-column: 6; }
+.roster-head .col-limits { grid-column: 7; }
 .roster { list-style: none; margin: 0; padding: 0; }
 .client-row {
   position: relative;
@@ -1967,32 +1951,45 @@ summary.btn::-webkit-details-marker { display: none; }
   font-size: var(--type-body); font-weight: 600; line-height: 1.3;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The name itself is the link to the management panel: it works without JS
+   (#manage-ID is a plain hash target). The truncated name keeps its own
+   reveal behavior on keyboard focus. */
+.row-name-link { display: block; min-width: 0; color: var(--text); }
+.row-name-link .row-name { display: block; }
+.row-name-link:hover { text-decoration: none; }
+.row-name-link:hover .row-name { text-decoration: underline; }
 .row-ip {
   color: var(--text-2); font-size: var(--type-sm); line-height: 1.3;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .row-status {
-  grid-column: 3; display: flex; flex-direction: column; align-items: flex-start;
+  grid-column: 4; display: flex; flex-direction: column; align-items: flex-start;
   justify-content: center; gap: 1px;
   justify-self: start; min-width: 0;
 }
 .row-status .status { white-space: nowrap; }
 .row-handshake {
-  grid-column: 4; font-size: var(--type-sm); line-height: 1.25;
-  white-space: nowrap;
+  grid-column: 5; min-width: 0;
+  color: var(--text-2);
+  font-size: var(--type-sm); line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.row-handshake .mono { font-size: 1em; }
 .row-traffic {
-  position: relative; grid-column: 5; font-size: var(--type-sm); line-height: 1.25;
+  position: relative; grid-column: 6; font-size: var(--type-sm); line-height: 1.25;
   white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: var(--text-2);
   min-width: 0;
 }
 .traffic-disclosure { position: relative; width: 100%; }
 .traffic-disclosure > summary {
   position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  cursor: pointer;
   list-style: none; border-radius: var(--radius-sm);
-  white-space: nowrap;
+  /* The compact value is never ellipsized: the column is wide enough for the
+     usual pair at desktop widths, and a longer pair wraps (the row keeps its
+     ≤48px cap because two 13px lines still fit under the 44px minimum). */
+  white-space: normal; overflow-wrap: anywhere;
 }
 .traffic-disclosure > summary::-webkit-details-marker { display: none; }
 .traffic-disclosure > summary::after {
@@ -2020,11 +2017,11 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .traffic-disclosure[open] > .traffic-full-value { white-space: normal; }
 .row-limits {
-  grid-column: 6; display: flex; flex-direction: column;
+  grid-column: 7; display: flex; flex-direction: column;
   gap: 1px; min-width: 0; font-size: var(--type-sm); line-height: 1.25;
 }
 .limit-rate {
-  color: var(--text); font-size: 1em; line-height: 1.25;
+  color: var(--text-2); font-size: 1em; line-height: 1.25;
   font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -2063,11 +2060,13 @@ summary.btn::-webkit-details-marker { display: none; }
 .quota-disclosure[open] > .quota-full-value { white-space: normal; }
 .quota-percent {
   grid-column: 2; grid-row: 1;
-  display: block; min-width: 0; color: var(--text);
+  display: block; min-width: 0; color: var(--text-2);
   font-size: var(--type-sm); line-height: 1.25; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .quota-nums {
-  color: var(--text); font-size: var(--type-sm); line-height: 1.25;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.25;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .quota-reason { grid-column: 1 / -1; font-size: var(--type-sm); line-height: 1.25; overflow-wrap: anywhere; }
@@ -2078,75 +2077,149 @@ summary.btn::-webkit-details-marker { display: none; }
 .quota-bar-err::-webkit-progress-value { background: var(--err); }
 .quota-bar-err::-moz-progress-bar { background: var(--err); }
 .row-delivery {
-  grid-column: 7; display: flex; align-items: center;
+  grid-column: 3; display: flex; align-items: center;
   justify-content: flex-start; gap: 4px; min-width: 0;
-  padding-right: 26px;
 }
-.row-delivery .btn { padding: 2px 4px; font-size: var(--type-xs); }
-.row-delivery .mono { font-size: 1em; }
-.row-delivery form { display: flex; margin: 0; }
-.row-delete-disclosure {
-  position: relative; min-width: 0; max-width: 100%;
+/* Row actions: 24px targets with 16px icons; the client name stays in the
+   accessible name and tooltip of every icon-only control. */
+.row-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; min-height: 24px; padding: 0;
+  color: var(--text-2);
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none;
 }
-.row-delete-disclosure > summary { list-style: none; cursor: pointer; }
-.row-delete-disclosure > summary::-webkit-details-marker { display: none; }
-.row-delete-disclosure[open] > form {
-  position: static; width: auto; max-width: 100%;
-  padding: 4px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
+.row-action:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
+.row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-action svg {
+  width: var(--control-icon); height: var(--control-icon); flex: none;
+  stroke: currentColor; fill: none; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
 }
-.row-delete-disclosure > form .row-delete-confirm {
-  min-height: 28px; max-width: 100%;
-  white-space: normal; overflow-wrap: anywhere;
+.row-delivery form { margin: 0; }
+
+/* ⋯ menu: a native disclosure, so it opens and closes without JS. The body
+   leaves the flow: an open menu never changes the row height. */
+.row-actions-menu { position: relative; }
+.row-actions-menu > summary { list-style: none; cursor: pointer; }
+.row-actions-menu > summary::-webkit-details-marker { display: none; }
+.row-actions-menu[open] { z-index: 30; }
+.row-actions-menu[open] > summary { color: var(--text); background: var(--surface-2); }
+.row-actions-menu-body {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
+  display: flex; flex-direction: column;
+  min-width: 190px; max-width: min(260px, calc(100vw - 32px));
+  padding: 4px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 18%, transparent);
 }
+.row-actions-menu-body form { margin: 0; }
+.row-actions-item {
+  display: flex; align-items: center; width: 100%; min-height: 32px;
+  padding: 0 10px;
+  border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text);
+  font: inherit; font-size: var(--type-body); text-align: left;
+  white-space: nowrap; cursor: pointer;
+}
+.row-actions-item:hover { background: var(--surface-2); text-decoration: none; }
+.row-actions-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row-actions-danger { color: var(--err); }
+.row-actions-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .row-delete {
   min-width: 24px; min-height: 24px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
 .row-delete .ic { width: var(--control-icon); height: var(--control-icon); }
-.qr-thumb {
-  padding: 0; min-width: 24px; min-height: 24px;
-  display: inline-flex; align-items: center; justify-content: center;
+/* Client management panel: a right-side drawer ≥768px and an in-flow block
+   in the mobile card. Without JS it opens by :target (#manage-ID); .is-open
+   is rendered by the server when a management form re-renders with errors. */
+.manage-panel {
+  --manage-pad: 28px;
+  --manage-sidebar: var(--sidebar-w);
+  display: none;
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
 }
-.qr-thumb img { width: 22px; height: 22px; }
-.row-manage { margin: 0; border: 0; padding: 0; }
-.row-manage > summary {
-  position: absolute; top: 0; right: 8px;
-  width: 24px; height: 46px;
-  display: inline-flex; align-items: center; justify-content: center;
-  gap: 3px; padding: 0;
-  color: var(--text-2); font-size: var(--type-sm); cursor: pointer;
+.manage-panel:target,
+.manage-panel.is-open { display: flex; flex-direction: column; }
+/* One close affordance: leaving #manage-ID hides a :target panel, and the
+   list-title hash also dismisses a panel the server opened on errors. */
+body:has(#clients-list-title:target) .manage-panel.is-open { display: none; }
+.client-row:has(.manage-panel:target),
+body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open) { background: var(--surface-2); }
+@media (min-width: 768px) {
+  .manage-panel {
+    position: fixed; top: 0; bottom: 0; z-index: 40;
+    /* The right edge follows the centered content column, not the viewport
+       edge on ultra-wide screens: rail + (viewport − rail − content)/2 + pad. */
+    right: calc(max(0px, (100% - var(--manage-sidebar) - var(--content-max)) / 2) + var(--manage-pad));
+    width: min(400px, calc(100% - 16px));
+    border-left: 1px solid var(--border);
+    box-shadow: -12px 0 32px color-mix(in srgb, var(--text) 18%, transparent);
+  }
 }
-.row-manage > summary::-webkit-details-marker { display: none; }
-.row-manage > summary::after { content: none; }
-.row-manage[open] > summary { color: var(--text); }
-.manage-mark {
-  width: 6px; height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+@media (min-width: 768px) and (max-width: 1023px) {
+  .manage-panel { --manage-sidebar: 72px; }
 }
-.row-manage[open] .manage-mark { transform: rotate(225deg); }
-.manage-label { display: none; }
-.manage-delete { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 8px; }
-.manage-delete .row-delete { gap: 6px; padding: 4px 8px; min-height: 28px; }
-.manage-delete .row-delete-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-@media (min-width: 1200px) {
-  .clients-panel { --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 214px; }
-  .row-delivery { padding-right: 98px; }
-  .row-manage > summary { width: 94px; }
-  .manage-label { display: inline; }
+@media (max-width: 1100px) {
+  .manage-panel { --manage-pad: 22px; }
 }
+@media (max-width: 767px) {
+  .manage-panel { margin-top: 6px; border-top: 1px solid var(--border); }
+}
+.manage-panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.manage-panel-title {
+  min-width: 0; margin: 0;
+  font-size: var(--type-section); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.manage-panel-close { flex: none; }
+.manage-panel-close svg {
+  width: var(--control-icon); height: var(--control-icon);
+  stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round;
+}
+
+/* Below 1360px the handshake column disappears: its one DOM cell moves to a
+   second line under the status (which spans the freed track), so the value is
+   never duplicated for AT. The header cell stays in the accessibility tree but
+   is visually hidden. */
+@media (min-width: 768px) and (max-width: 1359px) {
+  .row-summary { grid-template-rows: auto auto; }
+  .row-check, .row-identity, .row-delivery, .row-traffic, .row-limits { grid-row: 1 / span 2; }
+  .row-status {
+    grid-column: 4 / span 2; grid-row: 1;
+    flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 1px 8px;
+  }
+  .row-handshake { grid-column: 4 / span 2; grid-row: 2; }
+  .roster-head .col-status { grid-column: 4 / span 2; }
+  .roster-head .col-handshake {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+
 .manage-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px 14px;
-  padding: 8px 0 6px;
-  border-top: 1px solid var(--border);
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .manage-block { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.manage-block + .manage-block { border-top: 0; padding-top: 0; }
+.manage-body > .manage-block + .manage-block {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
 /* P4 hierarchy (AWG-VIS-003), the same scale as Settings: the block h3 is the
    only 16px level, labels and controls are primary information (13/14px),
    hints and facts stay secondary (12px). */
@@ -2166,20 +2239,25 @@ summary.btn::-webkit-details-marker { display: none; }
 .manage-block .form + .form { margin-top: 8px; }
 .manage-block .field { gap: 4px; }
 .manage-block .input { font-size: var(--type-body); }
+/* Numeric management fields keep Inter and align digits without the mono face. */
+.input-numeric { font-variant-numeric: tabular-nums; }
 .manage-block .field-label { font-size: var(--type-sm); }
 .manage-block .field-hint { font-size: var(--type-xs); line-height: 1.4; }
 .manage-block .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }
 .manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 .manage-facts { gap: 3px 10px; font-size: var(--type-xs); }
 .manage-facts .field-hint { display: block; margin-top: 1px; }
-@media (min-width: 1024px) {
-  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .manage-facts-block { grid-column: 1 / -1; }
-}
-@media (min-width: 1440px) {
-  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .manage-facts-block { grid-column: auto; }
-}
+
+/* Danger zone: separated from the ordinary configuration sections by the
+   shared section rule; its controls are destructive and never mixed with them. */
+.delete-disclosure { min-width: 0; max-width: 100%; }
+.delete-disclosure > summary { list-style: none; cursor: pointer; }
+.delete-disclosure > summary::-webkit-details-marker { display: none; }
+.delete-disclosure[open] > summary { margin-bottom: 2px; }
+.delete-disclosure .field-hint { display: block; margin: 4px 0 8px; }
+.delete-disclosure .btn + .btn { margin-left: 4px; }
+.row-delete-confirm { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.delete-dialog h3 { overflow-wrap: anywhere; }
 
 /* ---------- Server: readiness chips, compact basic/advanced/HPK ---------- */
 .server-head {
@@ -2358,7 +2436,6 @@ summary.btn::-webkit-details-marker { display: none; }
   .server-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-status-strip { gap: 3px 10px; }
   .dash-strip-when { margin-left: 0; }
-  .create-client .form { width: 100%; }
   .hpk-row { grid-template-columns: minmax(0, 1fr); }
   .mon-strip { gap: 3px 12px; }
   .mon-strip-fresh { margin-left: 0; }
@@ -2371,9 +2448,9 @@ summary.btn::-webkit-details-marker { display: none; }
     grid-template-columns: 24px minmax(0, 1fr) auto;
     grid-template-areas:
       'check identity status'
-      '. handshake traffic'
-      '. limits limits'
-      '. actions actions';
+      '. actions handshake'
+      '. traffic traffic'
+      '. limits limits';
     gap: 3px 8px;
     align-items: start;
   }
@@ -2381,42 +2458,41 @@ summary.btn::-webkit-details-marker { display: none; }
   .row-identity { grid-area: identity; }
   .row-status { grid-area: status; align-self: center; }
   .row-handshake { grid-area: handshake; }
-  /* Keep the compact summary bounded; an open disclosure stays in card flow. */
-  .row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }
+  /* The summary may use the whole card width and wraps instead of clipping;
+     an open disclosure stays in card flow. */
+  .row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }
   .traffic-disclosure[open] {
     max-width: none;
   }
   .row-limits {
     grid-area: limits; flex-direction: row; flex-wrap: wrap;
     align-items: flex-start; gap: 2px 10px;
+    padding-right: 0;
   }
   .row-quota { flex: 1 1 140px; }
-  .row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }
-  .row-delivery .btn {
-    min-width: 44px; min-height: 44px;
-    padding: 4px 6px;
+  .row-delivery { grid-area: actions; flex-wrap: wrap; position: relative; }
+  .row-delivery .row-action { min-width: 44px; min-height: 44px; }
+  /* The ⋯ popover is anchored to the actions cell, not to its icon: in a
+     wrapped card row the icon can sit at the left edge, where a 190px popover
+     would leave the viewport. Right-aligned to the cell it stays inside the
+     viewport from 320px up, and the body is clamped to the viewport minus the
+     page gutters. */
+  .row-actions-menu { position: static; }
+  .row-actions-menu-body {
+    left: auto; right: 0; top: calc(100% + 4px);
+    min-width: 0; width: max-content;
+    max-width: min(260px, calc(100vw - 32px));
   }
-  .qr-thumb {
-    min-width: 44px; min-height: 44px;
-    display: inline-flex; align-items: center; justify-content: center;
-  }
-  .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
-  .manage-delete .row-delete { min-width: 44px; min-height: 44px; }
+  .row-actions-item { min-height: 44px; }
+  .manage-zone .row-delete { min-width: 44px; min-height: 44px; }
+  .delete-disclosure .row-delete-confirm,
+  .delete-dialog .btn { min-height: 44px; }
   #clients-search { flex: 1 0 100%; min-width: 0; }
   #clients-filter { flex: 1 1 130px; min-width: 0; }
   /* The longest sort label («Дата создания: новые → старые», 195px) needs
      ~230px with the select padding and arrow: a 280px basis keeps it readable
      and, when the row cannot fit it, flex-wrap gives the sort its own line. */
   #clients-sort { flex: 1 1 280px; min-width: 0; }
-  .qr-thumb img { width: 24px; height: 24px; }
-  .row-manage > summary {
-    position: static; width: auto; height: auto;
-    min-height: 24px;
-    padding: 5px 0 1px; justify-content: flex-start;
-    font-size: var(--type-sm);
-  }
-  .manage-label { display: inline; }
-  .manage-body { grid-template-columns: minmax(0, 1fr); }
 }
 /* Clients: the compact single-row roster now extends down to 768px (user
    decision: density over touch-target comfort in the 768–860 band). The 860
@@ -2426,36 +2502,37 @@ summary.btn::-webkit-details-marker { display: none; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
   .page-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
   .server-chips { grid-column: 1; grid-row: auto; justify-content: flex-start; gap: 4px; }
-  .clients-toolbar { gap: 6px; }
+  .clients-toolbar { gap: 4px; }
   #clients-search { flex-basis: 100%; }
   #clients-filter { flex: 1 1 130px; }
   #clients-sort { flex: 1 1 280px; }
+  #clients-filter, #clients-sort { max-width: none; }
   .clients-count { margin-left: 0; }
 }
 /* 768–860px: the ≥861 compact row with tighter columns inside the 72px
    icon-rail content box. Fixed tracks carry what must not truncate (checkbox,
-   status badges incl. dot, the 12px "HANDSHAKE" header, action buttons);
-   numeric cells keep ellipsis + the existing traffic/quota disclosures and the
-   manage body for full values. 3px column gap: min tracks sum to 637px, the
-   content box at 768px even with a classic scrollbar. */
+   action targets, status badges incl. dot, the handshake value); the traffic
+   track keeps the full ↑/↓ pair readable (it wraps instead of ellipsizing) and
+   the quota cell keeps its disclosures and the manage panel for full values.
+   3px column gap: min tracks sum to 631px, the content box at 768px even with
+   a classic scrollbar. */
 @media (min-width: 768px) and (max-width: 860px) {
-  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }
+  .clients-panel { --client-cols: 24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr); }
   .roster-head { gap: 0 3px; }
   .row-summary { gap: 0 3px; }
   .row-delivery { gap: 3px; }
   .row-handshake { overflow: hidden; text-overflow: ellipsis; }
   .traffic-disclosure > summary { padding-right: 8px; }
 }
-/* Above 860px the roomy tracks need 748px (24+86+76+82+112+158+156 + 6×9).
+/* Above 860px the roomy tracks need 754px (24+86+112+76+104+140+158 + 6×9).
    The content box is only 745px at 861 (72px rail) and 740px at 1024 (240px
-   sidebar), so the last track stuck out by 3/8px even though the page itself
-   did not scroll. Reuse the 768–860 track budget whenever the measured
-   container is narrower than the roomy minimum; the fr tracks absorb the
-   rest. The 9px gap stays: 619+54=673px still fits a classic scrollbar. */
+   sidebar), so the measured container stays the authority: reuse the 768–860
+   track budget whenever it is narrower than the roomy minimum so the fr
+   tracks absorb the rest. */
 @media (min-width: 768px) {
-  @container roster (max-width: 747px) {
+  @container roster (max-width: 753px) {
     .roster-head, .row-summary {
-      --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px;
+      --client-cols: 24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr);
     }
   }
 }
@@ -2531,7 +2608,7 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
    контейнеры вне списка рамку не теряют. */
 .mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,
 .diag-details, .server-basic, .adv-details,
-.create-client[open], .danger-zone,
+.danger-zone,
 .settings-page .settings-restore {
   border: 0;
 }
