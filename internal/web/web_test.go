@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -4864,7 +4866,8 @@ func TestTemplateKeysExist(t *testing.T) {
 	}
 }
 
-// TestPaletteHexes — точные hex обеих палитр ТЗ §9.2 присутствуют в CSS.
+// TestPaletteHexes — точные hex обеих палитр контракта (docs/ui-presentation-
+// contract.md §4) присутствуют в CSS.
 func TestPaletteHexes(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -4872,12 +4875,12 @@ func TestPaletteHexes(t *testing.T) {
 	}
 	css := strings.ToLower(string(raw))
 	dark := []string{
-		"#0a0a0f", "#12121a", "#1e1e2a", "#2a2a3a",
-		"#c8c8d0", "#a0a0b0", "#6366f1", "#7c7ff7", "#8b5cf6",
+		"#0b1020", "#111a2c", "#18243a", "#2c3d58",
+		"#e6ecf5", "#9fb0c8", "#60a5fa",
 	}
 	light := []string{
-		"#f5f7fb", "#ffffff", "#eef3f8", "#111827",
-		"#64748b", "#d9e2ec", "#2563eb",
+		"#edf2f8", "#ffffff", "#f3f6fb", "#d5dfeb",
+		"#111827", "#566479", "#2563eb",
 	}
 	for _, hex := range append(append([]string{}, dark...), light...) {
 		if !strings.Contains(css, hex) {
@@ -5631,7 +5634,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster {", ".client-row {", ".row-summary {",
 		"--client-cols:", "grid-template-columns: var(--client-cols);",
-		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px; line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  min-width: 0;\n}",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: var(--type-sm); line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  min-width: 0;\n}",
 		".traffic-disclosure[open] {",
 		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
 		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
@@ -5647,7 +5650,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
 		".create-client > summary", ".bulk-danger-body {",
 		// WCAG 2.2 compact targets.
-		".btn-sm { min-height: 24px;",
+		".btn-sm { min-height: var(--control-sm);",
 		".row-check {", "min-width: 24px; min-height: 24px;",
 		".bulk-check {", "min-height: 24px; cursor: pointer;",
 		".ack-row { min-height: 24px; padding-block: 2px;",
@@ -5656,20 +5659,18 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".adv-summary { min-height: 24px;",
 		".flash-close {", ".qr-thumb {",
 		".row-delivery .btn {", "min-width: 24px; min-height: 24px;",
-		// Contrast token choices for labels on --bg/--surface-2.
+		// Secondary labels share one AA owner token (--text-2); primary labels
+		// keep --text. The numeric AA check for --text-2 is at the end.
 		".btn-ghost { color: var(--text); }",
 		".nav-item { color: var(--text); }",
-		".who { color: var(--text); }",
-		".sub, .page-lede { color: var(--text); }",
-		".state-note { color: var(--text); }",
-		".hint, .stub-note { color: var(--text); }",
-		".system-hint { color: var(--text); }",
-		".system-facts dt, .manage-facts dt { color: var(--text); }",
-		".clients-panel .row-manage > summary { color: var(--text); }",
-		".clients-panel .field-hint { color: var(--text); }",
-		".ack-block .field-hint { color: var(--text); }",
-		".hpk-risk .field-hint { color: var(--text); }",
-		".settings-restore .field-hint { color: var(--text); }",
+		".who {\n  color: var(--text-2);",
+		".sub, .page-lede {\n  grid-column: 1;\n  color: var(--text-2);",
+		".stub-note, .state-note {\n  color: var(--text-2);",
+		".hint { color: var(--text-2); font-size: var(--type-sm); margin-top: 8px; }",
+		".system-hint { color: var(--text-2); font-size: var(--type-sm); }",
+		".kv dt { color: var(--text-2); font-size: var(--type-sm); }",
+		".row-manage > summary { color: var(--text-2); font-size: var(--type-sm); }",
+		".field-hint { font-size: var(--type-sm); color: var(--text-2); line-height: 1.4; }",
 		// 768–860px: компактная строка с уплотнённым ростером — блок и его
 		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
 		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
@@ -5736,6 +5737,171 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks the readable-sort rule %q", want)
+		}
+	}
+
+	// The secondary token now carries roster hints, facts and summary labels;
+	// both text tokens must keep their contrast on every surface, in both
+	// themes (contract §9).
+	assertTextContrastAA(t, css)
+}
+
+// themeTokenBlock slices one theme's token block out of panel.css.
+func themeTokenBlock(t *testing.T, css, start, end string) string {
+	t.Helper()
+	i := strings.Index(css, start)
+	if i < 0 {
+		t.Fatalf("panel.css lacks theme block %q", start)
+	}
+	block := css[i:]
+	if end != "" {
+		j := strings.Index(block[len(start):], end)
+		if j < 0 {
+			t.Fatalf("panel.css lacks theme block end %q", end)
+		}
+		block = block[:len(start)+j]
+	}
+	return block
+}
+
+// cssHexToken reads one #rrggbb token value from a theme block.
+func cssHexToken(t *testing.T, block, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `:\s*(#[0-9a-fA-F]{6})`)
+	m := re.FindStringSubmatch(block)
+	if m == nil {
+		t.Fatalf("theme block lacks --%s with a hex value", name)
+	}
+	return m[1]
+}
+
+// contrastRatio is the WCAG relative-luminance contrast between two hexes.
+func contrastRatio(a, b string) float64 {
+	lum := func(hex string) float64 {
+		hex = strings.TrimPrefix(hex, "#")
+		var rgb [3]float64
+		for i := range rgb {
+			v, err := strconv.ParseUint(hex[i*2:i*2+2], 16, 8)
+			if err != nil {
+				return -1
+			}
+			s := float64(v) / 255
+			if s <= 0.04045 {
+				rgb[i] = s / 12.92
+			} else {
+				rgb[i] = math.Pow((s+0.055)/1.055, 2.4)
+			}
+		}
+		return 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2]
+	}
+	la, lb := lum(a), lum(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+// assertTextContrastAA checks the text tokens against every surface they sit
+// on in both themes: secondary text needs AA 4.5:1, primary text keeps AAA
+// 7:1 (contract §9).
+func assertTextContrastAA(t *testing.T, css string) {
+	t.Helper()
+	for _, theme := range []struct{ name, start, end string }{
+		{"light", ":root,\n[data-theme='light'] {", "[data-theme='dark'] {"},
+		{"dark", "[data-theme='dark'] {", "@media (prefers-color-scheme: dark)"},
+	} {
+		block := themeTokenBlock(t, css, theme.start, theme.end)
+		primary := cssHexToken(t, block, "text")
+		secondary := cssHexToken(t, block, "text-2")
+		for _, surface := range []string{"bg", "surface", "surface-2"} {
+			bg := cssHexToken(t, block, surface)
+			if got := contrastRatio(secondary, bg); got < 4.5 {
+				t.Errorf("%s theme: --text-2 %s on --%s (%s) is %.2f:1, below AA 4.5:1",
+					theme.name, secondary, surface, bg, got)
+			}
+			if got := contrastRatio(primary, bg); got < 7 {
+				t.Errorf("%s theme: --text %s on --%s (%s) is %.2f:1, below AAA 7:1",
+					theme.name, primary, surface, bg, got)
+			}
+		}
+	}
+}
+
+// cssTokenValue reads one arbitrary token value from a block.
+func cssTokenValue(t *testing.T, block, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `:\s*([^;]+);`)
+	m := re.FindStringSubmatch(block)
+	if m == nil {
+		t.Fatalf("block lacks --%s", name)
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// TestPanelDesignTokens pins the contract §4 tokens to their owning blocks:
+// each theme carries the exact palette (system mirrors dark), and the shared
+// block keeps the 24/16/14/13 type scale and 24/32/40 control geometry.
+// TestPaletteHexes only proves a hex exists somewhere in the file; this test
+// proves every theme block maps each token to the right value.
+func TestPanelDesignTokens(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	lightPalette := [][2]string{
+		{"bg", "#edf2f8"}, {"surface", "#ffffff"}, {"surface-2", "#f3f6fb"},
+		{"border", "#d5dfeb"}, {"text", "#111827"}, {"text-2", "#566479"},
+		{"accent", "#2563eb"},
+	}
+	darkPalette := [][2]string{
+		{"bg", "#0b1020"}, {"surface", "#111a2c"}, {"surface-2", "#18243a"},
+		{"border", "#2c3d58"}, {"text", "#e6ecf5"}, {"text-2", "#9fb0c8"},
+		{"accent", "#60a5fa"},
+	}
+	for _, theme := range []struct {
+		name       string
+		start, end string
+		want       [][2]string
+	}{
+		{"light", ":root,\n[data-theme='light'] {", "[data-theme='dark'] {", lightPalette},
+		{"dark", "[data-theme='dark'] {", "@media (prefers-color-scheme: dark)", darkPalette},
+		// The system theme follows prefers-color-scheme without JS and must
+		// stay a twin of the dark block.
+		{"system", "[data-theme='system'] {", "/* ---------- Общие значения", darkPalette},
+	} {
+		t.Run(theme.name, func(t *testing.T) {
+			block := themeTokenBlock(t, css, theme.start, theme.end)
+			for _, token := range theme.want {
+				if got := cssHexToken(t, block, token[0]); got != token[1] {
+					t.Errorf("%s theme: --%s is %s, want %s", theme.name, token[0], got, token[1])
+				}
+			}
+		})
+	}
+
+	// The type scale lives in the root/light block (themes do not override
+	// it); control geometry lives in the shared :root block.
+	typeBlock := themeTokenBlock(t, css, ":root,\n[data-theme='light'] {", "[data-theme='dark'] {")
+	for _, token := range [][2]string{
+		{"type-page", "24px"}, {"type-section", "16px"},
+		{"type-body", "14px"}, {"type-sm", "13px"},
+		{"type-xs", "var(--type-sm)"},
+	} {
+		if got := cssTokenValue(t, typeBlock, token[0]); got != token[1] {
+			t.Errorf("panel.css --%s is %q, want %q", token[0], got, token[1])
+		}
+	}
+
+	shared := themeTokenBlock(t, css, ":root {", "/* ---------- База ----------")
+	for _, token := range [][2]string{
+		{"control-sm", "24px"}, {"control-md", "32px"}, {"control-lg", "40px"},
+		{"control-icon", "16px"}, {"control-radius", "10px"},
+		{"table-row", "44px"},
+	} {
+		if got := cssTokenValue(t, shared, token[0]); got != token[1] {
+			t.Errorf("shared --%s is %q, want %q", token[0], got, token[1])
 		}
 	}
 }
@@ -5989,7 +6155,7 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 		".manage-block .input { font-size: var(--type-body); }",
 		".manage-block .btn { min-height: 32px;",
 		".row-delete {",
-		".row-delete .ic { width: 14px; height: 14px; }",
+		".row-delete .ic { width: var(--control-icon); height: var(--control-icon); }",
 		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
 		".quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }",
 		".quota-bar-err::-moz-progress-bar { background: var(--err); }",
@@ -6017,21 +6183,21 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".roster-head {\n  display: grid;\n  grid-template-columns: var(--client-cols);\n  gap: 0 9px;\n  padding: 5px 0;",
 		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
 		".row-handshake .mono { font-size: 1em; }",
-		".row-delivery .mono { font-size: max(12px, 1em); }",
-		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
-		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
+		".row-delivery .mono { font-size: 1em; }",
+		".row-traffic {\n  position: relative; grid-column: 5; font-size: var(--type-sm);",
+		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: var(--type-sm);",
 		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",
 		".quota-percent {\n  grid-column: 2; grid-row: 1;",
 		".quota-bar { grid-column: 1 / -1;",
 		".limit-rate {\n  color: var(--text); font-size: 1em;",
-		".quota-nums {\n  color: var(--text); font-size: 11px;",
-		".dash-strip-label {\n  color: var(--text-2); font-size: 11px;",
-		".dash-strip-value {\n  font-size: 12px; font-weight: 600;",
+		".quota-nums {\n  color: var(--text); font-size: var(--type-sm);",
+		".dash-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
+		".dash-strip-value {\n  font-size: var(--type-sm); font-weight: 600;",
 		".dash-status-strip .mono { font-size: 1em; }",
-		".dash-strip-rates .mono { white-space: nowrap; font-size: 12px; }",
-		".dash-strip-when .mono {\n  font-size: 12px;",
-		".mon-strip-label {\n  color: var(--text-2); font-size: 10.5px;",
-		".mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }",
+		".dash-strip-rates .mono { white-space: nowrap; font-size: var(--type-sm); }",
+		".dash-strip-when .mono {\n  font-size: var(--type-sm);",
+		".mon-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
+		".mon-strip-rates .mono { font-size: var(--type-sm); white-space: nowrap; }",
 		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
 	} {
 		if !strings.Contains(css, want) {
@@ -6071,7 +6237,7 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 		"@media (max-width: 639px) {\n  .dash-metrics-grid { grid-template-columns: minmax(0, 1fr); }\n  .dash-metric-card--network { grid-column: auto; }\n}",
 		".dash-disk-meter {\n  display: block; flex: none; width: 40px; height: 6px;",
 		".dash-net-rate { white-space: nowrap; }",
-		"@media (min-width: 1000px) and (max-width: 1199px) {\n  .dash-metric-value-net { font-size: 14px; }\n}",
+		"@media (min-width: 1000px) and (max-width: 1199px) {\n  .dash-metric-value-net { font-size: var(--type-body); }\n}",
 		".dash-chart-bar.is-zero { height: 1px; }",
 		".dash-metric-card--cpu .dash-metric-icon { color: var(--accent); }",
 		".dash-metric-card--ram .dash-metric-icon { color: var(--ok); }",
@@ -6175,15 +6341,15 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 			t.Errorf("dashboard metrics CSS must not contain %q", gone)
 		}
 	}
-	if !strings.Contains(ruleFor(".dash-metric-value"), "font-size: 20px;") {
-		t.Error("CPU/RAM values must use the 20px scale")
+	if !strings.Contains(ruleFor(".dash-metric-value"), "font-size: var(--type-metric);") {
+		t.Error("CPU/RAM values must use the metric scale")
 	}
-	if !strings.Contains(ruleFor(".dash-metric-value-net"), "font-size: 16px;") {
-		t.Error("network value must use the 16px scale")
+	if !strings.Contains(ruleFor(".dash-metric-value-net"), "font-size: var(--type-section);") {
+		t.Error("network value must use the section scale")
 	}
 	for _, selector := range []string{".dash-metrics-title", ".dash-metric-label", ".dash-metric-avg", ".dash-chart-dir"} {
-		if !strings.Contains(ruleFor(selector), "font-size: 12px;") {
-			t.Errorf("%s must use the 12px scale", selector)
+		if !strings.Contains(ruleFor(selector), "font-size: var(--type-sm);") {
+			t.Errorf("%s must use the secondary scale", selector)
 		}
 	}
 }
@@ -6207,7 +6373,7 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".hpk-row {",
 		".hpk-form {",
 		"grid-template-columns: repeat(4, max-content);",
-		"font-size: 12px; line-height: 1;",
+		"font-size: var(--type-sm); line-height: 1;",
 		"min-height: 24px; padding-inline: 0;",
 		".form-group {",
 		".group-legend {",
@@ -6312,15 +6478,15 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
-// sharedTypeScaleSelectors returns the selector text of every rule after the
-// shared --type-* token block that sets a font size from that scale. That late
-// block used to flatten component hierarchies back to one 12px size, so the
-// hierarchy guards assert their owner selectors never reappear there.
+// sharedTypeScaleSelectors returns the selector text of every rule in the
+// shared type-roles block that sets a font size from the --type-* scale. That
+// late block used to flatten component hierarchies back to one 12px size, so
+// the hierarchy guards assert their owner selectors never reappear there.
 func sharedTypeScaleSelectors(t *testing.T, css string) []string {
 	t.Helper()
-	at := strings.Index(css, "--type-xs: 12px;")
+	at := strings.Index(css, "/* Shared type roles")
 	if at < 0 {
-		t.Fatal("shared --type-* token block missing from panel.css")
+		t.Fatal("shared type-roles block missing from panel.css")
 	}
 	css = css[at:]
 	for {
@@ -6437,8 +6603,8 @@ func TestPanelCSSTypographyRoles(t *testing.T) {
 		t.Error("panel.css must not force uppercase on headings or labels")
 	}
 	for _, want := range []string{
-		".system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }",
-		".mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
+		".system-edit { font-size: var(--type-sm); white-space: nowrap; font-family: var(--font-sans); }",
+		".mon-strip-value { font-size: var(--type-sm); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
 		"font-variant-numeric: tabular-nums;\n  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
 	} {
 		if !strings.Contains(css, want) {
