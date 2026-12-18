@@ -935,6 +935,10 @@ dialog.modal .field { margin-top: var(--space-2); }
   font-size: var(--type-metric); font-weight: 600; line-height: 1.1;
   color: var(--text-2); margin: 2px 0 0;
 }
+/* Minimal pages (sign-in, setup, error) use the large control (UIC-02):
+   one 40px size for fields and the full-width commit action. */
+.auth-card .input,
+.auth-card .btn-block { min-height: var(--control-lg); }
 
 /* ---------- Иконки: локальные SVG через mask (наследуют цвет) ---------- */
 .ic {
@@ -1977,6 +1981,13 @@ summary.btn::-webkit-details-marker { display: none; }
 #clients-search { flex: 1 1 120px; min-width: 120px; }
 #clients-filter { flex: 0 1 140px; max-width: 140px; min-width: 0; }
 #clients-sort { flex: 0 1 260px; max-width: 260px; min-width: 0; }
+/* The one-line toolbar has slack at ≥1280px: cap the search so the
+   «Создать клиента» → search center distance stays ≤380px at 1440.
+   A 360px cap never binds there (the search is ~306px); 270px is the
+   widest round cap that meets the 380px threshold (378.5px). */
+@media (min-width: 1280px) {
+  #clients-search { max-width: 270px; }
+}
 .clients-count {
   margin-left: auto; color: var(--text);
   font-size: var(--type-sm); white-space: nowrap;
@@ -2534,6 +2545,16 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   color: var(--text); white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* ≥768px: label above the clock keeps the header in one row
+   (h1 → time → refresh) and the h1→refresh center distance ≤300px
+   (329px with the label inline). 1.15 line-height keeps the header
+   at its 30px height. */
+@media (min-width: 768px) {
+  .mon-updated {
+    flex-direction: column; align-items: flex-start;
+    gap: 0; line-height: 1.15;
+  }
+}
 .mon-strip {
   display: flex; flex-wrap: wrap; align-items: center;
   gap: var(--space-1) var(--space-3);
@@ -2688,6 +2709,11 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   }
   .row-actions-item { min-height: 44px; }
   .manage-zone .row-delete { min-width: 44px; min-height: 44px; }
+  /* Touch targets: the toolbar export, the bulk-delete disclosure and the
+     dialog opener reach 44×44 on phones; their text stays centered. */
+  .clients-toolbar a[data-export='zip'],
+  .bulk-danger > summary,
+  .manage-zone .delete-dialog-open { min-width: 44px; min-height: 44px; }
   .delete-disclosure .row-delete-confirm,
   .delete-dialog .btn { min-height: 44px; }
   #clients-search { flex: 1 0 100%; min-width: 0; }
