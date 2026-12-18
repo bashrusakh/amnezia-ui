@@ -438,7 +438,12 @@ func TestPagesRender(t *testing.T) {
 			`action="/settings/lang"`, `name="lang"`, `value="en"`,
 			"0.2.0", "1.0.20261101", "Пароль слишком простой.",
 			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
-			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
+			// PR3-B: the password summary now pairs the login with the
+			// "Change password…" affordance; the disclosure still opens on
+			// errors (settings.password_open is no longer the visible label).
+			`<summary class="settings-password-summary">`,
+			`<span class="settings-password-open">` + i18n.T(i18n.LangRU, "settings.password_change") + `</span>`,
+			`<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
 			`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			// Форма настроек мониторинга (контракт §14).
@@ -3203,18 +3208,45 @@ func TestSettingsMonitoringForm(t *testing.T) {
 		}
 		form := extractForm(t, sb.String(), "/settings/monitoring")
 		mustContain(t, "settings/mon-errors", form, []string{
+			// Ошибочное поле: hint-id остаётся первым в aria-describedby,
+			// err-id дописывается к нему, aria-invalid относится к тому же input.
 			`name="online_threshold_seconds" value="" autocomplete="off" required` +
-				` aria-invalid="true" aria-describedby="err-mon-online"`,
-			`id="err-mon-online"`,
+				` aria-describedby="hint-mon-online err-mon-online" aria-invalid="true"`,
+			`id="hint-mon-online"`, `id="err-mon-online"`,
 			i18n.T(i18n.LangRU, "err.required"),
-			`name="metrics_retention_hours" value="99999"`,
+			// Второе ошибочное поле следует тому же порядку и сохраняет echo.
+			`name="metrics_retention_hours" value="99999" autocomplete="off" required` +
+				` aria-describedby="hint-mon-metrics-ret err-mon-metrics-ret" aria-invalid="true"`,
 			`id="err-mon-metrics-ret"`,
 			i18n.T(i18n.LangRU, "err.form"),
-			`name="metrics_max_points" value="50000"`, // валидный echo без ошибки
+			// Валидные поля: echo сохранён, hint остаётся связанным, invalid нет.
+			`name="metrics_max_points" value="50000" autocomplete="off" required` +
+				` aria-describedby="hint-mon-metrics-points"`,
+			`name="events_retention_hours" value="720" autocomplete="off" required` +
+				` aria-describedby="hint-mon-events-ret"`,
+			`name="events_max_items" value="5000" autocomplete="off" required` +
+				` aria-describedby="hint-mon-events-max"`,
 			i18n.T(i18n.LangRU, "settings.mon_online_hint"),
 		})
-		if strings.Contains(form, "err-mon-events-ret") {
-			t.Error("errors must not render for valid fields")
+		// Ошибка и hint связаны именно с ошибочными полями; валидные поля не
+		// получают aria-invalid и err-id.
+		for field, want := range map[string]string{
+			"online_threshold_seconds": "true",
+			"metrics_retention_hours":  "true",
+			"metrics_max_points":       "",
+			"events_retention_hours":   "",
+			"events_max_items":         "",
+		} {
+			if got := tagAttr(t, form, `name="`+field+`"`, "aria-invalid"); got != want {
+				t.Errorf("%s aria-invalid = %q, want %q", field, got, want)
+			}
+		}
+		for _, id := range []string{
+			"err-mon-metrics-points", "err-mon-events-ret", "err-mon-events-max",
+		} {
+			if strings.Contains(form, `id="`+id+`"`) {
+				t.Errorf("error id %q must not render for a valid field", id)
+			}
 		}
 		hint := i18n.T(i18n.LangRU, "settings.mon_online_hint")
 		if !strings.Contains(hint, "≤") || strings.Contains(hint, "<") {
@@ -3466,6 +3498,14 @@ func TestSettingsCompactLayout(t *testing.T) {
 		t.Errorf("settings field grids = %d, want 3 (account + two monitoring fieldsets)", n)
 	}
 
+	// Save sits under the monitoring fields it commits, not above them.
+	mon := extractForm(t, html, "/settings/monitoring")
+	applyAt := strings.Index(mon, `class="form-actions settings-apply"`)
+	lastField := strings.LastIndex(mon, `name="events_max_items"`)
+	if applyAt < 0 || lastField < 0 || applyAt < lastField {
+		t.Errorf("monitoring Save must follow the fields (apply=%d, last field=%d)", applyAt, lastField)
+	}
+
 	// Appearance first, then account → monitoring → backup →
 	// restore → versions.
 	order := []string{
@@ -3484,6 +3524,106 @@ func TestSettingsCompactLayout(t *testing.T) {
 		}
 		last = at
 	}
+}
+
+// TestThemeSegmentPostFallback (contract §12): theme is a segmented control
+// whose buttons submit name=theme through the native POST form, so the choice
+// still works without JS; JS only applies it immediately. Exactly one segment
+// is pressed and it matches the active theme.
+func TestThemeSegmentPostFallback(t *testing.T) {
+	b := NewBase(PageSettings, i18n.LangRU, ThemeDark)
+	b.Username = "admin"
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: b}); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	mustContain(t, "settings/theme-form", html, []string{
+		`<form method="post" action="/settings/theme" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
+	})
+	form := extractForm(t, html, "/settings/theme")
+	if strings.Contains(form, "href=") || strings.Contains(form, "<a ") {
+		t.Error("theme must stay a POST form, not a JS-only link")
+	}
+	if n := strings.Count(form, `class="seg-btn"`); n != 3 {
+		t.Errorf("theme segments = %d, want 3 (light/dark/system)", n)
+	}
+	for _, theme := range []string{"light", "dark", "system"} {
+		marker := `name="theme" value="` + theme + `"`
+		if got := tagAttr(t, form, marker, "type"); got != "submit" {
+			t.Errorf("theme %q button type = %q, want submit (no-JS fallback)", theme, got)
+		}
+		if got := tagAttr(t, form, marker, "data-theme-set"); got != theme {
+			t.Errorf("theme %q data-theme-set = %q, want %q", theme, got, theme)
+		}
+		want := "false"
+		if theme == "dark" {
+			want = "true"
+		}
+		if got := tagAttr(t, form, marker, "aria-pressed"); got != want {
+			t.Errorf("theme %q aria-pressed = %q, want %q", theme, got, want)
+		}
+	}
+	if n := strings.Count(form, `aria-pressed="true"`); n != 1 {
+		t.Errorf("pressed theme segments = %d, want exactly 1", n)
+	}
+}
+
+// TestPasswordDisclosureState (contract §12): the password form is a native
+// disclosure. Its summary carries the login and the "Change password…"
+// affordance but no form controls; errors open it and keep the field error
+// attached, while the three required POST fields stay intact.
+func TestPasswordDisclosureState(t *testing.T) {
+	s := newSite(t)
+	render := func(errors map[string]string) string {
+		t.Helper()
+		b := NewBase(PageSettings, i18n.LangRU, ThemeLight)
+		b.Username = "admin"
+		var sb strings.Builder
+		if err := s.Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: b, Errors: errors}); err != nil {
+			t.Fatal(err)
+		}
+		return sb.String()
+	}
+
+	closed := extractIDBlock(t, render(nil), "settings-password", "</details>")
+	if strings.Contains(closed, `id="settings-password" open`) {
+		t.Error("password disclosure must stay closed without errors")
+	}
+	summary := extractTagBlock(t, closed, `class="settings-password-summary"`, "</summary>")
+	mustContain(t, "settings/password-summary", summary, []string{
+		i18n.T(i18n.LangRU, "settings.current_user") + `: <span class="mono">admin</span>`,
+		i18n.T(i18n.LangRU, "settings.password_change"),
+	})
+	for _, control := range []string{"<input", "<button", "<form"} {
+		if strings.Contains(summary, control) {
+			t.Errorf("password summary must not contain %s; it is the disclosure control, not the form", control)
+		}
+	}
+	mustContain(t, "settings/password-form-open", closed, []string{
+		`<form class="form" method="post" action="/settings/password" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
+	})
+	form := extractForm(t, closed, "/settings/password")
+	for _, field := range []string{"current_password", "new_password", "confirm_password"} {
+		mustContain(t, "settings/password-field/"+field, form, []string{
+			`type="password" name="` + field + `"`,
+		})
+	}
+	if n := strings.Count(form, " required"); n != 3 {
+		t.Errorf("password required fields = %d, want 3", n)
+	}
+
+	opened := extractIDBlock(t, render(map[string]string{
+		"new_password": "Пароль слишком простой.",
+		"_form":        i18n.T(i18n.LangRU, "err.apply_failed"),
+	}), "settings-password", "</details>")
+	if !strings.Contains(opened, `id="settings-password" open`) {
+		t.Error("password errors must open the disclosure")
+	}
+	mustContain(t, "settings/password-errors", opened, []string{
+		`id="err-new-password"`, "Пароль слишком простой.",
+		`aria-describedby="err-new-password"`, `role="alert"`,
+	})
 }
 
 // TestLoginRestoreMarkers — контракт §15.4/§15.5: статичные подсказки на
@@ -4354,8 +4494,9 @@ func TestDeadPresentationHelpersRemoved(t *testing.T) {
 	}
 }
 
-// TestServerBasicHintsAccessible — Basic-поля имеют видимый программно
-// связанный hint (aria-describedby); дублирующий title не рендерится.
+// TestServerBasicHintsAccessible — Basic-поля имеют программно связанный hint
+// (aria-describedby) в разметке; у полей с InfoHint это CSS-скрытый tooltip, а
+// UDP-последствие у порта остаётся видимым. Дублирующий title не рендерится.
 func TestServerBasicHintsAccessible(t *testing.T) {
 	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), "/server/basic")
 	cases := []struct {
@@ -4379,7 +4520,7 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 			`aria-describedby="` + tc.describedBy + `"`,
 			`<span class="` + hintClass + `" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
 		})
-		// The visible hint is not duplicated by a title on that input.
+		// The hint is not duplicated by a title on that input.
 		if got := tagAttr(t, basicForm, `name="`+tc.field+`"`, "title"); got != "" {
 			t.Errorf("basic input %q must not render a title attribute, got %q", tc.field, got)
 		}
@@ -4390,13 +4531,26 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 	if got := tagAttr(t, basicForm, `name="endpoint"`, "aria-describedby"); got != "hint-basic-endpoint" {
 		t.Errorf("endpoint aria-describedby = %q, want exactly %q", got, "hint-basic-endpoint")
 	}
-	// Endpoint has one visible, programmatically associated hint.
+	// Endpoint has exactly one hint in markup, programmatically associated:
+	// it is a CSS tooltip, so only its presence and binding are checked here.
 	endpointField := extractIDBlock(t, basicForm, "endpoint-field", "</label>")
 	if strings.Contains(basicForm, "hint-basic-endpoint-exports") {
 		t.Error("basic form must not keep the removed export hint id")
 	}
 	if !strings.Contains(endpointField, `class="field-hint"`) {
-		t.Error("endpoint must render the visible export hint")
+		t.Error("endpoint must render its export hint in markup")
+	}
+
+	// UIC-05: the UDP publication consequence is decision-critical, so it
+	// stays a visible hint next to the port input instead of moving behind an
+	// InfoHint (the shared tooltip rule hides hints owned by an InfoHint).
+	for _, tag := range infoHintTags(t, basicForm) {
+		if strings.Contains(tag, "hint-basic-listen_port") {
+			t.Error("UDP publication consequence must stay visible, not become an InfoHint")
+		}
+	}
+	if !strings.Contains(basicForm, `class="field-hint" id="hint-basic-listen_port"`) {
+		t.Error("listen_port consequence must remain a visible field hint")
 	}
 
 	// Ошибка поля: к id подсказки добавляется ровно id ошибки, в этом порядке.
@@ -4413,6 +4567,137 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 		`id="err-basic-endpoint"`,
 		`aria-invalid="true"`,
 	})
+}
+
+var (
+	infoHintTagRe = regexp.MustCompile(`<button[^>]*class="[^"]*info-hint[^"]*"[^>]*>`)
+	spanWithIDRe  = regexp.MustCompile(`(?s)<span([^>]*\bid="([^"]+)"[^>]*)>(.*?)</span>`)
+)
+
+// infoHintTags returns every InfoHint trigger in html. InfoHint is the shared
+// contextual-help control (UIC-05): a named, non-submitting button whose
+// aria-describedby points at its tooltip body.
+func infoHintTags(t *testing.T, html string) []string {
+	t.Helper()
+	tags := infoHintTagRe.FindAllString(html, -1)
+	if len(tags) == 0 {
+		t.Fatal("no InfoHint triggers rendered")
+	}
+	return tags
+}
+
+// TestInfoHintContract (UIC-05): every InfoHint is a non-submitting button
+// with an accessible name, and its aria-describedby resolves to the one hint
+// body it shows. Hint bodies carry secondary help only: decision-critical
+// consequences (UDP publication, Address/MTU restart, compatibility, HPK
+// invalidation) stay in the visible form. The exact id sets pin which hints
+// are allowed behind the control, and Settings ranges must stay available
+// there (presentation contract §6.5, Settings).
+func TestInfoHintContract(t *testing.T) {
+	ru := i18n.LangRU
+	b := NewBase(PageSettings, ru, ThemeSystem)
+	b.Username = "admin"
+	settingsData := SettingsData{
+		Base: b,
+		Monitoring: SettingsMonitoringForm{
+			OnlineThresholdSeconds: "180", MetricsRetentionHours: "24",
+			MetricsMaxPoints: "50000", EventsRetentionHours: "720",
+			EventsMaxItems: "5000",
+		},
+	}
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageSettings, ru, settingsData); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		html string
+		want map[string]string
+	}{
+		{"server", renderServerPage(t, ru, sampleServer(ru)), map[string]string{
+			"hint-basic-endpoint": i18n.T(ru, "server.hint.endpoint"),
+			"hint-basic-dns":      i18n.T(ru, "server.hint.dns"),
+			"hint-basic-mtu":      i18n.T(ru, "server.hint.mtu"),
+			"hint-adv-junk":       i18n.T(ru, "server.hint.junk"),
+			"hint-adv-headers":    i18n.T(ru, "server.hint.headers"),
+			"hint-adv-cps":        "только перечисленные теги", // CPS text is HTML-escaped
+			"hint-adv-timing":     i18n.T(ru, "server.hint.range"),
+			"hint-adv-toggles":    i18n.T(ru, "server.hint.toggle"),
+		}},
+		{"settings", sb.String(), map[string]string{
+			"hint-mon-online":         "Диапазон 5–86400, по умолчанию 180.",
+			"hint-mon-metrics-ret":    "Диапазон 1–2160, по умолчанию 24.",
+			"hint-mon-metrics-points": "Диапазон 60–500000, по умолчанию 50000.",
+			"hint-mon-events-ret":     "Диапазон 1–8760, по умолчанию 720.",
+			"hint-mon-events-max":     "Диапазон 100–200000, по умолчанию 5000.",
+		}},
+	}
+	critical := []string{
+		i18n.T(ru, "server.hint.listen_port"), // UDP publication consequence
+		i18n.T(ru, "server.restart.text"),
+		i18n.T(ru, "server.advanced.compatibility_ack"),
+		i18n.T(ru, "server.hpk.warning"),
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hints := map[string]string{}
+			for _, m := range spanWithIDRe.FindAllStringSubmatch(tc.html, -1) {
+				id := m[2]
+				if _, dup := hints[id]; dup {
+					t.Errorf("duplicate id %q in rendered page", id)
+					continue
+				}
+				hints[id] = m[3]
+			}
+			referenced := map[string]bool{}
+			for _, tag := range infoHintTags(t, tc.html) {
+				if !strings.HasPrefix(tag, `<button type="button"`) {
+					t.Errorf("InfoHint must be a non-submitting button: %s", tag)
+				}
+				if tagAttr(t, tag, `class="info-hint"`, "aria-label") == "" {
+					t.Errorf("InfoHint lacks an accessible name: %s", tag)
+				}
+				described := tagAttr(t, tag, `class="info-hint"`, "aria-describedby")
+				if described == "" {
+					t.Errorf("InfoHint lacks aria-describedby: %s", tag)
+					continue
+				}
+				for _, id := range strings.Fields(described) {
+					body, ok := hints[id]
+					if !ok {
+						t.Errorf("InfoHint describes missing id %q", id)
+						continue
+					}
+					if referenced[id] {
+						t.Errorf("hint %q is referenced by more than one InfoHint", id)
+					}
+					referenced[id] = true
+					if strings.TrimSpace(body) == "" {
+						t.Errorf("InfoHint %q has an empty tooltip body", id)
+					}
+					for _, text := range critical {
+						if strings.Contains(body, text) {
+							t.Errorf("decision-critical text moved into InfoHint %q: %q", id, text)
+						}
+					}
+				}
+			}
+			for id, want := range tc.want {
+				if !referenced[id] {
+					t.Errorf("expected InfoHint describing %q is missing", id)
+				}
+				if !strings.Contains(hints[id], want) {
+					t.Errorf("hint %q lacks %q", id, want)
+				}
+			}
+			if len(referenced) != len(tc.want) {
+				t.Errorf("InfoHint ids = %d, want exactly %d (a new hint needs a content review)",
+					len(referenced), len(tc.want))
+			}
+		})
+	}
 }
 
 // TestClientsFilterRuntimeGate — без опроса AWG фильтры online/offline
@@ -4543,6 +4828,38 @@ func TestServerPageModes(t *testing.T) {
 		ifaceAt := strings.Index(basicForm, i18n.T(i18n.LangRU, "awg.interface"))
 		if pubAt < 0 || ifaceAt < 0 || pubAt > ifaceAt {
 			t.Error("basic form must lead with the publication/export group")
+		}
+
+		// Apply sits under the fields (contract §12): after the restart
+		// acknowledgement, inside the form, never in the page header.
+		applyAt := strings.Index(basicForm, `class="form-actions server-apply"`)
+		ackAt := strings.Index(basicForm, `name="restart_ack"`)
+		if applyAt < 0 || ackAt < 0 || applyAt < ackAt {
+			t.Errorf("Basic Apply must follow the fields (apply=%d, ack=%d)", applyAt, ackAt)
+		}
+		if strings.Contains(html[:strings.Index(html, `id="server-basic"`)], i18n.T(i18n.LangRU, "server.apply_basic")) {
+			t.Error("Basic Apply must not live in the page header")
+		}
+
+		// The whole Advanced header is the native summary (one expand
+		// control), and the form starts below it instead of inside it.
+		adv := extractIDBlock(t, html, "server-advanced", "</details>")
+		afterOpen := strings.TrimSpace(adv[strings.Index(adv, ">")+1:])
+		firstTag := afterOpen[:strings.Index(afterOpen, ">")+1]
+		if firstTag != `<summary class="adv-summary">` {
+			t.Errorf("Advanced header must be the native summary, got %q", firstTag)
+		}
+		summary := afterOpen[:strings.Index(afterOpen, "</summary>")]
+		if !strings.Contains(summary, i18n.T(i18n.LangRU, "server.advanced")) {
+			t.Error("Advanced summary must carry the section title")
+		}
+		for _, control := range []string{"<button", "<input", "<a ", "<form"} {
+			if strings.Contains(summary, control) {
+				t.Errorf("Advanced summary must be one expand control, found %s inside", control)
+			}
+		}
+		if strings.Index(adv, `action="/server/advanced"`) < strings.Index(adv, "</summary>") {
+			t.Error("Advanced form must start below the summary, not inside it")
 		}
 	})
 
@@ -4947,6 +5264,50 @@ func TestServerHPKSeparateSection(t *testing.T) {
 		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
 		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
 	})
+
+	// The h2 and key-set status live in the head outside the disclosure:
+	// both stay readable while the destructive form is collapsed (§12).
+	headAt := strings.Index(html, `class="hpk-head"`)
+	detailsAt := strings.Index(html, `<details class="hpk-disclosure`)
+	if headAt < 0 || detailsAt < 0 || detailsAt < headAt {
+		t.Fatalf("HPK head/details order broken: head=%d details=%d", headAt, detailsAt)
+	}
+	mustContain(t, "server/hpk-head", html[headAt:detailsAt], []string{
+		`<h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>`,
+		i18n.T(i18n.LangRU, "server.hpk.status_set"),
+	})
+	if strings.Contains(html, `id="hpk-section" open`) {
+		t.Error("HPK disclosure must stay closed without errors")
+	}
+
+	// The status follows HPKSet even when the disclosure is collapsed.
+	unset := sampleServer(i18n.LangRU)
+	unset.HPKSet = false
+	unsetHTML := renderServerPage(t, i18n.LangRU, unset)
+	unsetDetails := strings.Index(unsetHTML, `id="hpk-section"`)
+	if unsetDetails < 0 {
+		t.Fatal("HPK disclosure missing in unset state")
+	}
+	mustContain(t, "server/hpk-unset", unsetHTML[:unsetDetails], []string{
+		i18n.T(i18n.LangRU, "server.hpk.status_unset"),
+	})
+
+	// Errors open the disclosure while the status stays in the head.
+	withErr := sampleServer(i18n.LangRU)
+	withErr.HPK.Errors = map[string]string{"_form": i18n.T(i18n.LangRU, "err.hpk_confirm")}
+	errHTML := renderServerPage(t, i18n.LangRU, withErr)
+	if !strings.Contains(errHTML, `id="hpk-section" open`) {
+		t.Error("HPK errors must open the disclosure")
+	}
+	mustContain(t, "server/hpk-error-status", errHTML[:strings.Index(errHTML, `id="hpk-section"`)], []string{
+		i18n.T(i18n.LangRU, "server.hpk.status_set"),
+	})
+
+	// Diagnostics is the last disclosure: nothing below it but the dialog
+	// and the page script.
+	if last, diag := strings.LastIndex(html, "<details"), strings.Index(html, `<details class="disclosure card diag-details"`); last != diag {
+		t.Errorf("diagnostics must be the last <details> (last=%d, diag=%d)", last, diag)
+	}
 }
 
 func TestRenderFragment(t *testing.T) {
@@ -6575,6 +6936,22 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		// Fieldset groups are not flex, so the legend needs its own small
 		// margin instead of the dead gap declaration.
 		".server-basic .group-legend { margin: 4px 0; }",
+		// PR3-A: the UDP consequence stays a visible warning line; Apply
+		// repeats the field column; the Advanced header is the hit area.
+		"#hint-basic-listen_port {",
+		"border-left: 2px solid var(--warn);",
+		".server-apply {",
+		".server-apply .btn { grid-column: 2; justify-self: start; }",
+		".adv-details > .adv-summary:hover { background: var(--surface-2); }",
+		// PR3-B: Save under the fields; file and named action stay together.
+		".settings-apply { margin-top: 2px; }",
+		".settings-restore-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }",
+		// PR3-B: language keeps the select at content width 8px from Apply
+		// (the ~110px reference is between centers, not a flex gap), and
+		// numeric retention fields stay capped at 360px (UIC-04).
+		".settings-lang-form { gap: 8px; }",
+		".settings-block .settings-lang-form .field { flex: 0 1 auto; }",
+		".settings-monitoring .field-control { max-width: 360px; }",
 		// HPK is a named section with a real h2: the shared 16px section level,
 		// not a 12px caption below body text.
 		".hpk-title { margin: 0; font-size: var(--type-section); font-weight: 600; }",
@@ -6604,6 +6981,13 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks server/settings rule %q", want)
+		}
+	}
+	// The language row must not regress to the old 110px flex gap; the
+	// 360px cap on numeric fields is guarded by its exact rule above.
+	for _, regression := range []string{"8px 110px", "gap: 110px"} {
+		if strings.Contains(css, regression) {
+			t.Errorf("language row reintroduced the 110px gap (%q)", regression)
 		}
 	}
 
@@ -6652,6 +7036,32 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }") {
 		t.Error("720px server block must give the basic form two columns")
 	}
+
+	// ≥768px: label-left row (220px caption + ≤360px field) and Apply repeats
+	// the field column, so the button sits under the fields.
+	applyAt := strings.Index(css, ".server-apply {")
+	if applyAt < 0 {
+		t.Fatal(".server-apply rule missing")
+	}
+	at768 := strings.LastIndex(css[:applyAt], "@media")
+	rest = css[at768:]
+	end = len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block = rest[:end]
+	if !strings.Contains(block, "@media (min-width: 768px)") {
+		t.Fatalf(".server-apply must live in the ≥768px block, got %q", block[:60])
+	}
+	for _, want := range []string{
+		"grid-template-columns: 220px minmax(0, 360px);",
+		".server-apply .btn { grid-column: 2; justify-self: start; }",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("768px server block lacks %q", want)
+		}
+	}
+
 	at1024 := strings.Index(css, "@media (min-width: 1024px)")
 	if at1024 < 0 {
 		t.Fatal("settings @media (min-width: 1024px) block missing")
@@ -6671,6 +7081,64 @@ func TestPanelCSSServerSettings(t *testing.T) {
 			t.Errorf("1024px settings block lacks %q", want)
 		}
 	}
+}
+
+// TestPanelCSSServerChipNarrowBand: at 768–800px the four readiness pills are
+// the widest fixed row in the narrowest tablet content box. Only the
+// pill-internal spacing may shrink there; the §4.1 pill format (1px border,
+// 999px radius, 2×8 padding, 24px min-height, 13px text) stays with its owner
+// rule and must not be re-declared inside the band.
+func TestPanelCSSServerChipNarrowBand(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	at := strings.Index(css, "@media (min-width: 768px) and (max-width: 800px)")
+	if at < 0 {
+		t.Fatal("768–800px chip band missing")
+	}
+	rest := css[at:]
+	end := -1
+	depth := 0
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				end = i + 1
+			}
+		}
+		if end >= 0 {
+			break
+		}
+	}
+	if end < 0 {
+		t.Fatal("768–800px chip band is not closed")
+	}
+	block := rest[:end]
+	mustContain(t, "server/chip-narrow-band", block, []string{
+		".server-chip { gap: 3px; }",
+		".server-chip .status { gap: 4px; }",
+	})
+	if n := strings.Count(block, "gap:"); n != 2 {
+		t.Errorf("768–800px band gap overrides = %d, want 2 (chip + status only): %s", n, block)
+	}
+	for _, format := range []string{
+		"padding", "border", "min-height", "font-size", "background", ".server-chips",
+	} {
+		if strings.Contains(block, format) {
+			t.Errorf("768–800px band must only shrink inner chip gaps, found %q: %s", format, block)
+		}
+	}
+
+	// The format owner is unchanged: one pill format for chips and badges.
+	mustContain(t, "server/chip-format", css, []string{
+		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+	})
 }
 
 // sharedTypeScaleSelectors returns the selector text of every rule in the

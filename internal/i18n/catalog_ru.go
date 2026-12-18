@@ -473,6 +473,7 @@ var catalogRU = map[string]string{
 	"settings.sub":                  "Учётная запись, интерфейс, данные и резервные копии",
 	"settings.account":              "Пароль администратора",
 	"settings.password_open":        "Форма смены пароля",
+	"settings.password_change":      "Сменить пароль…",
 	"settings.password_submit":      "Сменить пароль",
 	"settings.backup_title":         "Backup и restore",
 	"settings.backup_download":      "Скачать бэкап",

@@ -38,7 +38,7 @@ Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state a
 | Monitoring status strip | ≤64 px | 1024 and 1440 px |
 | Clients table row | ≤48 px | ≥768 px |
 
-Below 768 px, wrapped chips/cards are exempt from these height targets; no page horizontal overflow. Server Basic is two columns at ≥720 px; HPK is one column below 768 px. Settings has two top sections at ≥1024 px; password fields use three columns at ≥1280, two at 1024–1279 and one below. Measurements are evidence, not new requirements: see [ui-measurements.md](ui-measurements.md).
+Below 768 px, wrapped chips/cards are exempt from these height targets; no page horizontal overflow. Server Basic keeps the two-field grid only in the 720–767 px band; at ≥768 px each field is one row with a ~220 px label column and a field column capped at 360 px; below 768 px the label sits above its field. HPK is one column below 768 px. Settings has two top sections at ≥1024 px; password fields use three columns at ≥1280, two at 1024–1279 and one below. Measurements are evidence, not new requirements: see [ui-measurements.md](ui-measurements.md).
 
 The Clients row target applies to an ordinary row. A row with an exceptional status (quota warning or autodisabled client) may exceed 48 px when the visible warning reason and progress bar justify the height, as long as the warning stays readable and prominent; ordinary rows remain ≤48 px.
 

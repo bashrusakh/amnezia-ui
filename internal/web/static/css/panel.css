@@ -666,7 +666,7 @@ input[type='checkbox'], input[type='radio'] {
   border-radius: 50%;
 }
 .info-hint:hover, .info-hint:focus { color: var(--text); }
-.info-hint::after {
+.info-hint[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
   z-index: 30;
@@ -685,10 +685,53 @@ input[type='checkbox'], input[type='radio'] {
   opacity: 0;
   visibility: hidden;
 }
-.info-hint:hover::after,
-.info-hint:focus::after { opacity: 1; visibility: visible; }
+.info-hint[data-tip]:hover::after,
+.info-hint[data-tip]:focus::after { opacity: 1; visibility: visible; }
 /* Edge variant: the tooltip grows to the left instead of leaving the viewport. */
-.info-hint--end::after { left: auto; right: 0; transform: none; }
+.info-hint--end[data-tip]::after { left: auto; right: 0; transform: none; }
+/* The hint span itself can be the tooltip body: it stays in the DOM (and in
+   aria-describedby) but is only shown while its InfoHint is hovered, focused
+   or toggled on touch. The tooltip is anchored to the control column, not to
+   the 24px icon, so it never leaves the viewport at 320px. */
+.field-control { position: relative; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field:has(.info-hint) > .field-control > .field-hint,
+.hint-host > .field-hint {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + var(--space-1));
+  width: max-content;
+  max-width: min(360px, calc(100vw - 48px));
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  font: 400 var(--type-sm)/1.4 var(--font-sans);
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+/* Anchor to the control's right edge: the field column is capped at 360px, so
+   the tooltip grows leftwards inside the viewport even in the 720–767px band
+   where the form still has two field columns. */
+.field:has(.info-hint) > .field-control > .field-hint { right: 0; }
+/* A group legend starts at the card edge: grow rightwards from it. */
+.hint-host > .field-hint { left: 0; }
+.hint-host { position: relative; }
+.field:has(.info-hint:focus) > .field-control > .field-hint,
+.field:has(.info-hint.is-open) > .field-control > .field-hint,
+.hint-host:has(.info-hint:focus) > .field-hint,
+.hint-host:has(.info-hint.is-open) > .field-hint { opacity: 1; visibility: visible; }
+/* Hover is a pointer-only affordance: on touch the browser can keep a sticky
+   :hover after the tap, which would defeat the second-tap close and Escape. */
+@media (hover: hover) {
+  .field:has(.info-hint:hover) > .field-control > .field-hint,
+  .hint-host:has(.info-hint:hover) > .field-hint { opacity: 1; visibility: visible; }
+}
+/* Escape (JS) dismisses a tooltip until the pointer or focus returns. */
+.field:has(.info-hint.is-dismissed) > .field-control > .field-hint,
+.hint-host:has(.info-hint.is-dismissed) > .field-hint { opacity: 0; visibility: hidden; }
 
 /* ---------- Сегментированный переключатель темы ---------- */
 .seg-field { border: 0; margin: 0; padding: 0; }
@@ -1098,8 +1141,14 @@ body:has(#clients-list-title:target) .create-dialog:not(:modal) { display: none;
   cursor: pointer; list-style: none;
 }
 .adv-details > .adv-summary::-webkit-details-marker { display: none; }
-.adv-details > .adv-summary::after { content: '▸'; margin-left: auto; color: var(--text-2); }
-.adv-details[open] > .adv-summary::after { content: '▾'; }
+.adv-details > .adv-summary::before {
+  content: ''; width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  flex: none;
+}
+.adv-details[open] > .adv-summary::before { transform: rotate(45deg); }
 .adv-details[open] > .adv-summary { margin-bottom: 4px; }
 
 .adv-group { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
@@ -1262,6 +1311,55 @@ summary.btn::-webkit-details-marker { display: none; }
    широкая; на 1024–1279px остаются две колонки. */
 @media (min-width: 1280px) {
   .settings-account .settings-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ---------- Settings PR3-B: intent rows, InfoHint, danger restore ---------- */
+/* Язык: select и «Применить» рядом, как в макете (8px); select идёт по
+   содержимому, а не растягивается на всю колонку, поэтому эталонное
+   расстояние между центрами (~110 px) сохраняется без переноса на 1024 px. */
+.settings-lang-form { gap: 8px; }
+.settings-block .settings-lang-form .field { flex: 0 1 auto; }
+/* Логин и «Сменить пароль…» делят одну строку; раскрытие идёт под ней. */
+.settings-password-summary {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 16px;
+  list-style: none;
+}
+.settings-password-summary::-webkit-details-marker { display: none; }
+.settings-password-open {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--accent-text);
+  font-weight: 550;
+}
+.settings-password-open::after {
+  content: '';
+  width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.settings-password[open] .settings-password-open::after { transform: rotate(45deg); }
+.settings-password-open:hover { text-decoration: underline; }
+/* Числовые поля хранения используют общий .input-numeric (Inter с
+   tabular-nums, UIC-08) и не растут шире 360 px (UIC-04). */
+.settings-monitoring .field-control { max-width: 360px; }
+/* Подпись и её InfoHint остаются в одной строке над контролом. */
+.settings-page .field-label-row { display: flex; align-items: center; min-width: 0; }
+/* «Сохранить» стоит под полями, которые он сохраняет. */
+.settings-apply { margin-top: 2px; }
+/* Резервная копия: предупреждение ведёт, скачивание идёт сразу за ним. */
+.settings-backup-warning { margin-bottom: 8px; }
+.settings-backup-actions { display: flex; }
+/* Восстановление: подтверждение и последствия идут выше, затем один ряд
+   «файл + именованное действие». Поле файла ограничено 360 px (UIC-04), но
+   сжимается на телефоне, поэтому ряд не переносится. */
+.settings-restore-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.settings-restore-row .field { flex: 1 1 0; min-width: 0; max-width: 360px; }
+.settings-restore-row .btn { flex: none; }
+/* Восстановление — danger-рамка экрана. Общее правило «рамка в рамке»
+   по-прежнему снимает рамку, пока видна обрамлённая ошибка внутри. */
+.settings-page .settings-restore.danger-zone:not(:has(.form-error)) {
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
 }
 
 /* ---------- Разделы Этапа 5 (пакет 5.2): лимиты/квота и мониторинг ---------- */
@@ -2261,9 +2359,13 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 
 /* ---------- Server: readiness chips, compact basic/advanced/HPK ---------- */
 .server-head {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
+.server-head > h1 { flex: none; }
+.server-head .server-chips { flex: 0 1 auto; }
 .server-chips {
   grid-column: 1; display: grid;
   grid-template-columns: repeat(4, max-content);
@@ -2291,12 +2393,48 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   min-height: 24px; padding-inline: 0;
   font-size: var(--type-sm); line-height: 1;
 }
+/* 768–800px: the four readiness pills are the widest fixed row in the
+   narrowest tablet content box (72px rail + page gutters leave 652px at
+   768px, the worst state needs 685px). The outer gap is already 4px, and the
+   §4.1 pill format (padding, radius, border, 24px, 13px text) is fixed, so
+   the remaining non-format spacing is inside the pill: 3px between label and
+   status and 4px around the status dot keep the strip on one 24px line
+   without hiding text or changing the format. */
+@media (min-width: 768px) and (max-width: 800px) {
+  .server-chip { gap: 3px; }
+  .server-chip .status { gap: 4px; }
+}
 .server-basic { padding: 10px 12px; }
 .server-basic .form { gap: 9px; }
 .server-basic .form-group { gap: 4px; }
 .server-basic .group-legend { margin: 4px 0; }
 .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); gap: 7px 12px; }
 .server-basic .field-wide { grid-column: 1 / -1; }
+/* Label-left row: ~220px caption column plus a field column capped at 360px
+   (contract §6.3). Below 768px the row stacks; 720–767px keeps the legacy
+   two-field grid. The Apply button repeats the field column, so it sits under
+   the fields rather than under the captions. */
+@media (min-width: 768px) {
+  .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .server-basic .field {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 360px);
+    gap: 6px 16px;
+    align-items: start;
+  }
+  .server-basic .field > .field-label { padding-top: 7px; }
+  .server-basic .field-control { max-width: 360px; }
+  .server-apply {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 360px);
+    gap: 0 16px;
+  }
+  .server-apply .btn { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 767px) {
+  .server-apply { display: flex; }
+  .server-basic .field-control { max-width: 360px; }
+}
 .group-legend {
   font-size: var(--type-sm); font-weight: 600;
   text-transform: none; letter-spacing: normal;
@@ -2311,17 +2449,23 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   background: var(--surface-2);
 }
 .ack-block .callout { font-size: var(--type-sm); }
+/* The UDP publication consequence is decision-critical: it stays visible
+   (never in an InfoHint) and reads as a warning line, not routine help. */
+#hint-basic-listen_port {
+  color: var(--text);
+  border-left: 2px solid var(--warn);
+  padding-left: var(--space-2);
+}
 .ack-row { min-height: 24px; padding-block: 2px; font-size: var(--type-sm); gap: 6px; }
 .adv-details { padding: 10px 12px; }
-.adv-details > .adv-summary { min-height: 24px; padding-block: 3px; font-size: var(--type-sm); }
-.adv-details > .adv-summary::after {
-  content: ''; width: 7px; height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-  margin-left: auto; flex: none;
+.adv-details > .adv-summary { min-height: 24px;
+  margin: -10px -12px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  font-size: var(--type-section);
 }
-.adv-details[open] > .adv-summary::after { transform: rotate(225deg); }
+.adv-details > .adv-summary:hover { background: var(--surface-2); }
+.adv-details[open] > .adv-summary { margin-bottom: 4px; }
 .adv-details .hint { margin-top: 4px; }
 .adv-group { margin: 0 0 10px; }
 .adv-group legend { font-size: var(--type-sm); }
@@ -2426,6 +2570,11 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 @media (min-width: 720px) {
   .server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* 768px and up is the label-left row: one field per row, so the 720px
+   two-field grid is a 720–767px tablet state only. */
+@media (min-width: 768px) {
+  .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 767px) {
   .page-container { padding: 16px 14px 36px; gap: 12px; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
@@ -2434,6 +2583,11 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   /* 2×2 wrap band below 768px: the one-line readiness strip is a ≥768px
      requirement (tablet density decision); 640–767 must wrap, not overflow. */
   .server-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .server-chips { width: 100%; }
+  /* Wrapped chips are exempt from the 40px strip target: let a long localized
+     label wrap inside its half-width cell instead of forcing page overflow. */
+  .server-chip { flex-wrap: wrap; white-space: normal; }
+  .server-chip .status, .server-chip a { white-space: normal; }
   .dash-status-strip { gap: 3px 10px; }
   .dash-strip-when { margin-left: 0; }
   .hpk-row { grid-template-columns: minmax(0, 1fr); }

@@ -472,6 +472,7 @@ var catalogEN = map[string]string{
 	"settings.sub":                  "Account, interface, data and backups",
 	"settings.account":              "Administrator password",
 	"settings.password_open":        "Password change form",
+	"settings.password_change":      "Change password…",
 	"settings.password_submit":      "Change password",
 	"settings.backup_title":         "Backup and restore",
 	"settings.backup_download":      "Download backup",
