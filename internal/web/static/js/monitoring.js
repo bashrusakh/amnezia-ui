@@ -315,8 +315,16 @@
         ? clock.range(minTs, maxTs, tpl)
         : tpl ? fill2(tpl, fmtRange(minTs), fmtRange(maxTs)) : fmtRange(minTs) + '–' + fmtRange(maxTs);
     }
-    var aria = chart.getAttribute('data-aria');
-    if (aria) chart.setAttribute('aria-label', fill2(aria, fmtRange(minTs), fmtRange(maxTs)) + zoneLabel(maxTs));
+    if (clock && clock.ariaRange) {
+      // Same clock owner as the visible range: the chart summary and #mon-range
+      // keep one zone label and one range text.
+      clock.ariaRange(chart, minTs, maxTs);
+    } else {
+      // Degraded path only (clock.js absent or a cached pre-ariaRange copy):
+      // keep the previous unzoned text instead of dropping the update.
+      var aria = chart.getAttribute('data-aria');
+      if (aria) chart.setAttribute('aria-label', fill2(aria, fmtRange(minTs), fmtRange(maxTs)) + zoneLabel(maxTs));
+    }
   }
 
   function updateHistory(points, intervalSec) {

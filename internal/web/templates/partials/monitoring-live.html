@@ -30,12 +30,12 @@
 
   <div class="mon-strip-item mon-strip-rates">
     <span class="mon-strip-label">{{t "traffic.upload"}} ↑</span>
-     <span class="mono" id="mon-rx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.RxBps}}{{else}}—{{end}}</span>
+     <span class="mon-rate" id="mon-rx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.RxBps}}{{else}}—{{end}}</span>
     <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.upload"}}: </span><span id="mon-rx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.TotalsKnown}}{{bytes .Server.RXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
   </div>
   <div class="mon-strip-item mon-strip-rates">
     <span class="mon-strip-label">{{t "traffic.download"}} ↓</span>
-     <span class="mono" id="mon-tx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.TxBps}}{{else}}—{{end}}</span>
+     <span class="mon-rate" id="mon-tx-bps" data-none="—" data-no-data="—">{{if .Server.RateAvailable}}{{speed .Server.TxBps}}{{else}}—{{end}}</span>
     <span class="mon-strip-total"><span class="sr-only">{{t "monitoring.totals"}} {{t "traffic.download"}}: </span><span id="mon-tx" data-none="—" data-no-data="{{t "state.no_data"}}">{{if .Server.TotalsKnown}}{{bytes .Server.TXBytes}}{{else}}{{t "state.no_data"}}{{end}}</span></span>
   </div>
 
@@ -50,9 +50,7 @@
           {{if not .GeneratedAt.IsZero}}data-generated-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}>
       <span class="status {{if .GeneratedAt.IsZero}}status-unknown{{else}}status-ok{{end}}" id="mon-freshness-status">
         <span id="mon-freshness-label" role="status" aria-live="polite">{{if .GeneratedAt.IsZero}}{{t "monitoring.offline"}}{{else}}{{t "monitoring.updated"}}{{end}}</span>
-        <span class="mono" id="mon-updated" data-none="—" data-clock="hms" data-local-hint="{{t "time.local_hint"}}"
-              {{if not .GeneratedAt.IsZero}}data-clock-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{t "time.server_hint"}}"{{end}}>{{clock .GeneratedAt}}</span>
-        <span class="mono freshness-age" id="mon-age" hidden></span>
+        <span class="freshness-age" id="mon-age" hidden></span>
       </span>
     </span>
   </div>
@@ -109,16 +107,16 @@
 {{end}}{{else if .Enabled}}            <span class="status status-unknown">{{t "monitoring.no_poll"}}</span>
 {{end}}
           </td>
-          <td data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}">{{if $rt}}{{if .HandshakeOK}}<span class="mono">{{duration .LastHandshake}}</span>{{else}}—{{end}}{{else}}{{t "monitoring.no_poll"}}{{end}}</td>
+          <td data-mon="handshake" data-label="{{t "monitoring.col_last_handshake"}}">{{if $rt}}{{if .HandshakeOK}}<span class="mon-value">{{duration .LastHandshake}}</span>{{else}}—{{end}}{{else}}{{t "monitoring.no_poll"}}{{end}}</td>
           <td class="num" data-mon="traffic" data-label="{{t "monitoring.col_traffic"}}">
-{{if .CountersOK}}            <span class="mon-line mono"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{bytes .UploadBytes}}</span>
-            <span class="mon-line mono"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{bytes .DownloadBytes}}</span>
+{{if .CountersOK}}            <span class="mon-line mon-value"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{bytes .UploadBytes}}</span>
+            <span class="mon-line mon-value"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{bytes .DownloadBytes}}</span>
  {{else}}            {{t "state.no_data"}}
 {{end}}
           </td>
           <td class="num" data-mon="speed" data-label="{{t "monitoring.col_speed"}}">
-{{if .RateAvailable}}            <span class="mon-line mono"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{speed .RuntimeUploadBps}}</span>
-            <span class="mon-line mono"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{speed .RuntimeDownloadBps}}</span>
+{{if .RateAvailable}}            <span class="mon-line mon-value"><span class="sr-only">{{t "traffic.upload"}}</span><span aria-hidden="true">↑</span> {{speed .RuntimeUploadBps}}</span>
+            <span class="mon-line mon-value"><span class="sr-only">{{t "traffic.download"}}</span><span aria-hidden="true">↓</span> {{speed .RuntimeDownloadBps}}</span>
   {{else}}            —
 {{end}}
           </td>

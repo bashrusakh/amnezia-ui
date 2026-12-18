@@ -76,6 +76,35 @@ var markupTagRe = regexp.MustCompile(`<[^>]*>`)
 // from title/sr-only text in the same block.
 func visibleText(s string) string { return markupTagRe.ReplaceAllString(s, "") }
 
+var classAttrRe = regexp.MustCompile(`class="([^"]*)"`)
+
+// hasClass reports whether the first tag containing marker lists want in its
+// class attribute. A tag without a class attribute has no classes.
+func hasClass(t *testing.T, html, marker, want string) bool {
+	t.Helper()
+	for _, c := range strings.Fields(tagAttr(t, html, marker, "class")) {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}
+
+// monoClasses returns every class attribute in html that includes mono, so a
+// test can assert which elements keep the mono face.
+func monoClasses(html string) []string {
+	var out []string
+	for _, m := range classAttrRe.FindAllStringSubmatch(html, -1) {
+		for _, c := range strings.Fields(m[1]) {
+			if c == "mono" {
+				out = append(out, m[1])
+				break
+			}
+		}
+	}
+	return out
+}
+
 // sampleDashboard — репрезентативные данные: интерфейс поднят, факты заполнены.
 // Каждая серия — 50 бакетов. 37 доступных точек системы раскладываются по
 // номинальным 150 слотам в 13 правых столбцов (37–49), 37 сохранённых точек
@@ -710,10 +739,15 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	}
 	mustContain(t, "dashboard/strip/hidden", strip, []string{
 		`title="Всего 5 · включено 2"`,
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`<time datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
 		`data-clock-at="2026-11-23T21:05:00Z" data-clock-title="hms"`,
 		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
 	})
+	// PR4-A: скорости и время полосы - числа в sans с tabular-nums; mono
+	// остаётся идентификаторам (интерфейс, порт, endpoint) в деталях системы.
+	if got := monoClasses(strip); len(got) != 0 {
+		t.Errorf("dashboard strip numbers must not use mono: %v", got)
+	}
 	mustContain(t, "dashboard/system/details", html, []string{
 		`<dt>Endpoint</dt>`,
 		`vpn.example.org`,
@@ -4388,12 +4422,41 @@ func TestClockTimesNameTheirZoneAndKeepISO(t *testing.T) {
 
 	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
 	mustContain(t, "dashboard/clock", dash, []string{
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`<time datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
 		`data-clock-title="hms"`,
 		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
-		`<time class="event-time mono" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
+		`<time class="event-time" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
 		`>23.11 21:05 (UTC)</time>`,
 	})
+}
+
+// TestMonitoringChartRangeMirrorsVisibleRange (PR4-C): the chart's aria range
+// is computed from the same data-range-from/to as the visible #mon-range, and
+// both carry the clock-owner hooks; without history neither renders range data.
+func TestMonitoringChartRangeMirrorsVisibleRange(t *testing.T) {
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	chart := extractTagBlock(t, mon, `id="mon-chart"`, ">")
+	if !strings.Contains(chart, "data-clock-aria-range") {
+		t.Error("chart must carry data-clock-aria-range so clock.js owns its aria summary")
+	}
+	for _, attr := range []string{"data-range-from", "data-range-to"} {
+		visible := tagAttr(t, mon, `id="mon-range"`, attr)
+		if visible == "" {
+			t.Fatalf("#mon-range lacks %s", attr)
+		}
+		if got := tagAttr(t, mon, `id="mon-chart"`, attr); got != visible {
+			t.Errorf("%s: #mon-chart = %q, #mon-range = %q; the aria range must mirror the visible range", attr, got, visible)
+		}
+	}
+
+	empty := sampleMonitoring(i18n.LangRU)
+	empty.History = nil
+	emptyHTML := renderMonitoringPage(t, empty)
+	for _, attr := range []string{"data-range-from", "data-range-to", "data-clock-aria-range"} {
+		if strings.Contains(emptyHTML, attr) {
+			t.Errorf("history-less page must not render %s", attr)
+		}
+	}
 }
 
 func TestMonitoringSpeedFormattingMbps(t *testing.T) {
@@ -6726,8 +6789,9 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 }
 
 // TestCompactTypographyAndStrip — structural typography for the compact
-// dashboard/clients/monitoring surfaces: one scale for mono values, wider
-// handshake column (no HANDSHAKE/TRAFFIC collision), no 0.92em mono shrink.
+// dashboard/clients/monitoring surfaces: the numeric strip/summary values are
+// sans with tabular-nums (mono is reserved for identifiers), wider handshake
+// column (no HANDSHAKE/TRAFFIC collision), no 0.92em mono shrink.
 func TestCompactTypographyAndStrip(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -6749,15 +6813,28 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".quota-nums {\n  color: var(--text-2); font-size: var(--type-sm);",
 		".dash-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
 		".dash-strip-value {\n  font-size: var(--type-sm); font-weight: 600;",
-		".dash-status-strip .mono { font-size: 1em; }",
-		".dash-strip-rates .mono { white-space: nowrap; font-size: var(--type-sm); }",
-		".dash-strip-when .mono {\n  font-size: var(--type-sm);",
+		".dash-strip-rates { white-space: nowrap; font-variant-numeric: tabular-nums; }",
+		".dash-strip-when {\n  margin-left: auto;\n  font-size: var(--type-sm); font-variant-numeric: tabular-nums;",
 		".mon-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
-		".mon-strip-rates .mono { font-size: var(--type-sm); white-space: nowrap; }",
+		".mon-rate {\n  font-size: var(--type-sm); white-space: nowrap;\n  font-variant-numeric: tabular-nums;",
+		".chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }",
+		".mon-table .mon-line,\n.mon-table .mon-value {\n  color: var(--text-2);\n  font-variant-numeric: tabular-nums;",
 		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks compact typography rule %q", want)
+		}
+	}
+	// PR4-A/B: numbers left mono entirely; the old mono-shrink selectors must
+	// not come back on the strips.
+	for _, gone := range []string{
+		".dash-status-strip .mono",
+		".dash-strip-rates .mono",
+		".dash-strip-when .mono",
+		".mon-strip-rates .mono",
+	} {
+		if strings.Contains(css, gone) {
+			t.Errorf("panel.css still pins %q; strip numbers are sans, not shrunk mono", gone)
 		}
 	}
 }
@@ -7280,7 +7357,7 @@ func TestPanelCSSTypographyRoles(t *testing.T) {
 			`class="row-traffic mono"`, `class="limit-rate mono"`,
 		},
 		"templates/partials/monitoring-live.html": {
-			`class="mon-strip-value mono"`, `class="mon-line">`,
+			`class="mon-strip-value mono"`, `class="mon-line mono"`, `class="mon-value mono"`,
 		},
 		"templates/fragments/dashboard-status.html": {
 			`class="dash-strip-value mono`,
@@ -7535,4 +7612,157 @@ func TestAccessibilityFixes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestDashboardEventActionInlineAfterMessage (PR4-A): the event action is a
+// compact control inside the message text, immediately after it, not a
+// separate grid column pinned to the right edge. Its <id>-action identity is
+// covered by TestDashboardEventAnchorsAndFocusTargets.
+func TestDashboardEventActionInlineAfterMessage(t *testing.T) {
+	data := sampleDashboard(i18n.LangRU)
+	label := i18n.T(i18n.LangRU, "clients.manage")
+	data.Events = []EventItem{
+		{ID: "event-1a2b", Ts: time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), Severity: "warning",
+			Message: "порог quota", ActionHref: "/clients#manage-x", ActionLabel: label},
+	}
+	html := renderDashboardPage(t, data)
+	msgAt := strings.Index(html, `<span class="event-msg">`)
+	if msgAt < 0 {
+		t.Fatal("event message not rendered")
+	}
+	msg := html[msgAt:]
+	msg = msg[:strings.Index(msg, "</span>")]
+	mustContain(t, "event/action/inline", msg, []string{
+		`порог quota <a href="/clients#manage-x" id="event-1a2b-action">` + label + `</a>`,
+	})
+
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	at := strings.Index(css, ".event-msg > a {")
+	if at < 0 {
+		t.Fatal("panel.css lacks the inline event action rule")
+	}
+	rule := css[at:]
+	rule = rule[:strings.Index(rule, "}")]
+	for _, want := range []string{"display: inline-flex;", "margin-left: var(--space-1);", "white-space: nowrap;"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("inline event action rule lacks %q: %s", want, rule)
+		}
+	}
+	if strings.Contains(css, ".event-action") {
+		t.Error("event action must not become its own styled column")
+	}
+}
+
+// TestMonitoringHeaderClockAndRefreshOrder (PR4-B): the generated-at clock and
+// the refresh control sit together next to the h1 in the page header (never
+// pinned to the right edge), and the freshness strip no longer duplicates the
+// clock.
+func TestMonitoringHeaderClockAndRefreshOrder(t *testing.T) {
+	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	header := extractTagBlock(t, html, `<header class="page-head mon-head">`, "</header>")
+	h1 := strings.Index(header, "<h1>")
+	updated := strings.Index(header, `id="mon-updated"`)
+	refresh := strings.Index(header, `id="mon-refresh"`)
+	if h1 < 0 || updated < h1 || refresh < updated {
+		t.Errorf("header order must be h1, updated clock, refresh; got h1=%d updated=%d refresh=%d", h1, updated, refresh)
+	}
+	meta := extractTagBlock(t, header, `<div class="mon-head-meta">`, "</div>")
+	mustContain(t, "monitoring/header/meta", meta, []string{
+		`id="mon-updated"`, `id="mon-refresh"`, i18n.T(i18n.LangRU, "monitoring.refresh"),
+	})
+	if strings.Contains(header, "page-actions") {
+		t.Error("monitoring header must not reuse the right-aligned page-actions row")
+	}
+	strip := extractTagBlock(t, html, `<section class="mon-strip" id="mon-now"`, "</section>")
+	if strings.Contains(strip, `id="mon-updated"`) {
+		t.Error("freshness strip must not duplicate the header clock")
+	}
+
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, tc := range []struct{ selector, gone string }{
+		{".mon-head {", "justify-content: space-between"},
+		{".mon-head-meta {", "margin-left: auto"},
+	} {
+		at := strings.Index(css, tc.selector)
+		if at < 0 {
+			t.Fatalf("panel.css lacks %s", tc.selector)
+		}
+		rule := css[at:]
+		rule = rule[:strings.Index(rule, "}")]
+		if strings.Contains(rule, tc.gone) {
+			t.Errorf("%s must not right-align the header controls with %q: %s", tc.selector, tc.gone, rule)
+		}
+	}
+}
+
+// TestSansNumbersKeepMonoIdentifiers (PR4-A/B): traffic, speed, clock, uptime,
+// handshake and quota numbers render in the sans face, while identifiers -
+// client IP, interface, port and version - keep mono.
+func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
+	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
+	strip := extractTagBlock(t, dash, `<div class="dash-status-strip"`, "</div>")
+	if got := monoClasses(strip); len(got) != 0 {
+		t.Errorf("dashboard strip numbers must not use mono: %v", got)
+	}
+	for _, marker := range []string{`data-clock="hm"`, `data-clock="stamp"`, "1d 02h 03m", "1.24 Mbps"} {
+		if hasClass(t, dash, marker, "mono") {
+			t.Errorf("dashboard number %q must not use mono", marker)
+		}
+	}
+	events := extractEventList(t, dash)
+	if got := monoClasses(events); len(got) != 0 {
+		t.Errorf("event times must not use mono: %v", got)
+	}
+	facts := extractTagBlock(t, dash, `<dl class="kv system-facts">`, "</dl>")
+	for _, marker := range []string{"1.0.20261101", "awg0", "55424", "vpn.example.org"} {
+		if !hasClass(t, facts, marker, "mono") {
+			t.Errorf("system identifier %q must keep mono", marker)
+		}
+	}
+
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	for _, tc := range []struct{ marker, name string }{
+		{`id="mon-updated"`, "updated clock"},
+		{`id="mon-rx-bps"`, "upload rate"},
+		{`id="mon-tx-bps"`, "download rate"},
+		{`id="mon-rx"`, "upload total"},
+		{`id="mon-tx"`, "download total"},
+		{`id="mon-peak"`, "chart peak"},
+		{`id="mon-latest"`, "chart latest"},
+		{`id="mon-age"`, "freshness age"},
+	} {
+		if hasClass(t, mon, tc.marker, "mono") {
+			t.Errorf("monitoring %s must not use mono", tc.name)
+		}
+	}
+	for _, marker := range []string{`id="mon-iface"`, `id="mon-iface-sub"`} {
+		if !hasClass(t, mon, marker, "mono") {
+			t.Errorf("monitoring interface identifier %q must keep mono", marker)
+		}
+	}
+	rows := extractTagBlock(t, mon, `<tbody id="mon-rows">`, "</tbody>")
+	if got := monoClasses(rows); len(got) == 0 {
+		t.Error("monitoring client IP must keep mono")
+	} else {
+		for _, class := range got {
+			if !strings.Contains(class, "client-ip") {
+				t.Errorf("only the client IP keeps mono in the monitoring table, got %q", class)
+			}
+		}
+	}
+
+	clients := mustRenderClients(t, sampleClients(i18n.LangRU))
+	for _, marker := range []string{`class="quota-nums"`, `class="quota-percent"`} {
+		if hasClass(t, clients, marker, "mono") {
+			t.Errorf("quota number %q must not use mono", marker)
+		}
+	}
 }

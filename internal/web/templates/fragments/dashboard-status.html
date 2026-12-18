@@ -14,14 +14,14 @@
 {{end}}    </span>
     <span class="dash-strip-item dash-strip-rates">
       <span class="sr-only">{{t "dash.speed"}}: </span>
-{{if .Traffic.RateAvailable}}      <span class="mono" title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
+{{if .Traffic.RateAvailable}}      <span title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
 {{else if and (not .Traffic.CountersOK) (not .Traffic.At.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (clock .Traffic.At)}}"
         data-clock-title-at="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}"
         data-clock-title-template="{{t "dash.traffic_last_sample" "%s"}}">{{t "dash.traffic_stale"}}</span>
 {{else}}      <span class="dash-strip-muted"{{if not .Traffic.CountersOK}} title="{{t "dash.traffic_unpolled"}}"{{end}}>{{t "dash.traffic_unavailable"}}</span>
 {{end}}    </span>
 {{if .Traffic.CountersOK}}    <span class="dash-strip-item dash-strip-when">
-      <time class="mono" datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="hm"
+      <time datetime="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="hm"
             data-clock-at="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}" data-clock-title="hms"
             title="{{clock .Traffic.At}}">{{clockHM .Traffic.At}}</time>
     </span>
@@ -133,7 +133,7 @@
       <ul class="events event-list">
 {{range .Events}}
         <li class="event event-{{.Severity}}"{{if .ID}} id="{{.ID}}"{{end}}>
-          <time class="event-time mono" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="stamp" data-clock-at="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{clockStamp .Ts}}</time>
+          <time class="event-time" datetime="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}" data-clock="stamp" data-clock-at="{{.Ts.Format "2006-01-02T15:04:05Z07:00"}}">{{clockStamp .Ts}}</time>
           <span class="event-sev">{{if eq .Severity "error"}}{{t "severity.error"}}{{else if eq .Severity "warning"}}{{t "severity.warning"}}{{else if eq .Severity "info"}}{{t "severity.info"}}{{else}}{{.Severity}}{{end}}</span>
           <span class="event-msg">{{.Message}}{{if .ActionHref}} <a href="{{.ActionHref}}"{{if .ID}} id="{{.ID}}-action"{{end}}>{{.ActionLabel}}</a>{{end}}</span>
         </li>
@@ -150,7 +150,7 @@
       <dt>{{t "awg.version"}}</dt>
       <dd class="mono">{{if .Server.Version}}{{.Server.Version}}{{else}}—{{end}}</dd>
       <dt>{{t "dash.panel_process"}}</dt>
-      <dd><span class="mono">{{uptime .Server.Uptime}}</span> <span class="system-hint">{{t "dash.panel_uptime_hint"}}</span></dd>
+      <dd><span>{{uptime .Server.Uptime}}</span> <span class="system-hint">{{t "dash.panel_uptime_hint"}}</span></dd>
       <dt>{{t "awg.interface"}}</dt>
       <dd class="mono">{{if .Server.Interface}}{{.Server.Interface}}{{else}}—{{end}}</dd>
       <dt>{{t "awg.port"}}</dt>

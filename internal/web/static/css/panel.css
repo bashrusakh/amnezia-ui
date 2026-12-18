@@ -501,7 +501,7 @@ body.is-minimal .page-container {
   font-size: var(--type-sm);
 }
 .event:last-child { border-bottom: none; }
-.event-time { color: var(--text-2); flex: none; font-size: var(--type-sm); }
+.event-time { color: var(--text-2); flex: none; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 
 /* ---------- Бейджи ---------- */
 .badge {
@@ -1734,11 +1734,11 @@ summary.btn::-webkit-details-marker { display: none; }
    ============================================================ */
 
 /* ---------- Dashboard: status strip + two data columns ---------- */
-.dash-stack { display: flex; flex-direction: column; gap: 14px; }
+.dash-stack { display: flex; flex-direction: column; gap: var(--space-4); }
 .dash-status-strip {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
   min-height: 40px;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -1753,21 +1753,22 @@ summary.btn::-webkit-details-marker { display: none; }
   white-space: nowrap;
 }
 .dash-status-strip .status { font-size: var(--type-sm); }
-.dash-status-strip .mono { font-size: 1em; }
 .dash-strip-value {
   font-size: var(--type-sm); font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .dash-strip-muted { color: var(--text-2); }
-.dash-strip-rates .mono { white-space: nowrap; font-size: var(--type-sm); }
-.dash-strip-when { margin-left: auto; }
-.dash-strip-when .mono {
+/* Числа полосы (скорости, время счётчика) несут Inter с tabular-nums:
+   JetBrains Mono остаётся идентификаторам и диагностике (§4/§8). */
+.dash-strip-rates { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-strip-when {
+  margin-left: auto;
   font-size: var(--type-sm); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 /* ---------- Dashboard metrics: disk line + CPU/RAM/Network cards ---------- */
-.dash-metrics { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.dash-metrics { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .dash-metrics-head {
   display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: 4px 12px; min-width: 0;
@@ -1808,14 +1809,14 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .dash-metric-card {
   display: flex; flex-direction: column; gap: 4px;
-  min-width: 0; padding: 10px 12px 12px;
+  min-width: 0; padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md);
   container-type: inline-size;
 }
 .dash-metric-head {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: 4px 6px; min-width: 0;
+  gap: var(--space-1) var(--space-2); min-width: 0;
 }
 .dash-metric-icon { display: inline-flex; flex: none; color: var(--text-2); }
 .dash-metric-card--cpu .dash-metric-icon { color: var(--accent); }
@@ -1890,7 +1891,7 @@ summary.btn::-webkit-details-marker { display: none; }
   .dash-metric-card--network { grid-column: auto; }
 }
 
-.dash-events { padding: 10px 12px; }
+.dash-events { padding: var(--space-3); }
 .block-head {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 8px; margin-bottom: 7px;
@@ -1920,6 +1921,20 @@ summary.btn::-webkit-details-marker { display: none; }
 .event-list .event-time { width: auto; white-space: nowrap; }
 .event-list .event-sev { min-width: 0; font-size: var(--type-sm); }
 .event-list .event-msg { min-width: 0; }
+/* Действие события остаётся в потоке текста сразу после сообщения (не
+   отдельной колонкой у правого края): компактное действие в языке макета.
+   Ссылка сохраняет свою идентичность (<id>-action), вид владеет только CSS. */
+.event-msg > a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--control-sm); padding: 0 var(--space-2);
+  margin-left: var(--space-1);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--text);
+  font-size: var(--type-sm); font-weight: 500; line-height: 1;
+  text-decoration: none; white-space: nowrap; vertical-align: middle;
+}
+.event-msg > a:hover { background: var(--surface-2); }
+.event-msg > a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Narrow rows get a fixed two-line structure independent of flex wrapping:
    time + severity on the first line, the full-width message below. */
 @media (max-width: 639px) {
@@ -1932,7 +1947,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .system-details { border-top: 1px solid var(--border); padding-top: 8px; }
 .system-details > summary { color: var(--text); font-size: var(--type-sm); }
 .system-details .mono { font-size: 1em; }
-.system-facts { margin-top: 6px; gap: 3px 14px; font-size: var(--type-sm); }
+.system-facts { margin-top: 6px; gap: 3px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 
 /* ---------- Clients: flat roster, headers carry the labels ---------- */
 .clients-panel {
@@ -2498,19 +2513,39 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 .diag-details > summary { font-size: var(--type-sm); }
 
 /* ---------- Monitoring: one top strip, compact chart and table ---------- */
-.mon-head { align-items: center; }
+/* The heading row keeps its refresh control next to the title and the
+   generated-at clock (never pinned to the right edge), matching the mockup's
+   left-aligned page header. */
+.mon-head {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.mon-head > h1 { flex: none; }
+.mon-head-meta {
+  display: inline-flex; align-items: center; flex-wrap: wrap;
+  gap: var(--space-2); min-width: 0;
+}
+.mon-updated {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  min-width: 0; color: var(--text-2); font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+.mon-updated-clock {
+  color: var(--text); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .mon-strip {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: 4px 18px;
+  gap: var(--space-1) var(--space-3);
   min-height: 40px;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 .mon-strip-item {
   display: inline-flex; align-items: baseline; gap: 5px;
-  min-width: 0; font-size: var(--type-sm);
+  min-width: 0; font-size: var(--type-sm); line-height: 1.3;
 }
 .mon-strip-label {
   color: var(--text-2); font-size: var(--type-sm);
@@ -2519,15 +2554,19 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 }
 .mon-strip-sub { color: var(--text-2); font-size: var(--type-sm); }
 .mon-strip-value { font-size: var(--type-sm); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.mon-strip .status .mono,
-.mon-strip-total .mono,
-.freshness .mono { font-size: 1em; }
-.mon-strip-rates .mono { font-size: var(--type-sm); white-space: nowrap; }
+.mon-strip .status .mono { font-size: 1em; }
+/* Числа полосы (скорости) несут Inter с tabular-nums: JetBrains Mono
+   остаётся идентификаторам (имя интерфейса, порт, IP). */
+.mon-rate {
+  font-size: var(--type-sm); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .mon-strip-total { color: var(--text-2); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .mon-strip-fresh { margin-left: auto; }
 .mon-strip-note {
   flex-basis: 100%; margin: 0; line-height: 1.2;
   color: var(--text-2); font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
 }
 @media (min-width: 768px) {
   .mon-strip:has(.mon-strip-note:not([hidden])) {
@@ -2541,17 +2580,20 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
   border-radius: 999px; background: var(--surface); max-width: 100%;
 }
 .freshness .status { font-size: var(--type-sm); }
-.freshness-age { color: var(--text-2); }
+.freshness-age { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.freshness-age::before { content: '·'; margin-right: 4px; }
 .freshness.is-stale { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .freshness.is-offline { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
 
 .chart-panel { padding: 10px 12px; }
-.chart-panel .block-head { margin-bottom: 5px; }
+.chart-panel .block-head { margin-bottom: 5px; flex-wrap: wrap; }
 .chart { min-height: 160px; }
 .chart svg { height: 180px; }
 .chart-legend { margin-top: 3px; gap: 10px; font-size: var(--type-sm); }
-.chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); }
-.chart-meta { margin-top: 3px; font-size: var(--type-sm); }
+.chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+.chart-summary .mon-num { color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-meta { margin-top: 3px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+#mon-range { font-variant-numeric: tabular-nums; }
 .mon-clients-panel { padding: 10px 12px; }
 .mon-clients-panel .block-head { margin-bottom: 5px; }
 .mon-table th { padding: 5px 8px; }
@@ -2561,6 +2603,13 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 .mon-table .client-ip { font-size: var(--type-sm); }
 .mon-table .client-status { min-width: 90px; }
 .mon-line { display: block; white-space: nowrap; line-height: 1.25; }
+/* Traffic, speed and handshake are numbers/times: Inter with tabular-nums in
+   the secondary text token (the client IP above stays JetBrains Mono). */
+.mon-table .mon-line,
+.mon-table .mon-value {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---------- Responsive compression ---------- */
 @media (max-width: 1100px) {
@@ -2703,7 +2752,7 @@ body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open
 /* Shared type roles (scale 24 / 16 / 14 / 13). */
 body { font-size: var(--type-body); }
 h1 { font-size: var(--type-page); }
-h2, .section-title, .card-title, .block-title { font-size: var(--type-section); }
+h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: var(--type-section); }
 .metric-value, .error-code { font-size: var(--type-metric); }
 .nav-item, .btn:not(.btn-sm), .input, .seg-btn, .fact-value,
 .restore-consequence, .event-msg, .row-name, .table, .data-table {
