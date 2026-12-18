@@ -4,7 +4,7 @@ This is the active user-facing interaction and layout contract. The [functional 
 
 ## 1. Scope and authority
 
-Keep the existing Go templates, local CSS, vanilla JS, vendored HTMX, palette and fonts. Use native HTML forms and disclosures. Do not introduce frameworks, a second design system or new dependencies to rearrange controls.
+Keep the existing Go templates, local CSS, vanilla JS and vendored HTMX. Use native HTML forms and disclosures. Do not introduce frameworks, a second design system or new dependencies to rearrange controls. Palette, typography and geometry come from the shared token block in `panel.css` (§4); component-level requirements are in [ui-component-rules.md](ui-component-rules.md).
 
 ## 2. Product model and principles
 
@@ -29,7 +29,7 @@ Describe each entity, state or action by what it is or does, in both languages. 
 | ≤519 px | Same tabs, icons above readable labels; labels may wrap rather than disappear |
 | ≤379 px | Account name may shorten; content may grow vertically |
 
-Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state and `aria-current="page"`. Auth/error pages have no sidebar. The content container remains at most 1180 px (auth 420 px). Avoid page horizontal scrolling; compact Clients rows at ≥768 px, mobile cards below; Monitoring cards at ≤639 px. Responsive heights may grow. The hard targets for collapsed desktop/table layouts are normative:
+Order: Dashboard, Clients, Server, Monitoring, Settings. Keep the active state and `aria-current="page"`. Auth/error pages have no sidebar. The content container remains at most 1240 px (auth 420 px). In the authenticated shell the content column is left-aligned, not centered as a whole page. The page heading appears once: one h1 per page, never repeated in the shell or in a card. Avoid page horizontal scrolling; compact Clients rows at ≥768 px, mobile cards below; Monitoring cards at ≤639 px. Responsive heights may grow. The hard targets for collapsed desktop/table layouts are normative:
 
 | Element | Target | Width |
 |---|---:|---|
@@ -44,7 +44,21 @@ The Clients row target applies to an ordinary row. A row with an exceptional sta
 
 ## 4. Tokens and primitives
 
-Use the shared palette and typography tokens in `panel.css` (12/13/14/16/20/24 px scale). Preserve the light, dark and system themes; the system theme follows `prefers-color-scheme`. Use existing primary, secondary, ghost and destructive buttons, native inputs, segmented controls, status dots with text, field errors and dialogs. No new visual token family for a single page.
+Use the shared token block in `panel.css` for color, type and geometry; page CSS consumes it through the existing class vocabulary. Component-level rules are in [ui-component-rules.md](ui-component-rules.md). Preserve the light, dark and system themes; the system theme follows `prefers-color-scheme`, and the dark token block is isolated so the whole dark theme can be rolled back with one change. Use existing primary, secondary, ghost and destructive buttons, native inputs, segmented controls, status dots with text, field errors and dialogs. No new visual token family for a single page.
+
+Text scale: 24 / 16 / 14 / 13 px (the former 12 px and 20 px steps are replaced). Page title 24, section heading 16, body and controls 14, secondary text, table headers and metadata 13. Geometry: controls 24 / 32 / 40 px (compact / default / large), icons 16 px, control radius 10 px, spacing 4 / 8 / 12 / 16 / 24 px, table row 44 px. The ordinary Clients row keeps its ≤48 px cap (§3); an exceptional row may grow for a visible warning.
+
+| Token | Light | Dark |
+|---|---|---|
+| Background | `#edf2f8` | `#0b1020` |
+| Surface | `#ffffff` | `#111a2c` |
+| Surface 2 | `#f3f6fb` | `#18243a` |
+| Border | `#d5dfeb` | `#2c3d58` |
+| Text | `#111827` | `#e6ecf5` |
+| Secondary | `#566479` | `#9fb0c8` |
+| Accent | `#2563eb` | `#60a5fa` |
+
+Semantic text and soft-background pairs for ok, warn, error and neutral follow the approved mockup and keep at least 4.5:1 contrast for normal text in both themes. Inter carries text and numbers; JetBrains Mono is reserved for identifiers and diagnostics (IP, ID, `vpn://` link, keys, config, version, `dd` facts). Numbers (traffic, speed, quota, percentages, time) use Inter with `font-variant-numeric: tabular-nums`; a numeric `dd` value is a number, not an identifier. Secondary values use the secondary text token.
 
 ### 4.1 Framing around text
 
@@ -52,10 +66,10 @@ Preserve the two user-approved framed-text formats:
 
 | Element | Format |
 |---|---|
-| Status pill (.server-chip, .badge, .freshness) | 1 px border, 999 px radius, 2 px × 8 px padding, minimum 24 px, 12 px text |
+| Status pill (.server-chip, .badge, .freshness) | 1 px border, 999 px radius, 2 px × 8 px padding, minimum 24 px, 13 px text |
 | Callout, flash, field/form error, empty state | 1 px semantic border, 3 px accent stripe, small radius token, 7 px × 10 px padding |
 
-A framed text element has one enclosing frame. Remove the external container border when it would surround an already framed message; keep surfaces, padding and section separators. Do not change the palette, pill padding or semantics to force a numeric height. The Dashboard disk row is not a framed pill.
+The pill format stays with its existing owners: `.server-chip`, `.badge` (including the HPK status) and `.freshness` (monitoring). The framed-message format stays with callout/flash, empty state and field/form errors. A client status (D7) is a dot with text in §6.2 and is not a framed pill. A framed text element has one enclosing frame. Remove the external container border when it would surround an already framed message; keep surfaces, padding and section separators. Do not change the palette, pill padding or semantics to force a numeric height. The Dashboard disk row is not a framed pill.
 
 ## 5. State vocabulary and truthfulness
 
@@ -86,20 +100,30 @@ Keep a visible text label; color alone is insufficient. Saved enabled/disabled a
 
 ### 6.2 Clients
 
-- Create is the primary action, followed by secondary ZIP export, then search, status and sorting. Create uses an in-flow disclosure, open on empty list or errors. No overlay on the roster. Search and filters can wrap; filter/sort may share a mobile row.
+- The roster toolbar is one line at desktop widths: Create (primary), ZIP export (ghost), search, status, sorting, then the result counter on the right. Create, ZIP and the other roster actions are not repeated in the page header. Search and filters may wrap; filter and sort may share a mobile row.
+- Create is a native `<dialog>` opened by JS. Without JS the same form stays in the page flow at the `#create` anchor. The dialog or in-flow form opens on an empty list and on errors, echoes entered values and keeps field errors attached to their fields. Dialog actions sit under the fields on the left: Create, then Cancel; Escape closes the dialog.
 - Keep all existing sort criteria and visible-only selection. Default sort is newest creation with JS. Offline requires enabled, present peer and known offline. Runtime unavailable disables online/offline choices. Filtering clears hidden selections.
-- Select visible and the truthful count stay available; bulk action buttons appear after selection with JS. No-JS forms remain usable. A bulk delete confirms the operation, never deletes hidden selections.
-- Rows retain client identity/IP, saved and runtime statuses, handshake, traffic, limits/quota, quick CONF/QR/VPN exports and one management disclosure. Management has a visible label on mobile and wide desktops, accessible name and tooltip on compact layouts.
-- No trash action next to routine configuration exports. Management contains access/metadata, limits/quota, facts, and a separate last delete action. Confirmation uses the client name; no-JS disclosure shows the consequence and named submit button. Management opens on errors and on `#manage-ID` with JS.
+- A permanent bulk-action row sits under the toolbar: Select visible · Selected: N · Delete selected. That named row is the minimal set; the existing bulk enable and disable actions remain available beside it. The row stays visible without a selection and its actions are disabled while nothing is selected. The selected count is `aria-live="polite"`. Bulk delete confirms the operation and never deletes hidden selections; no-JS forms remain usable.
+- The ≥768 px roster is a seven-column ARIA table in this order: selection → Client → Actions → Status → Handshake → Traffic → Quota. The Client cell has the name link and the IP below it in mono; row actions (QR, `.conf`, `vpn://` link, ⋯) sit immediately after the name in the Actions column, left-aligned, not at the right edge of the row. Handshake is not hidden: below 1360 px it moves as a secondary line into the status cell, and at 1280 px the roster has no horizontal scrolling. Traffic shows ↑/↓ per §8 and keeps the full value in `aria-label`/`title`. Quota is a meter with used/limit; a warning and the auto-disable reason stay visible. Exceptional rows (quota warning, autodisabled) may grow beyond the ordinary row height.
+- Management opens as a right-side `<aside>` panel with sections Access, Speed and quota, Details and Danger zone. It is opened by the client name, by a click on the row and by ⋯ → Manage…, and the `#manage-ID` link opens the same panel; hash, filters and back/forward keep their behavior below. Its trigger keeps a visible label on mobile and wide desktops and an accessible name plus tooltip on compact layouts; `aria-owns` links the panel to the row actions. The panel opens on errors; without JS it is reached by `:target` at `#manage-ID`. With JS the selected row is highlighted, Escape and click-outside close the panel, focus moves into the panel on open and is restored on close. The panel's right edge aligns with the content column, not the viewport edge on ultra-wide screens. Speed limits are not a separate column: a set limit appears only as a secondary line in the quota cell, and all limit and quota editing lives in the panel (D6).
+- The ⋯ menu is a native `<details>` menu that works without JS: Manage…, Disable/Enable, a separator, then Delete… (danger). JS adds closing on Escape and click-outside and moves focus to the first item.
+- Delete is a native `<dialog>` naming the client and the consequence; without JS it is a disclosure with the same visible consequence and a named submit button (no `window.confirm`), and the server-side POST remains the gate (§7). Its actions sit under the fields on the left: the named confirm button, then Cancel; Escape closes it. No trash action sits next to routine configuration exports.
+- Status is a dot plus text, never a colored pill; saved and runtime state stay distinct and the text carries the meaning so color is not the only signal.
 - `/clients?status=online` initializes the online filter only with known runtime. An anchored client management link opens the requested row and clears filters only if that row would otherwise be hidden. A change of hash closes the previous hash-target disclosure without closing independently opened rows. Clearing/changing the online filter removes its query parameter; selecting online adds it without adding a history entry. Back/Forward restores changes in the URL's online filter before opening the hash target; hash-only navigation retains unrelated local filters. Accept both cases of hexadecimal client IDs and look up the exact ID.
-- Keep the seven-column ARIA roster at ≥768 px, cards below. Native traffic and quota disclosures keep full values accessible without covering neighboring cells. Rows may expand in flow. Mobile delivery and delete controls target 44×44 px.
+- Mobile cards below 768 px keep the contract structure (labels, statuses, actions) and use the same tokens. Rows may expand in flow. Native traffic and quota disclosures keep full values accessible without covering neighboring cells; delivery and delete controls target 44×44 px.
 - CONF/ZIP links validate response type and attachment with JS. QR/VPN dialogs preserve native link fallback; invalid or redirected responses never become exported files or clipboard text. Session expiry goes to Login; close/reopen invalidates obsolete requests.
+
+**Unsaved neighbour.** With JS, submitting any POST form on the Clients page while another form on the page has unsaved changes asks for one confirmation (localized `clients.unsaved_neighbor`). Cancelling does not submit and leaves the form usable; confirming submits, and a reload loses the other form's edits. The baseline is the rendered state at load: file, checkbox, radio, submit, button and hidden fields, disabled fields and unnamed fields do not count; controls inserted after load have no baseline and are never dirty. Without JS the ordinary reload behavior remains.
+
+**Last visible object.** After a delete, a mutation or a filter hides all rows, the active search/filter/sort is kept and an explicit no-match state with a reset action is shown instead of silently clearing context. The management target of a deleted client is not reopened; deleting the only object yields the definite empty state without a roster or a dangling `#manage-ID`, not an error page. Bulk actions apply only to visible rows; filtering drops hidden selections.
 
 ### 6.3 Server
 
-- Readiness chips group Config, Interface, Endpoint and Restart; display observed facts rather than claiming end-to-end availability. Endpoint edit links to its field. Below 768 px use a 2×2 layout.
-- Basic settings group Publication and export (Endpoint, UDP port, DNS) and Interface (Address, MTU). Endpoint is first. Keep programmatically linked hints; **show UDP publication consequences visibly**. Address/MTU restart acknowledgement remains in the form, with stronger warning when needed.
-- Advanced AWG is closed by default, opens on errors, and includes the server-side S1–S4/H1–H4 compatibility acknowledgement. The Basic and Advanced apply buttons explicitly identify their scope.
+- Readiness chips for Config, Interface, Endpoint and Restart sit in one line next to the page heading; below 768 px they use a 2×2 layout. They display observed facts rather than claiming end-to-end availability. Endpoint edit links to its field.
+- Forms use a label-left (~220 px) plus field (≤360 px) grid. InfoHint carries only secondary help; a decision-critical warning stays visible in the form.
+- Basic settings group Publication and export (Endpoint, UDP port, DNS) and Interface (Address, MTU). Endpoint is first. Keep programmatically linked hints and **show UDP publication consequences visibly** when the port changes. Address/MTU restart acknowledgement remains in the form, with stronger warning when needed.
+- Apply buttons sit under the fields, aligned with the field column (~190 px), not in the card header, and name their scope (Basic or Advanced).
+- Advanced AWG 3.x is closed by default: the whole header is the expand control with an arrow to the left of the title; it opens on errors and includes the server-side S1–S4/H1–H4 compatibility acknowledgement.
 - HeaderProtectionKey is a named section with a real h2 outside its independent disclosure below Advanced; the key-set status remains visible while the destructive form is collapsed. Open on errors. Keep the required confirmation, consequences and native/JS fallback. Never expose private keys or HPK in diagnostics.
 - Diagnostics is last, closed by default; only the masked config and known version are shown.
 
@@ -114,8 +138,9 @@ Keep a visible text label; color alone is insufficient. Saved enabled/disabled a
 ### 6.5 Settings
 
 - One page; Appearance and language first, Account and security second, then Monitoring/data retention, Backup/Restore and version information.
-- Password form and restore form use native disclosures, closed when not needed, open on validation errors. The restore consequence stays visible and the form retains the server confirmation. Backup download stays directly available.
-- Theme applies immediately with a single cookie write in JS; native POST fallback remains. Language uses its own form. Preserve explicit save scope and the localized ranges/units for retention.
+- Theme is a segmented control (Light / Dark / System) that applies immediately with a single cookie write in JS; the native POST fallback remains. Language is a select with an adjacent Apply button in its own form. "Change password…" sits next to the login value.
+- Password form and restore form use native disclosures, closed when not needed and open on validation errors. Backup download sits directly under the archive warning; restore is framed as danger with a visible consequence, the file field and "Restore…" stay together, and the server confirmation remains.
+- Retention fields show their unit on the right; Save sits under the fields. Ranges and defaults stay available in InfoHint (do not drop a range from the contract). Preserve explicit save scope and the localized ranges/units.
 - No new navigation level or card for every small setting.
 
 ### 6.6 Auth, setup and errors
@@ -133,7 +158,8 @@ Clock times name their zone: without JS the server zone is shown with its label;
 ## 8. Data presentation
 
 - Speeds: Mbps only, at most two decimals, nonzero below 0.01 shown as `<0.01 Mbps`; not false zero.
-- Volumes: decimal MB/GB, at most two decimals. Clients header gives MB once, numeric row cells have no repeated unit; expanded values include MB.
+- Volumes: decimal MB/GB, adapting the unit within a value (`1.2 GB`, `120 MB`, `<0.01 MB` for a nonzero small value), at most two decimals. The Clients traffic header carries no unit; numeric row cells have no repeated unit; expanded values include the unit. Confirmed D2 replaces the MB-only Clients header: the header no longer carries a unit and the row shows adaptive MB/GB. This presentation-only maintainer decision overrides the former `Traffic, MB` header and `clientMB` formulation in the [functional contract](templates-contract.md); the RU/EN header string and the pinned test are updated in the implementing PR2 together with the markup. Domain behavior, fields and routes do not change.
+- Technical values: the same numbers in the Monitoring strip, the monitoring table and the Clients roster use Inter with `font-variant-numeric: tabular-nums` in the secondary text token. JetBrains Mono is only for identifiers and diagnostics (IP, ID, `vpn://` link, keys, config, version, `dd` facts).
 - Client-relative arrows: ↑ upload/server RX, ↓ download/server TX. Use the same directions in rows, graph and limits. Keep accessible labels and no false traffic/speed values.
 - `TrafficStats.At` is the last successful counter sample; `GeneratedAt` is snapshot generation time, not counter time. Endpoint is the public client export address, not the observed peer IP.
 - Display only facts provided by the domain and preserve status distinctions.
@@ -151,7 +177,7 @@ Keep landmarks, skip link, focus indication, native keyboard behavior, reduced m
 
 ## 10. Verification
 
-Run `go test -race -count=1 ./...`, `go vet ./...`, `go build ./...`, JS syntax checks, `node tests/clients-regression.test.cjs` and `git diff --check`. Render five pages with synthetic fixtures in RU/EN and both themes, at 1440/1024/861/860/800/768/639/520/519/390/320 px. Test long content, empty/error/loading states, selection, confirmation and cancellation, session expiry, direct client links, back/forward, focus, keyboard and no-JS behavior. Verify AWG changes separately with real runtime. Record source SHA, fixtures, viewport and actual observations; do not claim new measurements from prior screenshots.
+Run `go test -race -count=1 ./...`, `go vet ./...`, `go build ./...`, JS syntax checks, `node tests/clients-regression.test.cjs` and `git diff --check`. Render five pages with synthetic fixtures in RU/EN and both themes, at 3440×1440, 1920×1080, 1440, 1280×800, 1024/861/860/800/768/639/520/519/390/320 px. Test long content, empty/error/loading states, selection, confirmation and cancellation, session expiry, direct client links, back/forward, focus, keyboard and no-JS behavior. Verify AWG changes separately with real runtime. Record source SHA, fixtures, viewport and actual observations; do not claim new measurements from prior screenshots.
 
 ## 11. Change boundaries
 
