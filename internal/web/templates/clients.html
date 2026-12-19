@@ -44,31 +44,15 @@
     <p class="clients-count" id="clients-count" data-count-tpl="{{t "clients.shown"}}">{{t "clients.shown" (len .Clients) (len .Clients)}}</p>
   </div>
 
-  <dialog class="modal create-dialog" id="create"{{if or .Errors (not $hasClients)}} open{{end}} aria-labelledby="create-dialog-title">
-    <h2 class="card-title" id="create-dialog-title">{{t "clients.create_title"}}</h2>
-    <form class="form" id="create-form" method="post" action="/clients" data-submit-pending="{{t "action.pending"}}">
-      <input type="hidden" name="q" value="{{.Search}}"><input type="hidden" name="f" value="{{.Filter}}"><input type="hidden" name="s" value="{{.Sort}}">
-      {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-      <label class="field">
-        <span class="field-label">{{t "field.name"}}</span>
-        <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
-        {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
-      </label>
-      <label class="field">
-        <span class="field-label">{{t "field.notes"}}</span>
-        <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
-        {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
-      </label>
-      <div class="dialog-actions">
-        <button class="btn btn-primary" type="submit">{{t "clients.create_submit"}}</button>
-        <button class="btn create-cancel-dialog" type="submit" form="create-cancel">{{t "action.cancel"}}</button>
-        <a class="btn create-cancel-target" href="#clients-list-title">{{t "action.cancel"}}</a>
-      </div>
-    </form>
-    <!-- Native close for the open and modal states; this form never calls the
-         server. The anchor next to it covers the no-JS :target state. -->
-    <form method="dialog" id="create-cancel"></form>
+  {{if or .Errors (not $hasClients)}}
+  <section class="panel" id="create" aria-labelledby="create-dialog-title">
+    {{template "client-create-body" .}}
+  </section>
+  {{else}}
+  <dialog class="modal create-dialog" id="create" aria-labelledby="create-dialog-title">
+    {{template "client-create-body" .}}
   </dialog>
+  {{end}}
 
   <p class="state-note" id="export-status" role="status" hidden>{{t "clients.export_loading"}}</p>
   <div class="form-error" id="export-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></div>
@@ -211,7 +195,7 @@
       <aside class="manage-panel{{if or $edit $limEdit $quotaEdit}} is-open{{end}}" id="manage-{{.ID}}" tabindex="-1" aria-labelledby="manage-{{.ID}}-title">
         <header class="manage-panel-head">
           <h2 class="manage-panel-title" id="manage-{{.ID}}-title">{{if .Name}}{{.Name}}{{else}}—{{end}}</h2>
-          <a class="btn btn-ghost btn-sm manage-panel-close" href="#clients-list-title" aria-label="{{t "action.close"}}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></a>
+          <a class="btn btn-ghost btn-sm manage-panel-close" href="#clients-list-title" aria-label="{{t "action.close"}}" title="{{t "action.close"}}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></a>
         </header>
         <div class="manage-body">
           <section class="manage-block" aria-labelledby="manage-access-{{.ID}}">
@@ -365,4 +349,41 @@
 </dialog>
 
 <script src="/static/js/clients.js" defer></script>
+{{end}}
+
+{{/* One create form for both server-chosen presentations. On an empty list or
+     with errors it is an in-flow panel (no dialog, no open attribute), so a
+     fragment navigation cannot leave it displayed over the roster. Otherwise
+     it is a closed dialog: #create shows it without JS, showModal() with JS. */}}
+{{define "client-create-body"}}
+{{$inline := or .Errors (not (gt (len .Clients) 0))}}
+  <h2 class="card-title" id="create-dialog-title">{{t "clients.create_title"}}</h2>
+  <form class="form" id="create-form" method="post" action="/clients" data-submit-pending="{{t "action.pending"}}">
+    <input type="hidden" name="q" value="{{.Search}}"><input type="hidden" name="f" value="{{.Filter}}"><input type="hidden" name="s" value="{{.Sort}}">
+    {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+    <label class="field">
+      <span class="field-label">{{t "field.name"}}</span>
+      <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required{{if fieldError .Errors "name"}} aria-invalid="true" aria-describedby="err-client-name"{{end}}>
+      {{with fieldError .Errors "name"}}<span class="field-error" id="err-client-name">{{.}}</span>{{end}}
+    </label>
+    <label class="field">
+      <span class="field-label">{{t "field.notes"}}</span>
+      <textarea class="input" name="notes" rows="2" maxlength="1000"{{if fieldError .Errors "notes"}} aria-invalid="true" aria-describedby="err-client-notes"{{end}}>{{.Notes}}</textarea>
+      {{with fieldError .Errors "notes"}}<span class="field-error" id="err-client-notes">{{.}}</span>{{end}}
+    </label>
+    <div class="dialog-actions">
+      <button class="btn btn-primary" type="submit">{{t "clients.create_submit"}}</button>
+      {{if $inline}}
+      <a class="btn" href="#clients-list-title">{{t "action.cancel"}}</a>
+      {{else}}
+      <button class="btn create-cancel-dialog" type="submit" form="create-cancel">{{t "action.cancel"}}</button>
+      <a class="btn create-cancel-target" href="#clients-list-title">{{t "action.cancel"}}</a>
+      {{end}}
+    </div>
+  </form>
+  {{if not $inline}}
+  <!-- Native close for the :target and modal states; this form never calls the
+       server. The anchor next to it covers the no-JS :target state. -->
+  <form method="dialog" id="create-cancel"></form>
+  {{end}}
 {{end}}

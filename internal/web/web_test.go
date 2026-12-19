@@ -1521,6 +1521,13 @@ func TestClientsPageStates(t *testing.T) {
 		if strings.Contains(html, `id="create" open`) {
 			t.Error("create dialog must stay closed when the list is non-empty and error-free")
 		}
+		// Обычное состояние: закрытый dialog (без open) и якорь #create,
+		// который показывает его без JS; showModal() открывает с JS.
+		mustContain(t, "clients/create-closed-dialog", html, []string{
+			`<dialog class="modal create-dialog" id="create" aria-labelledby="create-dialog-title">`,
+			`<a class="btn btn-primary" href="#create">`,
+			`<form method="dialog" id="create-cancel"></form>`,
+		})
 		// Статус — короткий текст рядом с точкой (не только цвет/title).
 		mustContain(t, "clients/composed-status", html, []string{
 			`class="status status-ok">онлайн`,
@@ -1660,13 +1667,27 @@ func TestClientsPageStates(t *testing.T) {
 			`id="clients-no-match" hidden`,
 			`action="/clients"`, `href="/clients/zip"`,
 			// Пустое состояние — .empty-state с действием создания;
-			// disclosure создания открыт (нет списка) и без JS.
+			// форма создания отрендерена сервером в потоке (section без
+			// dialog/open), поэтому видима без JS и не остаётся поверх ростера.
 			`<div class="empty-state" id="clients-empty"`,
-			`id="create" open`,
+			`<section class="panel" id="create" aria-labelledby="create-dialog-title">`,
 			`href="#create" data-open-create`,
 			// Заметка о границе без JS.
 			`<noscript>`, i18n.T(i18n.LangEN, "clients.no_js"),
 		})
+		// Одна форма создания; в потоке нет ни dialog, ни open, ни
+		// нативной формы закрытия (отмена здесь — обычный якорь).
+		for _, absent := range []string{`id="create" open`, `<dialog class="modal create-dialog"`, `id="create-cancel"`} {
+			if strings.Contains(html, absent) {
+				t.Errorf("clients/empty: unexpected %q; the in-flow panel replaces the dialog", absent)
+			}
+		}
+		if n := strings.Count(html, `id="create"`); n != 1 {
+			t.Errorf(`id="create" occurrences = %d, want 1`, n)
+		}
+		if n := strings.Count(html, `id="create-form"`); n != 1 {
+			t.Errorf("create form ids = %d, want 1 (the form is not duplicated)", n)
+		}
 		if n := strings.Count(html, `href="/clients/zip"`); n != 1 {
 			t.Errorf("ZIP export links = %d, want 1 (toolbar only)", n)
 		}
@@ -1688,8 +1709,8 @@ func TestClientsPageStates(t *testing.T) {
 			Base: b, RuntimeOK: true,
 			Name: "typed", Notes: "typed notes",
 			Search: "ali", Filter: "enabled", Sort: "name-asc",
-			// Список не пуст: открытый диалог доказывает, что ошибки
-			// создания открывают его, а не отсутствие клиентов.
+			// Список не пуст: форма в потоке доказывает, что её рендерят
+			// именно ошибки создания, а не пустой список.
 			Clients: []ClientRow{{ID: "0123456789abcdef", Name: "alice", Enabled: true}},
 			Errors: map[string]string{
 				"name":  "Заполните поле.",
@@ -1706,13 +1727,22 @@ func TestClientsPageStates(t *testing.T) {
 			`id="err-client-name"`, `class="field-error"`,
 			"Заполните поле.", "Проверьте заполнение формы.",
 			`role="alert"`, `flash-error`, "Не удалось выполнить действие.",
-			// Ошибка создания открывает диалог (сообщение видно), эхо
-			// введённых значений и текущих q/f/s сохранено.
-			`id="create" open`,
+			// Ошибка создания рендерит ту же форму в потоке (section, без
+			// dialog/open): сообщение видно, эхо введённых значений и
+			// текущих q/f/s сохранено.
+			`<section class="panel" id="create" aria-labelledby="create-dialog-title">`,
 			`name="name" value="typed"`,
 			`>typed notes</textarea>`,
 			`<input type="hidden" name="q" value="ali"><input type="hidden" name="f" value="enabled"><input type="hidden" name="s" value="name-asc">`,
 		})
+		for _, absent := range []string{`id="create" open`, `<dialog class="modal create-dialog"`, `id="create-cancel"`} {
+			if strings.Contains(html, absent) {
+				t.Errorf("clients/errors: unexpected %q; the in-flow panel replaces the dialog", absent)
+			}
+		}
+		if n := strings.Count(html, `id="create"`); n != 1 {
+			t.Errorf(`id="create" occurrences = %d, want 1`, n)
+		}
 		if n := strings.Count(html, `id="create-form"`); n != 1 {
 			t.Errorf("create form ids = %d, want 1 (the form is not duplicated)", n)
 		}
@@ -5835,12 +5865,17 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 		return rest
 	}
 
-	// Narrow phone navigation keeps readable labels below icons.
+	// Narrow phone navigation keeps readable labels below icons and never
+	// breaks a word mid-way: the labels wrap on word boundaries and the nav
+	// itself wraps to a second row when the tabs cannot share one.
 	block519 := mediaBlock(0, "@media (max-width: 519px)")
-	for _, want := range []string{".nav-label", "white-space: normal", "flex-direction: column", ".nav-item"} {
+	for _, want := range []string{".nav-label", "white-space: normal", "overflow-wrap: normal", "flex-wrap: wrap", "flex-direction: column", ".nav-item"} {
 		if !strings.Contains(block519, want) {
 			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
+	}
+	if strings.Contains(block519, "overflow-wrap: anywhere") {
+		t.Error("519px navigation labels must not break mid-word")
 	}
 	// The stacked rule must match the 520–639px budget rule's .app-nav .nav-item
 	// specificity; a bare .nav-item lost the 7px 2px stacked padding and grew the
@@ -6244,7 +6279,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".hpk-risk > summary {", "min-height: 24px; padding-block: 4px;",
 		".server-chip a {", "min-height: 24px; padding-inline: 0;",
 		".adv-summary { min-height: 24px;",
-		".flash-close {", ".qr-thumb {",
+		".flash-close {",
 		".row-action {", "min-width: 24px; min-height: 24px;",
 		// Secondary labels share one AA owner token (--text-2); primary labels
 		// keep --text. The numeric AA check for --text-2 is at the end.

@@ -478,14 +478,6 @@ body.is-minimal .page-container {
 /* Operational row density (UIC-02): 44px; the Clients roster keeps its cap. */
 .table td, .data-table td { height: var(--table-row); }
 .table tbody tr:hover, .data-table tbody tr:hover { background: var(--surface-2); }
-/* Selected wins over hover: the :hover companions outrank the generic
-   row hover rules (including .client-row:hover declared later). */
-.table tbody tr[aria-selected='true'],
-.data-table tbody tr[aria-selected='true'],
-.client-row[aria-selected='true'],
-.table tbody tr[aria-selected='true']:hover,
-.data-table tbody tr[aria-selected='true']:hover,
-.client-row[aria-selected='true']:hover { background: var(--accent-soft); }
 .table tbody tr:last-child td, .data-table tbody tr:last-child td { border-bottom: none; }
 .table .num, .data-table .num, .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table .empty, .data-table .empty {
@@ -687,8 +679,6 @@ input[type='checkbox'], input[type='radio'] {
 }
 .info-hint[data-tip]:hover::after,
 .info-hint[data-tip]:focus::after { opacity: 1; visibility: visible; }
-/* Edge variant: the tooltip grows to the left instead of leaving the viewport. */
-.info-hint--end[data-tip]::after { left: auto; right: 0; transform: none; }
 /* The hint span itself can be the tooltip body: it stays in the DOM (and in
    aria-describedby) but is only shown while its InfoHint is hovered, focused
    or toggled on touch. The tooltip is anchored to the control column, not to
@@ -972,9 +962,6 @@ dialog.modal .field { margin-top: var(--space-2); }
 .create-cancel-target { display: none; }
 .create-dialog:target .create-cancel-target { display: inline-flex; }
 .create-dialog:target .create-cancel-dialog { display: none; }
-/* An open dialog is displayed by its attribute even after the anchor moved
-   the fragment, so the list-title target is also honoured as a close path. */
-body:has(#clients-list-title:target) .create-dialog:not(:modal) { display: none; }
 
 /* Массовые действия: кнопки и счётчик выбранного в одной строке, удаление —
    за отдельным danger-disclosure с явным текстом последствия. */
@@ -1085,15 +1072,6 @@ body:has(#clients-list-title:target) .create-dialog:not(:modal) { display: none;
   align-items: center; justify-content: flex-end;
   gap: 6px;
 }
-.qr-thumb {
-  display: inline-block; vertical-align: middle;
-  padding: 0; line-height: 0; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--surface);
-  flex: none;
-}
-.qr-thumb:hover { border-color: var(--accent); text-decoration: none; }
-.qr-thumb img { width: 32px; height: 32px; }
 
 /* Управление строкой: панель клиента; блоки разделены волосяными линиями
    (без двойных коробок), опасная зона отделена от обычных действий. */
@@ -1478,7 +1456,10 @@ summary.btn::-webkit-details-marker { display: none; }
     min-width: 0;
     justify-content: center;
     gap: 4px;
-    padding: 10px 4px;
+    /* No horizontal padding: the tab keeps its full 1/5 touch width, while
+       the label gets the 8px back. At 520px the bold «Мониторинг» needs 82px
+       and only 76px were available; 84px now fit it on one line. */
+    padding: 10px 0;
     border-radius: 0;
     font-size: var(--type-xs);
   }
@@ -1513,8 +1494,14 @@ summary.btn::-webkit-details-marker { display: none; }
    Scoped to .app-nav like the 520–639px budget rule above: equal specificity
    plus source order restore the stacked padding instead of losing to it. */
 @media (max-width: 519px) {
+  /* Wrapping to a second row is the last resort; the normal labels stay on one. */
+  .app-nav { flex-wrap: wrap; }
   .app-nav .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
-  .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+  /* A flex item's automatic minimum is its longest word, so a tab never
+     shrinks below a readable one-line label: equal shares while they fit,
+     a longer share for the longest label at 320px. */
+  .app-nav .nav-item { min-width: auto; }
+  .app-nav .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: normal; text-align: center; }
 }
 
 /* Совсем узкие: имя аккаунта ужимается, чтобы строка бренда не переполнялась. */
@@ -1983,10 +1970,10 @@ summary.btn::-webkit-details-marker { display: none; }
 #clients-sort { flex: 0 1 260px; max-width: 260px; min-width: 0; }
 /* The one-line toolbar has slack at ≥1280px: cap the search so the
    «Создать клиента» → search center distance stays ≤380px at 1440.
-   A 360px cap never binds there (the search is ~306px); 270px is the
-   widest round cap that meets the 380px threshold (378.5px). */
+   A 360px cap never binds there (the search is ~306px); 260px keeps a
+   6.5px margin under the threshold (373.5px measured) instead of 1.5px. */
 @media (min-width: 1280px) {
-  #clients-search { max-width: 270px; }
+  #clients-search { max-width: 260px; }
 }
 .clients-count {
   margin-left: auto; color: var(--text);

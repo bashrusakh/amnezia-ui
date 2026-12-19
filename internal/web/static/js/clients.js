@@ -287,9 +287,12 @@
   /* ---------- 4. Создание клиента: нативный <dialog> ---------- */
 
   var createDialog = document.getElementById('create');
+  // The server chooses the presentation: a dialog in the ordinary state, an
+  // in-flow panel on an empty list or with errors. Only a dialog has open,
+  // showModal, cancel and close; the panel keeps native anchor navigation.
+  var createIsDialog = !!createDialog && createDialog.tagName === 'DIALOG';
   var createTrigger = null;
   var createRestoreFocus = false;
-  var createPromoting = false;
 
   function createNameInput() {
     return createDialog && createDialog.querySelector
@@ -317,13 +320,8 @@
     return typeof location !== 'undefined' && location.hash === '#create';
   }
 
-  function createIsModal() {
-    if (!createDialog) return false;
-    try { return !createDialog.matches || createDialog.matches(':modal'); } catch (_) { return true; }
-  }
-
   function closeCreateDialog(restoreFocus) {
-    if (!createDialog) return;
+    if (!createDialog || !createIsDialog) return;
     createRestoreFocus = restoreFocus !== false;
     if (createDialog.open) {
       if (typeof createDialog.close === 'function') createDialog.close();
@@ -341,31 +339,37 @@
   }
 
   // Both the toolbar link and the empty-state link point at #create: with JS
-  // they open the native dialog modally, without JS the same anchor keeps the
-  // :target in-flow path (and the server keeps it open on errors).
+  // the dialog opens modally, without JS the same anchor keeps the :target
+  // in-flow path. The in-flow panel is already on the page: JS only repeats
+  // the fragment navigation and moves focus into its first field.
   document.addEventListener('click', function (ev) {
     var trigger = ev.target && ev.target.closest
       ? ev.target.closest('[data-open-create], a[href="#create"]') : null;
     if (!trigger || !createDialog) return;
+    if (!createIsDialog) {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      if (typeof location !== 'undefined') location.hash = '#create';
+      focusCreateName();
+      return;
+    }
     if (typeof createDialog.showModal !== 'function') return;
     createTrigger = trigger;
     ev.preventDefault();
     if (createDialog.open) {
-      // An in-flow form (empty list or errors) is promoted to the modal the
-      // trigger promises; an already modal one only takes focus.
-      if (createIsModal()) { focusCreateName(); return; }
-      createPromoting = true;
-      if (typeof createDialog.close === 'function') createDialog.close();
-      else createDialog.removeAttribute('open');
-      createPromoting = false;
+      focusCreateName();
+      return;
     }
     createDialog.showModal();
     focusCreateName();
   });
 
-  // The :target anchor stays the no-JS close path of the in-flow form; with
-  // JS it closes the dialog (and clears the fragment) directly.
+  // The :target anchor stays the no-JS close path of the dialog; with JS it
+  // closes the dialog (and clears the fragment) directly. In the in-flow
+  // panel the same anchor is ordinary list navigation.
   document.addEventListener('click', function (ev) {
+    if (!createIsDialog) return;
     var cancel = ev.target && ev.target.closest
       ? ev.target.closest('#create a[href="#clients-list-title"]') : null;
     if (!cancel || !createDialog) return;
@@ -374,9 +378,10 @@
     closeCreateDialog(true);
   });
 
-  // The dialog-form button is a native close in the open and modal states.
-  // Its close event below restores focus; the :target anchor covers no-JS.
+  // The dialog-form button is a native close in the modal state. Its close
+  // event below restores focus; the :target anchor covers no-JS.
   document.addEventListener('click', function (ev) {
+    if (!createIsDialog) return;
     var close = ev.target && ev.target.closest
       ? ev.target.closest('#create .create-cancel-dialog') : null;
     if (!close || !createDialog) return;
@@ -387,25 +392,26 @@
     }
   });
 
-  // A native Escape/cancel (modal) also returns focus to the trigger.
-  on(createDialog, 'cancel', function () { createRestoreFocus = true; });
+  if (createIsDialog) {
+    // A native Escape/cancel (modal) also returns focus to the trigger.
+    on(createDialog, 'cancel', function () { createRestoreFocus = true; });
 
-  // Leaving #create in the URL would keep the :target form visible after a
-  // modal closed (Escape included): navigate away, then refocus. A promotion
-  // close (in-flow → modal) is not a dismissal and is skipped.
-  on(createDialog, 'close', function () {
-    if (createPromoting || (createDialog && createDialog.open)) return;
-    if (createTargeted()) {
-      if (createRestoreFocus) pendingFocus = createTrigger || createFallbackTrigger();
-      createRestoreFocus = false;
-      location.hash = '';
-      return;
-    }
-    if (createRestoreFocus) {
-      createRestoreFocus = false;
-      returnCreateFocus();
-    }
-  });
+    // Leaving #create in the URL would keep the :target dialog visible after
+    // a modal closed (Escape included): navigate away, then refocus.
+    on(createDialog, 'close', function () {
+      if (createDialog && createDialog.open) return;
+      if (createTargeted()) {
+        if (createRestoreFocus) pendingFocus = createTrigger || createFallbackTrigger();
+        createRestoreFocus = false;
+        location.hash = '';
+        return;
+      }
+      if (createRestoreFocus) {
+        createRestoreFocus = false;
+        returnCreateFocus();
+      }
+    });
+  }
 
   function confirmationText(button) {
     var countText = attr(button, 'data-confirm-count');
@@ -884,7 +890,7 @@
       dismissPanel(activePanel, true);
       return;
     }
-    if (createDialog && (createDialog.open || createTargeted())) {
+    if (createIsDialog && (createDialog.open || createTargeted())) {
       ev.preventDefault();
       closeCreateDialog(true);
     }
