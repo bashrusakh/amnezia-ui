@@ -107,12 +107,11 @@
     selectedCount = checked;
     applyCountTpl(selectedOut, checked, checked);
     bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
-    if (bulkActions) {
-      bulkActions.hidden = checked === 0;
-      if (checked === 0) {
-        var danger = bulkActions.querySelector('details');
-        if (danger) danger.open = false;
-      }
+    // §6.2: the permanent bulk row stays visible; its actions are disabled
+    // while nothing is selected instead of being hidden by the container.
+    if (bulkActions && checked === 0) {
+      var danger = bulkActions.querySelector('details');
+      if (danger) danger.open = false;
     }
   }
 
@@ -249,20 +248,170 @@
     if (t && t.name === 'id') updateSelection();
   });
 
-  /* ---------- 4. Пустое состояние: ссылка «Создать клиента» открывает
-     disclosure создания (без JS якорь просто прокручивает к открытому
-     disclosure — при пустом списке он открыт сервером). ---------- */
+  /* ---------- 3a. Меню «⋯»: нативный <details> ---------- */
+
+  function openMenus() {
+    return roster && roster.querySelectorAll
+      ? Array.prototype.slice.call(roster.querySelectorAll('.row-actions-menu[open]')) : [];
+  }
+
+  function closeMenu(menu, restoreFocus) {
+    if (!menu) return;
+    menu.open = false;
+    if (!restoreFocus) return;
+    var summary = menu.querySelector ? menu.querySelector('summary') : null;
+    if (summary && summary.focus) summary.focus();
+  }
+
+  // A native disclosure already opens and closes without JS; JS only moves
+  // focus to the first item and adds Escape/click-outside.
+  if (roster && roster.querySelectorAll) {
+    Array.prototype.forEach.call(roster.querySelectorAll('.row-actions-menu'), function (menu) {
+      menu.addEventListener('toggle', function () {
+        if (!menu.open) return;
+        var first = menu.querySelector('.row-actions-item');
+        if (first && first.focus) first.focus();
+      });
+    });
+  }
 
   document.addEventListener('click', function (ev) {
-    var a = ev.target && ev.target.closest ? ev.target.closest('[data-open-create]') : null;
-    if (!a) return;
-    var box = document.getElementById('create-client');
-    if (!box) return;
-    ev.preventDefault();
-    box.open = true;
-    var input = box.querySelector('input[name="name"]');
-    if (input && input.focus) input.focus();
+    openMenus().forEach(function (menu) {
+      if (!menu.contains || !menu.contains(ev.target)) closeMenu(menu, false);
+    });
+    var item = ev.target && ev.target.closest ? ev.target.closest('.row-actions-item') : null;
+    var owner = item && item.closest ? item.closest('.row-actions-menu') : null;
+    if (owner) closeMenu(owner, false);
   });
+
+  /* ---------- 4. Создание клиента: нативный <dialog> ---------- */
+
+  var createDialog = document.getElementById('create');
+  // The server chooses the presentation: a dialog in the ordinary state, an
+  // in-flow panel on an empty list or with errors. Only a dialog has open,
+  // showModal, cancel and close; the panel keeps native anchor navigation.
+  var createIsDialog = !!createDialog && createDialog.tagName === 'DIALOG';
+  var createTrigger = null;
+  var createRestoreFocus = false;
+
+  function createNameInput() {
+    return createDialog && createDialog.querySelector
+      ? createDialog.querySelector('input[name="name"]') : null;
+  }
+
+  function focusCreateName() {
+    var input = createNameInput();
+    if (input && input.focus) input.focus();
+  }
+
+  function createFallbackTrigger() {
+    return document.querySelector ? document.querySelector('a[href="#create"]') : null;
+  }
+
+  function returnCreateFocus() {
+    var trigger = createTrigger || createFallbackTrigger();
+    if (trigger && trigger.focus) trigger.focus();
+    return trigger;
+  }
+
+  function createTargeted() {
+    // :target is not recomputed by history.replaceState, so closing a
+    // hash-shown form needs a real fragment navigation.
+    return typeof location !== 'undefined' && location.hash === '#create';
+  }
+
+  function closeCreateDialog(restoreFocus) {
+    if (!createDialog || !createIsDialog) return;
+    createRestoreFocus = restoreFocus !== false;
+    if (createDialog.open) {
+      if (typeof createDialog.close === 'function') createDialog.close();
+      else createDialog.removeAttribute('open');
+      return;
+    }
+    if (createTargeted()) {
+      if (createRestoreFocus) pendingFocus = createTrigger || createFallbackTrigger();
+      createRestoreFocus = false;
+      location.hash = '';
+    } else if (createRestoreFocus) {
+      createRestoreFocus = false;
+      returnCreateFocus();
+    }
+  }
+
+  // Both the toolbar link and the empty-state link point at #create: with JS
+  // the dialog opens modally, without JS the same anchor keeps the :target
+  // in-flow path. The in-flow panel is already on the page: JS only repeats
+  // the fragment navigation and moves focus into its first field.
+  document.addEventListener('click', function (ev) {
+    var trigger = ev.target && ev.target.closest
+      ? ev.target.closest('[data-open-create], a[href="#create"]') : null;
+    if (!trigger || !createDialog) return;
+    if (!createIsDialog) {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      if (typeof location !== 'undefined') location.hash = '#create';
+      focusCreateName();
+      return;
+    }
+    if (typeof createDialog.showModal !== 'function') return;
+    createTrigger = trigger;
+    ev.preventDefault();
+    if (createDialog.open) {
+      focusCreateName();
+      return;
+    }
+    createDialog.showModal();
+    focusCreateName();
+  });
+
+  // The :target anchor stays the no-JS close path of the dialog; with JS it
+  // closes the dialog (and clears the fragment) directly. In the in-flow
+  // panel the same anchor is ordinary list navigation.
+  document.addEventListener('click', function (ev) {
+    if (!createIsDialog) return;
+    var cancel = ev.target && ev.target.closest
+      ? ev.target.closest('#create a[href="#clients-list-title"]') : null;
+    if (!cancel || !createDialog) return;
+    if (!createDialog.open && !createTargeted()) return;
+    ev.preventDefault();
+    closeCreateDialog(true);
+  });
+
+  // The dialog-form button is a native close in the modal state. Its close
+  // event below restores focus; the :target anchor covers no-JS.
+  document.addEventListener('click', function (ev) {
+    if (!createIsDialog) return;
+    var close = ev.target && ev.target.closest
+      ? ev.target.closest('#create .create-cancel-dialog') : null;
+    if (!close || !createDialog) return;
+    createRestoreFocus = true;
+    if (!createDialog.open && createTargeted()) {
+      ev.preventDefault();
+      closeCreateDialog(true);
+    }
+  });
+
+  if (createIsDialog) {
+    // A native Escape/cancel (modal) also returns focus to the trigger.
+    on(createDialog, 'cancel', function () { createRestoreFocus = true; });
+
+    // Leaving #create in the URL would keep the :target dialog visible after
+    // a modal closed (Escape included): navigate away, then refocus.
+    on(createDialog, 'close', function () {
+      if (createDialog && createDialog.open) return;
+      if (createTargeted()) {
+        if (createRestoreFocus) pendingFocus = createTrigger || createFallbackTrigger();
+        createRestoreFocus = false;
+        location.hash = '';
+        return;
+      }
+      if (createRestoreFocus) {
+        createRestoreFocus = false;
+        returnCreateFocus();
+      }
+    });
+  }
 
   function confirmationText(button) {
     var countText = attr(button, 'data-confirm-count');
@@ -271,16 +420,32 @@
 
   /* ---------- 5. Подтверждение удаления (необратимо, §4.1) ---------- */
 
+  // The row delete is a native <dialog> opened by invoker commands
+  // (commandfor/command). Where the browser does not implement them the
+  // buttons would do nothing, so the same click is forwarded to the native
+  // dialog methods. Escape, the cancel command and the close event stay
+  // native; focus returns to the invoker on close.
+  var invokerCommands = typeof HTMLButtonElement !== 'undefined' &&
+    'commandForElement' in HTMLButtonElement.prototype;
+  var deleteReturnFocus = new WeakMap();
+
   document.addEventListener('click', function (ev) {
-    var summary = ev.target && ev.target.closest ? ev.target.closest('.row-delete-disclosure > summary') : null;
-    if (summary) {
-      var deleteForm = summary.parentElement.querySelector('.row-delete-form');
-      // The submit handler supplies the single confirmation. Without JS or
-      // requestSubmit, the existing two-step disclosure remains available.
-      if (deleteForm && typeof deleteForm.requestSubmit === 'function') {
+    var commandBtn = ev.target && ev.target.closest ? ev.target.closest('button[commandfor]') : null;
+    if (commandBtn) {
+      var commandTarget = document.getElementById(attr(commandBtn, 'commandfor') || '');
+      var command = attr(commandBtn, 'command') || '';
+      // Only the opener is a focus-return target; the cancel/close command
+      // must not replace it with a control inside the closed dialog.
+      if (commandTarget && command === 'show-modal') deleteReturnFocus.set(commandTarget, commandBtn);
+      if (!invokerCommands && commandTarget) {
         ev.preventDefault();
-        deleteForm.requestSubmit();
-        return;
+        if (command === 'show-modal') {
+          if (!commandTarget.open && typeof commandTarget.showModal === 'function') commandTarget.showModal();
+        } else if (command === 'close') {
+          if (commandTarget.open && typeof commandTarget.close === 'function') commandTarget.close();
+        } else if (command === 'request-close') {
+          if (commandTarget.open && typeof commandTarget.requestClose === 'function') commandTarget.requestClose();
+        }
       }
     }
     var bulkSummary = ev.target && ev.target.closest ? ev.target.closest('.bulk-danger > summary') : null;
@@ -296,6 +461,17 @@
     if (!el || el.tagName === 'FORM') return;
     if (!window.confirm(confirmationText(el))) ev.preventDefault();
   });
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll ? document.querySelectorAll('dialog.delete-dialog') : [],
+    function (dialog) {
+      on(dialog, 'close', function () {
+        var invoker = deleteReturnFocus.get(dialog);
+        if (invoker && invoker.focus && (!document.contains || document.contains(invoker))) invoker.focus();
+      });
+    }
+  );
+
   document.addEventListener('submit', function (ev) {
     var form = ev.target;
     if (!form || !form.hasAttribute || !form.hasAttribute('data-confirm')) return;
@@ -551,26 +727,174 @@
 
   var hashManaged = null;
   var lastNavigationHash = null;
+  var openPanels = [];
+  var activePanel = null;
+  var panelTriggers = new WeakMap();
+  var pendingFocus = null;
+
+  function panelsIn(root) {
+    return root && root.querySelectorAll
+      ? Array.prototype.slice.call(root.querySelectorAll('.manage-panel')) : [];
+  }
+
+  function panelIsOpen(panel) {
+    return !!(panel && panel.classList && panel.classList.contains('is-open'));
+  }
+
+  function focusPanel(panel) {
+    if (!panel || !panel.focus) return;
+    try { panel.focus({ preventScroll: true }); } catch (_) { panel.focus(); }
+  }
+
+  function rowForPanel(panel) {
+    return panel && panel.closest ? panel.closest('[data-client-row]') : null;
+  }
+
+  function panelTrigger(panel) {
+    var row = rowForPanel(panel);
+    return row && row.querySelector ? row.querySelector('.row-name-link') : null;
+  }
+
+  function showPanel(panel, trigger, options) {
+    if (!panel) return;
+    options = options || {};
+    if (options.exclusive && activePanel && activePanel !== panel) dismissPanel(activePanel, false);
+    if (!panelIsOpen(panel)) {
+      if (panel.classList) panel.classList.add('is-open');
+      if (openPanels.indexOf(panel) === -1) openPanels.push(panel);
+    }
+    var target = trigger || panelTrigger(panel);
+    if (target) panelTriggers.set(panel, target);
+    activePanel = panel;
+    if (options.focus) focusPanel(panel);
+  }
+
+  function hidePanel(panel, restoreFocus) {
+    if (!panel) return;
+    if (panel.classList) panel.classList.remove('is-open');
+    var i = openPanels.indexOf(panel);
+    if (i !== -1) openPanels.splice(i, 1);
+    if (activePanel === panel) activePanel = openPanels.length ? openPanels[openPanels.length - 1] : null;
+    if (!restoreFocus) return;
+    var trigger = panelTriggers.get(panel);
+    if (trigger && trigger.focus && (!document.contains || document.contains(trigger))) trigger.focus();
+  }
+
+  function dismissPanel(panel, restoreFocus) {
+    if (!panel) return;
+    // A hash-held panel is also displayed by :target, and :target is not
+    // recomputed by history.replaceState: closing it must really navigate away
+    // from #manage-ID. Clearing the fragment keeps the URL target-free, and the
+    // hashchange handler hides the panel and restores focus afterwards.
+    if (panel === hashManaged && typeof location !== 'undefined' && location.hash === '#' + (panel.id || '')) {
+      pendingFocus = restoreFocus ? panelTriggers.get(panel) : null;
+      location.hash = '';
+      return;
+    }
+    hidePanel(panel, restoreFocus);
+  }
+
+  function restorePendingFocus() {
+    if (!pendingFocus) return;
+    var el = pendingFocus;
+    pendingFocus = null;
+    if (el && el.focus && (!document.contains || document.contains(el))) el.focus();
+  }
 
   function openClientFromHash() {
     if (typeof location === 'undefined') return;
     lastNavigationHash = location.hash;
-    var details = /^#manage-[a-fA-F0-9]{16}$/.test(location.hash)
+    var panel = /^#manage-[a-fA-F0-9]{16}$/.test(location.hash)
       ? document.getElementById(location.hash.slice(1)) : null;
-    // Close only the previous hash target, not independently opened rows.
-    if (hashManaged && hashManaged !== details) hashManaged.open = false;
-    hashManaged = details;
-    if (!details) return;
-    var row = details.closest('[data-client-row]');
+    // Close only the previous hash target, not independently opened panels.
+    if (hashManaged && hashManaged !== panel) hidePanel(hashManaged, false);
+    hashManaged = panel;
+    if (!panel) { restorePendingFocus(); return; }
+    var row = rowForPanel(panel);
     if (row && row.hidden) {
       if (search) search.value = '';
       if (filter) filter.value = 'all';
       applyFilters();
       syncOnlineQuery();
     }
-    details.open = true;
-    if (details.scrollIntoView) details.scrollIntoView({block: 'nearest'});
+    showPanel(panel, null, { focus: true });
+    if (panel.scrollIntoView) panel.scrollIntoView({block: 'nearest'});
+    restorePendingFocus();
   }
+
+  // Row click and the panel's close control. A click inside a panel keeps it
+  // active; a click on the row opens its panel; anything else dismisses the
+  // active one. Links, buttons and fields keep their own behavior.
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var panel = t.closest('.manage-panel');
+    if (panel) {
+      if (panelIsOpen(panel)) activePanel = panel;
+      return;
+    }
+    if (t.closest('.row-actions-menu')) return;
+    var row = t.closest('[data-client-row]');
+    if (row) {
+      if (t.closest('a, button, input, select, textarea, label, summary, details, form')) return;
+      var manage = row.querySelector ? row.querySelector('.manage-panel') : null;
+      if (manage) showPanel(manage, row.querySelector('.row-name-link'), { exclusive: true, focus: true });
+      return;
+    }
+    if (activePanel && panelIsOpen(activePanel)) {
+      // Keep the focus of a real control the user just clicked; a click on
+      // plain page area returns focus to the panel's trigger instead.
+      var restore = !t.closest('a, button, input, select, textarea, summary, label');
+      dismissPanel(activePanel, restore);
+    }
+  });
+
+  document.addEventListener('click', function (ev) {
+    var close = ev.target && ev.target.closest ? ev.target.closest('.manage-panel-close') : null;
+    if (!close) return;
+    var panel = close.closest('.manage-panel');
+    if (!panel) return;
+    ev.preventDefault();
+    dismissPanel(panel, true);
+  });
+
+  function topModalDialog() {
+    if (!document.querySelector) return null;
+    try {
+      return document.querySelector('dialog[open]:modal');
+    } catch (_) {
+      // Old engines without :modal: any open dialog except the in-flow
+      // create form is treated as the top layer.
+      var dialogs = document.querySelectorAll ? document.querySelectorAll('dialog[open]') : [];
+      for (var i = 0; i < dialogs.length; i++) {
+        if (dialogs[i] !== createDialog) return dialogs[i];
+      }
+      return null;
+    }
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' && ev.key !== 'Esc') return;
+    // One Escape closes one layer: the open menu first, then the top-layer
+    // modal (its native cancel), then the management panel, then the in-flow
+    // create dialog. A plain dialog[open] guard would swallow the first two.
+    var menus = openMenus();
+    if (menus.length) {
+      ev.preventDefault();
+      closeMenu(menus[menus.length - 1], true);
+      return;
+    }
+    if (topModalDialog()) return;
+    if (activePanel && panelIsOpen(activePanel)) {
+      ev.preventDefault();
+      dismissPanel(activePanel, true);
+      return;
+    }
+    if (createIsDialog && (createDialog.open || createTargeted())) {
+      ev.preventDefault();
+      closeCreateDialog(true);
+    }
+  });
 
   function restoreNavigation() {
     var changed = restoreOnlineQuery();
@@ -727,12 +1051,12 @@
       sessionStorage.removeItem(contextKey);
       if (saved && (saved.id || saved.kind)) {
         var kind = saved.kind || 'row';
-        var savedDetails = saved.id ? document.getElementById('manage-' + saved.id) : null;
+        var savedPanel = saved.id ? document.getElementById('manage-' + saved.id) : null;
         var isMutationResult;
         if (kind === 'row') {
           var postMatch = typeof location !== 'undefined' ? rowMutationRe.exec(location.pathname || '') : null;
           isMutationResult = location.hash === '#manage-' + saved.id ||
-            (savedDetails && (savedDetails.open || signalId === saved.id || (postMatch && postMatch[1] === saved.id)));
+            (savedPanel && (panelIsOpen(savedPanel) || signalId === saved.id || (postMatch && postMatch[1] === saved.id)));
         } else {
           isMutationResult = true;
         }
@@ -752,17 +1076,24 @@
   applyFilters();
   if (selectVisible) selectVisible.hidden = false;
   if (selectedOut) selectedOut.hidden = false;
+  // Panels the server rendered open (management error re-renders) join the
+  // open set before any hash or one-shot context can add or dismiss them.
+  panelsIn(roster).forEach(function (panel) {
+    if (!panelIsOpen(panel)) return;
+    if (openPanels.indexOf(panel) === -1) openPanels.push(panel);
+    activePanel = panel;
+  });
   // Error re-render (no hash): keep the target visible and open, as the hash path does.
   if (restoredContextId && location.hash !== '#manage-' + restoredContextId) {
-    var restoredDetails = document.getElementById('manage-' + restoredContextId);
-    var restoredRow = restoredDetails && restoredDetails.closest ? restoredDetails.closest('[data-client-row]') : null;
+    var restoredPanel = document.getElementById('manage-' + restoredContextId);
+    var restoredRow = rowForPanel(restoredPanel);
     if (restoredRow && restoredRow.hidden) {
       if (search) search.value = '';
       if (filter) filter.value = 'all';
       applyFilters();
       syncOnlineQuery();
     }
-    if (restoredDetails) restoredDetails.open = true;
+    if (restoredPanel) showPanel(restoredPanel, null, {});
   }
   openClientFromHash();
   if (window.addEventListener) {
@@ -774,15 +1105,19 @@
   captureBaselines();
 
   /* ---------- 10. Полное имя клиента: доступно с клавиатуры и касанием ----------
-     Усечённое имя хранит полный текст в DOM. Только реально усечённая строка
-     становится фокусируемой: фокус (клавиатура) или касание раскрывает
-     наложение с полным именем, а строки, где имя помещается, не получают
-     лишнюю точку табуляции. */
+     Усечённое имя хранит полный текст в DOM. The name sits inside the
+     management link, so the link is the single tab stop: no nested tabindex
+     is added. Only a link whose name is really truncated gets the class that
+     reveals the full-name overlay on focus (and touch, where a tap focuses
+     the link); fitting names stay overlay-free. */
   function syncNameReveal() {
-    var names = roster ? roster.querySelectorAll('.row-name') : [];
-    Array.prototype.forEach.call(names, function (name) {
-      if (name.scrollWidth > name.clientWidth + 1) name.setAttribute('tabindex', '0');
-      else name.removeAttribute('tabindex');
+    var links = roster ? roster.querySelectorAll('.row-name-link') : [];
+    Array.prototype.forEach.call(links, function (link) {
+      var name = link.querySelector ? link.querySelector('.row-name') : null;
+      if (!name) return;
+      if (name.hasAttribute && name.hasAttribute('tabindex')) name.removeAttribute('tabindex');
+      if (name.scrollWidth > name.clientWidth + 1) link.classList.add('is-truncated');
+      else link.classList.remove('is-truncated');
     });
   }
   var nameRevealTimer = null;

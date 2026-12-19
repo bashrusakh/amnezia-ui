@@ -51,6 +51,50 @@
     if (confirm) confirm.checked = false;
   });
 
+  // InfoHint (UIC-05): CSS shows the hint on hover/focus; Escape dismisses it,
+  // and a coarse pointer can toggle it by tap. The hint text stays in the DOM
+  // and in aria-describedby, so dismissal only hides the visual tooltip.
+  function infoHint(target) {
+    return target && target.closest ? target.closest('.info-hint') : null;
+  }
+
+  function closeOpenHints() {
+    var open = document.querySelectorAll('.info-hint.is-open');
+    for (var i = 0; i < open.length; i++) open[i].classList.remove('is-open');
+  }
+
+  document.addEventListener('click', function (ev) {
+    var hint = infoHint(ev.target);
+    if (!hint) { closeOpenHints(); return; }
+    // Desktop keeps hover/focus; touch has no hover, so a tap toggles.
+    if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+      var open = !hint.classList.contains('is-open');
+      hint.classList.toggle('is-open', open);
+      if (!open) hint.blur();
+    }
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    var shown = document.querySelectorAll('.info-hint.is-open, .info-hint:focus, .info-hint:hover');
+    if (!shown.length) return;
+    for (var i = 0; i < shown.length; i++) {
+      shown[i].classList.add('is-dismissed');
+      shown[i].classList.remove('is-open');
+      if (shown[i] === document.activeElement) shown[i].blur();
+    }
+  });
+
+  // A dismissed tooltip may open again once the pointer leaves and returns.
+  document.addEventListener('pointerout', function (ev) {
+    var hint = infoHint(ev.target);
+    if (hint && !hint.contains(ev.relatedTarget)) hint.classList.remove('is-dismissed');
+  });
+  document.addEventListener('focusin', function (ev) {
+    var hint = infoHint(ev.target);
+    if (hint) hint.classList.remove('is-dismissed');
+  });
+
   // HTMX-опрос #dash-status (каждые 10с, innerHTML) уничтожает фокус и
   // открытые <details> внутри фрагмента: beforeSwap запоминает состояние,
   // afterSwap восстанавливает его без прокрутки и без паузы polling.

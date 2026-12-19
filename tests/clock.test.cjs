@@ -9,6 +9,7 @@ function element(attrs = {}, text = '') {
   return {
     attrs: { ...attrs }, textContent: text, title: '', hidden: false,
     getAttribute(name) { return this.attrs[name] ?? null; },
+    setAttribute(name, value) { this.attrs[name] = value; },
     matches() { return false; },
     querySelectorAll() { return []; },
   };
@@ -83,6 +84,45 @@ test('range keeps the template and labels the whole span once', () => {
   // Both endpoints keep the existing server shape (date repeated); one zone
   // label covers the span.
   assert.equal(range.textContent, 'Range: 16.12 21:32–16.12 21:44 (GMT+9)');
+});
+
+// The localized parts of any clock range text: both endpoints and exactly one
+// zone label. Templates differ between the visible range and the chart
+// summary, so agreement is checked on these parts, not on the whole string.
+function localizedParts(text) {
+  const span = text.match(/(\d{2}\.\d{2} \d{2}:\d{2})–(\d{2}\.\d{2} \d{2}:\d{2})/);
+  const zones = text.match(/\((?:GMT[+-]\d+(?::\d{2})?|UTC)\)/g) || [];
+  assert.ok(span, `no range in ${JSON.stringify(text)}`);
+  assert.equal(zones.length, 1, `exactly one zone label in ${JSON.stringify(text)}`);
+  return { from: span[1], to: span[2], zone: zones[0].slice(1, -1) };
+}
+
+test('chart aria range is localized by the same rule as the visible range', () => {
+  const from = '2026-12-16T12:32:00Z', to = '2026-12-16T12:44:27Z';
+  const range = marked({
+    'data-clock-range': '', 'data-range': 'Range: %s–%s',
+    'data-range-from': from, 'data-range-to': to,
+  }, ['[data-clock-range]']);
+  // Server-rendered aria-label is in the server zone (UTC); both nodes carry
+  // the same ISO span and are relabeled in the browser zone on load.
+  const chart = marked({
+    'data-clock-aria-range': '', 'data-aria': 'Server speed chart, %s–%s, Upload/Download, Mbps',
+    'data-range-from': from, 'data-range-to': to,
+    'aria-label': 'Server speed chart, 16.12 12:32–16.12 12:44 (UTC)',
+  }, ['[data-clock-aria-range]']);
+  boot('Asia/Tokyo', [range, chart]);
+  const want = { from: '16.12 21:32', to: '16.12 21:44', zone: 'GMT+9' };
+  assert.deepEqual(localizedParts(range.textContent), want);
+  assert.deepEqual(localizedParts(chart.attrs['aria-label']), want);
+});
+
+test('aria range keeps the server label when the span cannot be parsed', () => {
+  const chart = marked({
+    'data-clock-aria-range': '', 'data-aria': 'Chart %s–%s',
+    'aria-label': 'History will appear after the first measurements',
+  }, ['[data-clock-aria-range]']);
+  boot('Asia/Tokyo', [chart]);
+  assert.equal(chart.attrs['aria-label'], 'History will appear after the first measurements');
 });
 
 test('title-only times are rebuilt with prefix and zone', () => {

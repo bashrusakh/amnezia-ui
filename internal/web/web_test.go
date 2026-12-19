@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +75,35 @@ var markupTagRe = regexp.MustCompile(`<[^>]*>`)
 // visibleText removes tags/attributes so tests can distinguish visible copy
 // from title/sr-only text in the same block.
 func visibleText(s string) string { return markupTagRe.ReplaceAllString(s, "") }
+
+var classAttrRe = regexp.MustCompile(`class="([^"]*)"`)
+
+// hasClass reports whether the first tag containing marker lists want in its
+// class attribute. A tag without a class attribute has no classes.
+func hasClass(t *testing.T, html, marker, want string) bool {
+	t.Helper()
+	for _, c := range strings.Fields(tagAttr(t, html, marker, "class")) {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}
+
+// monoClasses returns every class attribute in html that includes mono, so a
+// test can assert which elements keep the mono face.
+func monoClasses(html string) []string {
+	var out []string
+	for _, m := range classAttrRe.FindAllStringSubmatch(html, -1) {
+		for _, c := range strings.Fields(m[1]) {
+			if c == "mono" {
+				out = append(out, m[1])
+				break
+			}
+		}
+	}
+	return out
+}
 
 // sampleDashboard — репрезентативные данные: интерфейс поднят, факты заполнены.
 // Каждая серия — 50 бакетов. 37 доступных точек системы раскладываются по
@@ -368,8 +399,8 @@ func TestPagesRender(t *testing.T) {
 		}},
 		{PageClients, func(lang string) any { return sampleClients(lang) }, []string{
 			// P3: ростер строк вместо 12-колоночной таблицы + форма создания
-			// как disclosure в шапке и экспорт ZIP ссылкой.
-			`id="create-client"`, `id="clients-roster"`, `class="roster"`, `id="clients-bulk-actions"`, `class="manage-delete"`,
+			// как диалог в тулбаре и экспорт ZIP ссылкой.
+			`id="create"`, `id="clients-roster"`, `class="roster"`, `id="clients-bulk-actions"`, `class="manage-block manage-delete manage-zone"`,
 			`data-client-row`, `action="/clients"`, `action="/clients/bulk"`, `href="/clients/zip"`,
 			// Visible compact composition: headers + row values. Manage-only
 			// fields have dedicated form tests and are not used as proof here.
@@ -379,7 +410,7 @@ func TestPagesRender(t *testing.T) {
 			i18n.T(i18n.LangRU, "clients.col.traffic_kb"),
 			i18n.T(i18n.LangRU, "clients.col.limits_quota"),
 			i18n.T(i18n.LangRU, "clients.col.actions"),
-			`src="/clients/0123456789abcdef/qr"`,
+			`data-qr="/clients/0123456789abcdef/qr"`,
 			`href="/clients/0123456789abcdef/conf"`,
 			`data-vpn="/clients/0123456789abcdef/vpn"`,
 			"alice", "10.8.1.5", "1m", "&lt;0.01",
@@ -436,7 +467,12 @@ func TestPagesRender(t *testing.T) {
 			`action="/settings/lang"`, `name="lang"`, `value="en"`,
 			"0.2.0", "1.0.20261101", "Пароль слишком простой.",
 			`id="err-new-password"`, `id="settings-password" open`, `id="settings-restore-form"`,
-			`<summary>Форма смены пароля</summary>`, `<summary>Выбрать резервную копию</summary>`,
+			// PR3-B: the password summary now pairs the login with the
+			// "Change password…" affordance; the disclosure still opens on
+			// errors (settings.password_open is no longer the visible label).
+			`<summary class="settings-password-summary">`,
+			`<span class="settings-password-open">` + i18n.T(i18n.LangRU, "settings.password_change") + `</span>`,
+			`<summary>Выбрать резервную копию</summary>`,
 			// Форма настроек мониторинга (контракт §14): только POST.
 			`<form class="form" method="post" action="/settings/monitoring" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			// Форма настроек мониторинга (контракт §14).
@@ -703,10 +739,15 @@ func TestDashboardStatusStripCompact(t *testing.T) {
 	}
 	mustContain(t, "dashboard/strip/hidden", strip, []string{
 		`title="Всего 5 · включено 2"`,
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`<time datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
 		`data-clock-at="2026-11-23T21:05:00Z" data-clock-title="hms"`,
 		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
 	})
+	// PR4-A: скорости и время полосы - числа в sans с tabular-nums; mono
+	// остаётся идентификаторам (интерфейс, порт, endpoint) в деталях системы.
+	if got := monoClasses(strip); len(got) != 0 {
+		t.Errorf("dashboard strip numbers must not use mono: %v", got)
+	}
 	mustContain(t, "dashboard/system/details", html, []string{
 		`<dt>Endpoint</dt>`,
 		`vpn.example.org`,
@@ -1408,8 +1449,9 @@ func TestClientsPageStates(t *testing.T) {
 	s := newSite(t)
 
 	t.Run("filled", func(t *testing.T) {
+		data := sampleClients(i18n.LangRU)
 		var sb strings.Builder
-		if err := s.Render(&sb, PageClients, i18n.LangRU, sampleClients("ru")); err != nil {
+		if err := s.Render(&sb, PageClients, i18n.LangRU, data); err != nil {
 			t.Fatal(err)
 		}
 		html := sb.String()
@@ -1421,7 +1463,7 @@ func TestClientsPageStates(t *testing.T) {
 			`form="clients-bulk" name="id"`, `id="clients-all"`,
 			// Четыре экспортных действия (§4.3): QR, .conf, vpn://, ZIP —
 			// все как настоящие ссылки (работают без JS; JS перехватывает).
-			`src="/clients/0123456789abcdef/qr"`,
+			`data-qr="/clients/0123456789abcdef/qr"`,
 			`href="/clients/0123456789abcdef/qr"`,
 			`href="/clients/0123456789abcdef/conf"`,
 			`data-vpn="/clients/0123456789abcdef/vpn"`,
@@ -1464,7 +1506,7 @@ func TestClientsPageStates(t *testing.T) {
 		// P3: ростер, а не 12-колоночная таблица с горизонтальным скроллом.
 		mustContain(t, "clients/roster", html, []string{
 			`<ul class="roster" id="clients-roster" role="rowgroup" data-runtime="1">`,
-			`id="create-client"`,
+			`id="create"`,
 			`id="clients-count" data-count-tpl=`,
 			`id="clients-selected" aria-live="polite"`,
 			`data-count-tpl="`,
@@ -1476,9 +1518,16 @@ func TestClientsPageStates(t *testing.T) {
 			}
 		}
 		// Создание не открыто над списком, когда есть клиенты и нет ошибок.
-		if strings.Contains(html, `id="create-client" open`) {
-			t.Error("create disclosure must stay closed when the list is non-empty and error-free")
+		if strings.Contains(html, `id="create" open`) {
+			t.Error("create dialog must stay closed when the list is non-empty and error-free")
 		}
+		// Обычное состояние: закрытый dialog (без open) и якорь #create,
+		// который показывает его без JS; showModal() открывает с JS.
+		mustContain(t, "clients/create-closed-dialog", html, []string{
+			`<dialog class="modal create-dialog" id="create" aria-labelledby="create-dialog-title">`,
+			`<a class="btn btn-primary" href="#create">`,
+			`<form method="dialog" id="create-cancel"></form>`,
+		})
 		// Статус — короткий текст рядом с точкой (не только цвет/title).
 		mustContain(t, "clients/composed-status", html, []string{
 			`class="status status-ok">онлайн`,
@@ -1511,7 +1560,7 @@ func TestClientsPageStates(t *testing.T) {
 		mustContain(t, "clients/manage-sections", html, []string{
 			i18n.T(i18n.LangRU, "clients.manage"),
 			i18n.T(i18n.LangRU, "clients.manage_access"),
-			i18n.T(i18n.LangRU, "clients.manage_limits"),
+			i18n.T(i18n.LangRU, "clients.manage_speed"),
 			i18n.T(i18n.LangRU, "clients.manage_facts"),
 			i18n.T(i18n.LangRU, "clients.col.created"),
 			"23.11.2026 21:05",
@@ -1519,11 +1568,15 @@ func TestClientsPageStates(t *testing.T) {
 			`<span title="203.0.113.7:55424">203.0.113.7</span>`,
 			i18n.T(i18n.LangRU, "clients.allowed_ips"),
 		})
-		// Per-row delete is separated from routine export actions.
+		// Per-row delete is separated from routine export actions and keeps a
+		// no-JS path: one POST form per client, a disclosure with an explicit
+		// confirm button inside <noscript>, and the native dialog for JS.
 		mustContain(t, "clients/row-delete", html, []string{
-			`<details class="row-delete-disclosure">`,
-			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`,
-			`class="btn btn-sm btn-destructive row-delete-confirm" type="submit"`,
+			`<details class="delete-disclosure">`,
+			`<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete" id="delete-form-0123456789abcdef"`,
+			`<button class="btn btn-sm btn-destructive row-delete-confirm" type="submit" form="delete-form-0123456789abcdef">`,
+			`<dialog class="modal delete-dialog" id="delete-0123456789abcdef"`,
+			`<button class="btn btn-destructive" type="submit" form="delete-form-0123456789abcdef">`,
 			`aria-label="Удалить alice"`,
 			`title="Удалить alice"`,
 		})
@@ -1536,7 +1589,7 @@ func TestClientsPageStates(t *testing.T) {
 		}
 		manageAt := strings.Index(html, `id="manage-0123456789abcdef"`)
 		deleteActionAt := strings.Index(html, rowDeleteForm)
-		if manageAt < 0 || deleteActionAt < manageAt || !strings.Contains(html[manageAt:deleteActionAt], `class="manage-delete"`) {
+		if manageAt < 0 || deleteActionAt < manageAt || !strings.Contains(html[manageAt:deleteActionAt], `class="manage-block manage-delete manage-zone"`) {
 			t.Error("management must contain a separate delete action")
 		}
 		bulkAt := strings.Index(html, `id="clients-bulk"`)
@@ -1582,8 +1635,14 @@ func TestClientsPageStates(t *testing.T) {
 		if n := strings.Count(html, "—"); n < 4 {
 			t.Errorf("placeholder dashes for unavailable values = %d, want ≥4", n)
 		}
-		if got := strings.Count(html, `data-confirm=`); got < 3 {
-			t.Errorf("confirm guards = %d, want ≥3 (bulk + 2 deletes)", got)
+		if got := strings.Count(html, `data-confirm=`); got != 1 {
+			t.Errorf("data-confirm guards = %d, want 1 (bulk only: row delete is confirmed by the native dialog)", got)
+		}
+		if got := strings.Count(html, `<form class="row-delete-form"`); got != len(data.Clients) {
+			t.Errorf("row delete forms = %d, want %d (one per client)", got, len(data.Clients))
+		}
+		if got := strings.Count(html, `<dialog class="modal delete-dialog"`); got != len(data.Clients) {
+			t.Errorf("delete dialogs = %d, want %d (one per client)", got, len(data.Clients))
 		}
 		// Деструктивные действия используют общий класс .btn-destructive
 		// (правило в panel.css); мёртвый .btn-danger стиля не имеет (ТЗ §9.3).
@@ -1608,13 +1667,27 @@ func TestClientsPageStates(t *testing.T) {
 			`id="clients-no-match" hidden`,
 			`action="/clients"`, `href="/clients/zip"`,
 			// Пустое состояние — .empty-state с действием создания;
-			// disclosure создания открыт (нет списка) и без JS.
+			// форма создания отрендерена сервером в потоке (section без
+			// dialog/open), поэтому видима без JS и не остаётся поверх ростера.
 			`<div class="empty-state" id="clients-empty"`,
-			`id="create-client" open`,
-			`href="#create-client" data-open-create`,
+			`<section class="panel" id="create" aria-labelledby="create-dialog-title">`,
+			`href="#create" data-open-create`,
 			// Заметка о границе без JS.
 			`<noscript>`, i18n.T(i18n.LangEN, "clients.no_js"),
 		})
+		// Одна форма создания; в потоке нет ни dialog, ни open, ни
+		// нативной формы закрытия (отмена здесь — обычный якорь).
+		for _, absent := range []string{`id="create" open`, `<dialog class="modal create-dialog"`, `id="create-cancel"`} {
+			if strings.Contains(html, absent) {
+				t.Errorf("clients/empty: unexpected %q; the in-flow panel replaces the dialog", absent)
+			}
+		}
+		if n := strings.Count(html, `id="create"`); n != 1 {
+			t.Errorf(`id="create" occurrences = %d, want 1`, n)
+		}
+		if n := strings.Count(html, `id="create-form"`); n != 1 {
+			t.Errorf("create form ids = %d, want 1 (the form is not duplicated)", n)
+		}
 		if n := strings.Count(html, `href="/clients/zip"`); n != 1 {
 			t.Errorf("ZIP export links = %d, want 1 (toolbar only)", n)
 		}
@@ -1634,8 +1707,10 @@ func TestClientsPageStates(t *testing.T) {
 		b.Flashes = []Flash{{Level: "error", Message: "Не удалось выполнить действие."}}
 		data := ClientsData{
 			Base: b, RuntimeOK: true,
-			// Список не пуст: открытый disclosure доказывает, что ошибки
-			// создания открывают его, а не отсутствие клиентов.
+			Name: "typed", Notes: "typed notes",
+			Search: "ali", Filter: "enabled", Sort: "name-asc",
+			// Список не пуст: форма в потоке доказывает, что её рендерят
+			// именно ошибки создания, а не пустой список.
 			Clients: []ClientRow{{ID: "0123456789abcdef", Name: "alice", Enabled: true}},
 			Errors: map[string]string{
 				"name":  "Заполните поле.",
@@ -1652,9 +1727,25 @@ func TestClientsPageStates(t *testing.T) {
 			`id="err-client-name"`, `class="field-error"`,
 			"Заполните поле.", "Проверьте заполнение формы.",
 			`role="alert"`, `flash-error`, "Не удалось выполнить действие.",
-			// Ошибка создания открывает disclosure (сообщение видно).
-			`id="create-client" open`,
+			// Ошибка создания рендерит ту же форму в потоке (section, без
+			// dialog/open): сообщение видно, эхо введённых значений и
+			// текущих q/f/s сохранено.
+			`<section class="panel" id="create" aria-labelledby="create-dialog-title">`,
+			`name="name" value="typed"`,
+			`>typed notes</textarea>`,
+			`<input type="hidden" name="q" value="ali"><input type="hidden" name="f" value="enabled"><input type="hidden" name="s" value="name-asc">`,
 		})
+		for _, absent := range []string{`id="create" open`, `<dialog class="modal create-dialog"`, `id="create-cancel"`} {
+			if strings.Contains(html, absent) {
+				t.Errorf("clients/errors: unexpected %q; the in-flow panel replaces the dialog", absent)
+			}
+		}
+		if n := strings.Count(html, `id="create"`); n != 1 {
+			t.Errorf(`id="create" occurrences = %d, want 1`, n)
+		}
+		if n := strings.Count(html, `id="create-form"`); n != 1 {
+			t.Errorf("create form ids = %d, want 1 (the form is not duplicated)", n)
+		}
 	})
 
 	t.Run("runtime-off", func(t *testing.T) {
@@ -1877,7 +1968,7 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		`<div class="clients-grid" id="clients-table" role="table" aria-label="` + i18n.T(i18n.LangRU, "clients.list_title") + `">`,
 		`<div class="roster-head" role="row">`,
 		`<span class="col-check" role="columnheader"><span class="sr-only">` + i18n.T(i18n.LangRU, "clients.col.select") + `</span></span>`,
-		`<span role="columnheader">` + i18n.T(i18n.LangRU, "monitoring.col_client") + `</span>`,
+		`<span class="col-client" role="columnheader">` + i18n.T(i18n.LangRU, "monitoring.col_client") + `</span>`,
 		`<ul class="roster" id="clients-roster" role="rowgroup" data-runtime="1">`,
 		`<li class="client-row" role="row"`,
 		`<label class="row-check" role="cell">`,
@@ -1937,27 +2028,32 @@ func TestClientsRosterAccessibility(t *testing.T) {
 		}
 	}
 	for _, label := range []string{
-		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi class="mono">`,
-		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi class="mono">`,
+		i18n.T(i18n.LangRU, "traffic.upload") + `:</span> <bdi>`,
+		i18n.T(i18n.LangRU, "traffic.download") + `:</span> <bdi>`,
 	} {
 		if got := strings.Count(html, `<span class="traffic-full-value"><span>`+label); got != countersReady {
 			t.Errorf("traffic visible label %q appears %d times, want %d", label, got, countersReady)
 		}
 	}
 
-	// The full-width manage <details> stays a non-cell child of role="row";
-	// aria-owns attaches it to the actions cell in the accessibility tree.
+	// The full-width management panel stays a non-cell child of role="row";
+	// aria-owns attaches it to the actions cell in the accessibility tree. The
+	// client name is the link to that panel, and every control repeats the
+	// client name in its accessible name.
 	mustContain(t, "clients/actions-and-manage-name", html, []string{
 		`role="cell" aria-label="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` alice" aria-owns="manage-0123456789abcdef"`,
-		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice" title="` + i18n.T(i18n.LangRU, "clients.manage") + ` alice">`,
-		`<span class="sr-only">` + i18n.T(i18n.LangRU, "clients.manage") + ` alice</span>`,
-		`<summary aria-label="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob" title="` + i18n.T(i18n.LangRU, "clients.manage") + ` bob">`,
+		`<a class="row-name-link" href="#manage-0123456789abcdef">`,
+		`<h2 class="manage-panel-title" id="manage-0123456789abcdef-title">alice</h2>`,
+		`<summary class="row-action" aria-label="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` alice" title="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` alice">`,
+		`<summary class="row-action" aria-label="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` bob" title="` + i18n.T(i18n.LangRU, "clients.col.actions") + ` bob">`,
+		i18n.T(i18n.LangRU, "clients.manage") + `…<span class="sr-only"> alice</span>`,
 	})
 }
 
-// TestClientsCompactUnits — traffic header carries MB once, cells are
-// unitless decimal MB; limits/quota carry their unit once per pair; an unset
-// quota omits the visible dash line but stays in sr-only text.
+// TestClientsCompactUnits — the traffic header names no fixed unit: every
+// traffic value carries its own adaptive MB/GB unit and drops mono. Limits and
+// quota keep their unit once per pair. An unset quota omits the visible dash
+// line but stays in sr-only text.
 func TestClientsCompactUnits(t *testing.T) {
 	html := mustRenderClients(t, sampleClients(i18n.LangRU))
 
@@ -1972,38 +2068,34 @@ func TestClientsCompactUnits(t *testing.T) {
 	header := html[headerAt : headerAt+headerEnd]
 	mustContain(t, "clients/header/units", header, []string{
 		i18n.T(i18n.LangRU, "clients.col.last_handshake"),
-		"Трафик, МБ",
+		i18n.T(i18n.LangRU, "clients.col.traffic_kb"),
 	})
+	if strings.Contains(header, "МБ") {
+		t.Error("traffic header must not pin a fixed unit")
+	}
 	en := mustRenderClients(t, sampleClients(i18n.LangEN))
-	if !strings.Contains(en, "Traffic, MB") || strings.Contains(en, "Traffic, KB") {
-		t.Error("English traffic header must be exactly Traffic, MB")
+	enHeader := en[strings.Index(en, `<div class="roster-head"`):]
+	enHeader = enHeader[:strings.Index(enHeader, "</div>")]
+	if !strings.Contains(enHeader, "Traffic") || strings.Contains(enHeader, "MB") || strings.Contains(enHeader, "KB") {
+		t.Error("English traffic header must be exactly Traffic")
 	}
 
-	trafficAt := strings.Index(html, `class="row-traffic"`)
-	if trafficAt < 0 {
-		t.Fatal("traffic cell not found")
+	alice := clientRowBlock(t, html, "alice")
+	trafficAt := strings.Index(alice, `class="row-traffic"`)
+	limitsAt := strings.Index(alice, `class="row-limits"`)
+	if trafficAt < 0 || limitsAt < trafficAt {
+		t.Fatal("traffic/limits cells not found in order")
 	}
-	trafficEnd := strings.Index(html[trafficAt:], `<div class="row-limits"`)
-	if trafficEnd < 0 {
-		t.Fatal("traffic cell is not closed")
+	traffic := alice[trafficAt:limitsAt]
+	mustContain(t, "clients/traffic/values", traffic, []string{"&lt;0.01 MB", "0 MB"})
+	if strings.Contains(traffic, `class="mono"`) {
+		t.Error("traffic values must not use mono: each value carries its own unit")
 	}
-	traffic := html[trafficAt : trafficAt+trafficEnd]
-	for _, gone := range []string{"KiB", "MiB", "КБ", " KB", " B<", ">B<"} {
-		if strings.Contains(traffic, gone) {
-			t.Errorf("traffic cell must be unitless, found %q", gone)
-		}
-	}
-	mustContain(t, "clients/traffic/values", traffic, []string{"&lt;0.01", "0"})
 
-	limitsAt := strings.Index(html, `class="row-limits"`)
-	if limitsAt < 0 {
-		t.Fatal("limits cell not found")
+	limits := alice[limitsAt:]
+	if end := strings.Index(limits, "</div>"); end >= 0 {
+		limits = limits[:end]
 	}
-	limitsEnd := strings.Index(html[limitsAt:], `<div class="row-delivery"`)
-	if limitsEnd < 0 {
-		t.Fatal("limits cell is not closed")
-	}
-	limits := html[limitsAt : limitsAt+limitsEnd]
 	mustContain(t, "clients/limits/units", limits, []string{
 		"↓ 20 / ↑ 5 Mbps",
 		"4.2 / 5 GB", "84%",
@@ -2015,16 +2107,15 @@ func TestClientsCompactUnits(t *testing.T) {
 		t.Errorf("quota unit GB count = %d, want 1", n)
 	}
 
-	secondLimitsAt := strings.Index(html[limitsAt+limitsEnd:], `class="row-limits"`)
-	if secondLimitsAt < 0 {
+	bob := clientRowBlock(t, html, "bob")
+	bobLimitsAt := strings.Index(bob, `class="row-limits"`)
+	if bobLimitsAt < 0 {
 		t.Fatal("second limits cell not found")
 	}
-	secondLimitsAt += limitsAt + limitsEnd
-	secondLimitsEnd := strings.Index(html[secondLimitsAt:], `<div class="row-delivery"`)
-	if secondLimitsEnd < 0 {
-		t.Fatal("second limits cell is not closed")
+	bobLimits := bob[bobLimitsAt:]
+	if end := strings.Index(bobLimits, "</div>"); end >= 0 {
+		bobLimits = bobLimits[:end]
 	}
-	bobLimits := html[secondLimitsAt : secondLimitsAt+secondLimitsEnd]
 	mustContain(t, "clients/limits/unset", bobLimits, []string{
 		i18n.T(i18n.LangRU, "clients.limits_none"),
 		i18n.T(i18n.LangRU, "clients.quota_unset"),
@@ -2056,10 +2147,10 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	traffic := html[trafficAt : trafficAt+trafficEnd]
 	mustContain(t, "clients/traffic/one-tb", traffic, []string{
 		`<details class="traffic-disclosure">`,
-		`<summary aria-label="Трафик, МБ — Отправка (RX): 1000000 MB; Получение (TX): 1000000 MB">`,
-		`<span class="mono" aria-hidden="true">↑ 1000000 · ↓ 1000000</span></summary>`,
-		`<span class="traffic-full-value"><span>Отправка (RX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
-		`<span class="traffic-full-value"><span>Получение (TX):</span> <bdi class="mono">1000000 MB</bdi></span>`,
+		`<summary aria-label="Трафик — Отправка (RX): 1000 GB; Получение (TX): 1000 GB">`,
+		`<span aria-hidden="true">↑ 1000 GB · ↓ 1000 GB</span></summary>`,
+		`<span class="traffic-full-value"><span>Отправка (RX):</span> <bdi>1000 GB</bdi></span>`,
+		`<span class="traffic-full-value"><span>Получение (TX):</span> <bdi>1000 GB</bdi></span>`,
 		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
 	})
 }
@@ -2082,9 +2173,9 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			`<bdi class="mono">1.24 MB</bdi>`,
-			`<bdi class="mono">950 MB</bdi>`,
-			`<span class="mono" aria-hidden="true">↑ 1.24 · ↓ 950</span>`,
+			`<bdi>1.24 MB</bdi>`,
+			`<bdi>950 MB</bdi>`,
+			`<span aria-hidden="true">↑ 1.24 MB · ↓ 950 MB</span>`,
 			`<span>` + tc.upload + `:</span>`,
 			`<span>` + tc.download + `:</span>`,
 		} {
@@ -2124,7 +2215,7 @@ func TestClientsManageCompactStructure(t *testing.T) {
 		`name="action" value="delete"`,
 		`data-confirm="` + i18n.T(i18n.LangRU, "clients.bulk_confirm") + `"`,
 	})
-	manage := extractIDBlock(t, html, "manage-0123456789abcdef", "</details>")
+	manage := extractIDBlock(t, html, "manage-0123456789abcdef", "</aside>")
 	mustContain(t, "clients/manage-compact", manage, []string{
 		`class="manage-block-head"`,
 		`class="manage-block manage-facts-block"`,
@@ -2138,7 +2229,7 @@ func TestClientsManageCompactStructure(t *testing.T) {
 	mustContain(t, "clients/manage-ip-ru", manage, []string{"IP клиента"})
 	en := mustRenderClients(t, sampleClients(i18n.LangEN))
 	mustContain(t, "clients/manage-ip-en", en, []string{"Client IP"})
-	deleteAt := strings.Index(manage, `class="manage-delete"`)
+	deleteAt := strings.Index(manage, `class="manage-block manage-delete manage-zone"`)
 	if deleteAt < 0 {
 		t.Fatal("management delete action missing")
 	}
@@ -2146,7 +2237,8 @@ func TestClientsManageCompactStructure(t *testing.T) {
 		t.Error("access/limits/facts must not retain the removed visible hints")
 	}
 	mustContain(t, "clients/delete-native-warning", manage[deleteAt:], []string{
-		`<noscript><p class="field-hint">`, i18n.T(i18n.LangRU, "clients.delete_confirm", "alice"),
+		`<p class="field-hint">` + i18n.T(i18n.LangRU, "clients.delete_confirm", "alice"),
+		`<noscript><button class="btn btn-sm btn-destructive row-delete-confirm" type="submit" form="delete-form-0123456789abcdef">`,
 	})
 	headAt := strings.Index(manage, `class="manage-block-head"`)
 	if headAt < 0 {
@@ -2254,8 +2346,8 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 			// Без квоты/лимитов: явные «0»/период строки, не фейковые значения.
 			`name="down_mbps" value="0"`, `name="quota_gb" value="0"`,
 		})
-		if strings.Contains(html, `<details class="row-manage disclosure" open`) {
-			t.Error("manage disclosure must be closed when no form has errors")
+		if strings.Contains(html, `class="manage-panel is-open"`) {
+			t.Error("manage panel must be closed when no form has errors")
 		}
 	})
 
@@ -2279,8 +2371,8 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 		html := sb.String()
 
 		// Ошибочные формы-источники открыты (иначе сообщение не видно).
-		if n := strings.Count(html, `<details class="row-manage disclosure" open`); n != 2 {
-			t.Errorf("open manage disclosures = %d, want 2 (both rows have form errors)", n)
+		if n := strings.Count(html, `<aside class="manage-panel is-open"`); n != 2 {
+			t.Errorf("open manage panels = %d, want 2 (both rows have form errors)", n)
 		}
 
 		limForm := extractForm(t, html, "/clients/0123456789abcdef/limits")
@@ -2312,6 +2404,129 @@ func TestClientsLimitsQuotaForms(t *testing.T) {
 			t.Error("quota errors leaked into the other row")
 		}
 	})
+}
+
+// TestClientsRedesignContract pins the PR2 Clients invariants that are
+// structural rather than cosmetic: one column order for the ARIA table, the
+// management panel wiring, one delete form per client with its no-JS submit,
+// and the native dialog instead of window.confirm for a row delete.
+func TestClientsRedesignContract(t *testing.T) {
+	data := sampleClients(i18n.LangRU)
+	html := mustRenderClients(t, data)
+
+	// The seven columns keep the same order in the header and in every row:
+	// selection → Client → Actions → Status → Handshake → Traffic → Quota.
+	header := extractTagBlock(t, html, `class="roster-head"`, "</div>")
+	prev := -1
+	for _, marker := range []string{
+		`class="col-check"`, `class="col-client"`, `class="col-actions"`,
+		`class="col-status"`, `class="col-handshake"`, `class="col-traffic"`,
+		`class="col-limits"`,
+	} {
+		at := strings.Index(header, marker)
+		if at < 0 || at < prev {
+			t.Fatalf("roster header column %q is missing or out of order", marker)
+		}
+		prev = at
+	}
+	row := clientRowBlock(t, html, "alice")
+	panelAt := strings.Index(row, `class="manage-panel`)
+	if panelAt < 0 {
+		t.Fatal("management panel not found in the client row")
+	}
+	summary := row[:panelAt]
+	prev = -1
+	for _, marker := range []string{
+		`class="row-check"`, `class="row-identity"`, `class="row-delivery"`,
+		`class="row-status"`, `class="row-handshake"`, `class="row-traffic"`,
+		`class="row-limits"`,
+	} {
+		at := strings.Index(summary, marker)
+		if at < 0 || at < prev {
+			t.Fatalf("row cell %q is missing or out of order", marker)
+		}
+		prev = at
+	}
+
+	// The actions cell owns the panel; #manage-ID opens it without JS, and a
+	// management form re-rendered with errors keeps it open via .is-open.
+	if !strings.Contains(html, `aria-owns="manage-0123456789abcdef"`) {
+		t.Error("actions cell must own the management panel")
+	}
+	if n := strings.Count(html, `id="manage-0123456789abcdef"`); n != 1 {
+		t.Errorf("management panel ids = %d, want 1", n)
+	}
+	if n := strings.Count(html, `href="#manage-0123456789abcdef"`); n < 2 {
+		t.Errorf("management hash links = %d, want at least 2 (name and menu)", n)
+	}
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		".manage-panel:target,",
+		".manage-panel.is-open { display: flex; flex-direction: column; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("panel.css lacks panel target rule %q", want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		set  func(*ClientsData)
+	}{
+		{"meta", func(d *ClientsData) {
+			d.Meta = MetaForm{ID: "0123456789abcdef", Errors: map[string]string{"name": "x"}}
+		}},
+		{"limits", func(d *ClientsData) {
+			d.Limits = LimitsForm{ID: "0123456789abcdef", Errors: map[string]string{"down_mbps": "x"}}
+		}},
+		{"quota", func(d *ClientsData) {
+			d.Quota = QuotaForm{ID: "0123456789abcdef", Errors: map[string]string{"quota_gb": "x"}}
+		}},
+	} {
+		d := sampleClients(i18n.LangRU)
+		tc.set(&d)
+		out := mustRenderClients(t, d)
+		if !strings.Contains(out, `class="manage-panel is-open" id="manage-0123456789abcdef"`) {
+			t.Errorf("%s errors must render the management panel open", tc.name)
+		}
+	}
+
+	// One delete form per client, submitted by the no-JS button and by the
+	// dialog; the row itself never falls back to window.confirm.
+	if n := strings.Count(html, `<form class="row-delete-form"`); n != len(data.Clients) {
+		t.Errorf("row delete forms = %d, want %d (one per client)", n, len(data.Clients))
+	}
+	for _, c := range data.Clients {
+		formID := "delete-form-" + c.ID
+		if n := strings.Count(html, `id="`+formID+`"`); n != 1 {
+			t.Errorf("client %s: delete form ids = %d, want 1", c.ID, n)
+		}
+		if n := strings.Count(html, `form="`+formID+`"`); n != 2 {
+			t.Errorf("client %s: submit buttons bound to %s = %d, want 2 (no-JS + dialog)", c.ID, formID, n)
+		}
+		if !strings.Contains(html, `<noscript><button class="btn btn-sm btn-destructive row-delete-confirm" type="submit" form="`+formID+`">`) {
+			t.Errorf("client %s: no-JS delete button is missing", c.ID)
+		}
+		if form := extractForm(t, html, "/clients/"+c.ID+"/delete"); strings.Contains(form, "data-confirm") {
+			t.Errorf("client %s: row delete must not use window.confirm", c.ID)
+		}
+	}
+	if n := strings.Count(html, `data-confirm=`); n != 1 {
+		t.Errorf("data-confirm guards = %d, want 1 (bulk only)", n)
+	}
+	if !strings.Contains(html, `<dialog class="modal delete-dialog"`) {
+		t.Error("row delete must be confirmed by a native dialog")
+	}
+	rawJS, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawJS), `closest('button[commandfor]')`) {
+		t.Error("clients.js must wire the dialog invoker commands")
+	}
 }
 
 // extractIDBlock — фрагмент от тега с id до указанного закрывающего тега.
@@ -3057,18 +3272,45 @@ func TestSettingsMonitoringForm(t *testing.T) {
 		}
 		form := extractForm(t, sb.String(), "/settings/monitoring")
 		mustContain(t, "settings/mon-errors", form, []string{
+			// Ошибочное поле: hint-id остаётся первым в aria-describedby,
+			// err-id дописывается к нему, aria-invalid относится к тому же input.
 			`name="online_threshold_seconds" value="" autocomplete="off" required` +
-				` aria-invalid="true" aria-describedby="err-mon-online"`,
-			`id="err-mon-online"`,
+				` aria-describedby="hint-mon-online err-mon-online" aria-invalid="true"`,
+			`id="hint-mon-online"`, `id="err-mon-online"`,
 			i18n.T(i18n.LangRU, "err.required"),
-			`name="metrics_retention_hours" value="99999"`,
+			// Второе ошибочное поле следует тому же порядку и сохраняет echo.
+			`name="metrics_retention_hours" value="99999" autocomplete="off" required` +
+				` aria-describedby="hint-mon-metrics-ret err-mon-metrics-ret" aria-invalid="true"`,
 			`id="err-mon-metrics-ret"`,
 			i18n.T(i18n.LangRU, "err.form"),
-			`name="metrics_max_points" value="50000"`, // валидный echo без ошибки
+			// Валидные поля: echo сохранён, hint остаётся связанным, invalid нет.
+			`name="metrics_max_points" value="50000" autocomplete="off" required` +
+				` aria-describedby="hint-mon-metrics-points"`,
+			`name="events_retention_hours" value="720" autocomplete="off" required` +
+				` aria-describedby="hint-mon-events-ret"`,
+			`name="events_max_items" value="5000" autocomplete="off" required` +
+				` aria-describedby="hint-mon-events-max"`,
 			i18n.T(i18n.LangRU, "settings.mon_online_hint"),
 		})
-		if strings.Contains(form, "err-mon-events-ret") {
-			t.Error("errors must not render for valid fields")
+		// Ошибка и hint связаны именно с ошибочными полями; валидные поля не
+		// получают aria-invalid и err-id.
+		for field, want := range map[string]string{
+			"online_threshold_seconds": "true",
+			"metrics_retention_hours":  "true",
+			"metrics_max_points":       "",
+			"events_retention_hours":   "",
+			"events_max_items":         "",
+		} {
+			if got := tagAttr(t, form, `name="`+field+`"`, "aria-invalid"); got != want {
+				t.Errorf("%s aria-invalid = %q, want %q", field, got, want)
+			}
+		}
+		for _, id := range []string{
+			"err-mon-metrics-points", "err-mon-events-ret", "err-mon-events-max",
+		} {
+			if strings.Contains(form, `id="`+id+`"`) {
+				t.Errorf("error id %q must not render for a valid field", id)
+			}
 		}
 		hint := i18n.T(i18n.LangRU, "settings.mon_online_hint")
 		if !strings.Contains(hint, "≤") || strings.Contains(hint, "<") {
@@ -3320,6 +3562,14 @@ func TestSettingsCompactLayout(t *testing.T) {
 		t.Errorf("settings field grids = %d, want 3 (account + two monitoring fieldsets)", n)
 	}
 
+	// Save sits under the monitoring fields it commits, not above them.
+	mon := extractForm(t, html, "/settings/monitoring")
+	applyAt := strings.Index(mon, `class="form-actions settings-apply"`)
+	lastField := strings.LastIndex(mon, `name="events_max_items"`)
+	if applyAt < 0 || lastField < 0 || applyAt < lastField {
+		t.Errorf("monitoring Save must follow the fields (apply=%d, last field=%d)", applyAt, lastField)
+	}
+
 	// Appearance first, then account → monitoring → backup →
 	// restore → versions.
 	order := []string{
@@ -3338,6 +3588,106 @@ func TestSettingsCompactLayout(t *testing.T) {
 		}
 		last = at
 	}
+}
+
+// TestThemeSegmentPostFallback (contract §12): theme is a segmented control
+// whose buttons submit name=theme through the native POST form, so the choice
+// still works without JS; JS only applies it immediately. Exactly one segment
+// is pressed and it matches the active theme.
+func TestThemeSegmentPostFallback(t *testing.T) {
+	b := NewBase(PageSettings, i18n.LangRU, ThemeDark)
+	b.Username = "admin"
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: b}); err != nil {
+		t.Fatal(err)
+	}
+	html := sb.String()
+	mustContain(t, "settings/theme-form", html, []string{
+		`<form method="post" action="/settings/theme" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
+	})
+	form := extractForm(t, html, "/settings/theme")
+	if strings.Contains(form, "href=") || strings.Contains(form, "<a ") {
+		t.Error("theme must stay a POST form, not a JS-only link")
+	}
+	if n := strings.Count(form, `class="seg-btn"`); n != 3 {
+		t.Errorf("theme segments = %d, want 3 (light/dark/system)", n)
+	}
+	for _, theme := range []string{"light", "dark", "system"} {
+		marker := `name="theme" value="` + theme + `"`
+		if got := tagAttr(t, form, marker, "type"); got != "submit" {
+			t.Errorf("theme %q button type = %q, want submit (no-JS fallback)", theme, got)
+		}
+		if got := tagAttr(t, form, marker, "data-theme-set"); got != theme {
+			t.Errorf("theme %q data-theme-set = %q, want %q", theme, got, theme)
+		}
+		want := "false"
+		if theme == "dark" {
+			want = "true"
+		}
+		if got := tagAttr(t, form, marker, "aria-pressed"); got != want {
+			t.Errorf("theme %q aria-pressed = %q, want %q", theme, got, want)
+		}
+	}
+	if n := strings.Count(form, `aria-pressed="true"`); n != 1 {
+		t.Errorf("pressed theme segments = %d, want exactly 1", n)
+	}
+}
+
+// TestPasswordDisclosureState (contract §12): the password form is a native
+// disclosure. Its summary carries the login and the "Change password…"
+// affordance but no form controls; errors open it and keep the field error
+// attached, while the three required POST fields stay intact.
+func TestPasswordDisclosureState(t *testing.T) {
+	s := newSite(t)
+	render := func(errors map[string]string) string {
+		t.Helper()
+		b := NewBase(PageSettings, i18n.LangRU, ThemeLight)
+		b.Username = "admin"
+		var sb strings.Builder
+		if err := s.Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: b, Errors: errors}); err != nil {
+			t.Fatal(err)
+		}
+		return sb.String()
+	}
+
+	closed := extractIDBlock(t, render(nil), "settings-password", "</details>")
+	if strings.Contains(closed, `id="settings-password" open`) {
+		t.Error("password disclosure must stay closed without errors")
+	}
+	summary := extractTagBlock(t, closed, `class="settings-password-summary"`, "</summary>")
+	mustContain(t, "settings/password-summary", summary, []string{
+		i18n.T(i18n.LangRU, "settings.current_user") + `: <span class="mono">admin</span>`,
+		i18n.T(i18n.LangRU, "settings.password_change"),
+	})
+	for _, control := range []string{"<input", "<button", "<form"} {
+		if strings.Contains(summary, control) {
+			t.Errorf("password summary must not contain %s; it is the disclosure control, not the form", control)
+		}
+	}
+	mustContain(t, "settings/password-form-open", closed, []string{
+		`<form class="form" method="post" action="/settings/password" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
+	})
+	form := extractForm(t, closed, "/settings/password")
+	for _, field := range []string{"current_password", "new_password", "confirm_password"} {
+		mustContain(t, "settings/password-field/"+field, form, []string{
+			`type="password" name="` + field + `"`,
+		})
+	}
+	if n := strings.Count(form, " required"); n != 3 {
+		t.Errorf("password required fields = %d, want 3", n)
+	}
+
+	opened := extractIDBlock(t, render(map[string]string{
+		"new_password": "Пароль слишком простой.",
+		"_form":        i18n.T(i18n.LangRU, "err.apply_failed"),
+	}), "settings-password", "</details>")
+	if !strings.Contains(opened, `id="settings-password" open`) {
+		t.Error("password errors must open the disclosure")
+	}
+	mustContain(t, "settings/password-errors", opened, []string{
+		`id="err-new-password"`, "Пароль слишком простой.",
+		`aria-describedby="err-new-password"`, `role="alert"`,
+	})
 }
 
 // TestLoginRestoreMarkers — контракт §15.4/§15.5: статичные подсказки на
@@ -3512,10 +3862,10 @@ func TestSubMinuteHandshakeDisplay(t *testing.T) {
 		data := sampleClients(i18n.LangRU)
 		data.Clients[0].LastHandshake = 25 * time.Second
 		html := renderClients(data)
-		if !strings.Contains(html, `<span class="mono">25 s</span>`) {
+		if !strings.Contains(html, `>25 s</span>`) {
 			t.Error("handshake 25s must render as \"25 s\"")
 		}
-		if strings.Contains(html, `<span class="mono">0m</span>`) {
+		if strings.Contains(html, `>0m</span>`) {
 			t.Error("sub-minute handshake must not render as 0m")
 		}
 	})
@@ -3524,7 +3874,7 @@ func TestSubMinuteHandshakeDisplay(t *testing.T) {
 		data := sampleClients(i18n.LangRU)
 		data.Clients[0].LastHandshake = 60 * time.Second
 		html := renderClients(data)
-		if !strings.Contains(html, `<span class="mono">1m</span>`) {
+		if !strings.Contains(html, `>1m</span>`) {
 			t.Error("handshake at 60s must keep the existing uptime format (1m)")
 		}
 		if strings.Contains(html, `>60 s<`) {
@@ -3584,6 +3934,25 @@ func mustRenderClients(t *testing.T, data ClientsData) string {
 		t.Fatalf("Render: %v", err)
 	}
 	return sb.String()
+}
+
+// clientRowBlock slices one client <li> by its data-name, so per-row
+// assertions cannot leak into the neighbouring row or its management panel.
+func clientRowBlock(t *testing.T, html, name string) string {
+	t.Helper()
+	at := strings.Index(html, `data-name="`+name+`"`)
+	if at < 0 {
+		t.Fatalf("client row %q not found", name)
+	}
+	start := strings.LastIndex(html[:at], "<li")
+	if start < 0 {
+		t.Fatalf("client row %q has no opening <li>", name)
+	}
+	end := strings.Index(html[at:], "</li>")
+	if end < 0 {
+		t.Fatalf("client row %q is not closed", name)
+	}
+	return html[start : at+end+len("</li>")]
 }
 
 func TestClientsSortHandshakeFreshestFirst(t *testing.T) {
@@ -3649,7 +4018,7 @@ func TestZeroSecondHandshake(t *testing.T) {
 		data.Clients[0].LastHandshake = 0
 		html := mustRenderClients(t, data)
 		mustContain(t, "handshake/0s/clients", html, []string{
-			`<span class="mono">0 s</span>`,
+			`>0 s</span>`,
 			`data-handshake="0"`,
 		})
 		if strings.Contains(html, i18n.T(i18n.LangRU, "clients.no_handshake")) {
@@ -3850,7 +4219,7 @@ func TestClientsQuotaTone(t *testing.T) {
 				quota := html[at : at+end]
 				mustContain(t, "clients/quota-tone/"+tc.name, quota, []string{tc.class, tc.value})
 				mustContain(t, "clients/quota-tone/"+tc.name+"/plain-percent", quota, []string{
-					fmt.Sprintf(`<span class="quota-percent mono">%d%%</span>`, tc.percent),
+					fmt.Sprintf(`<span class="quota-percent">%d%%</span>`, tc.percent),
 				})
 				progressAt := strings.Index(quota, "<progress ")
 				if progressAt < 0 {
@@ -4016,17 +4385,17 @@ func TestQuotaPairDisplay(t *testing.T) {
 	}
 	html := sb.String()
 	mustContain(t, "clients/quota-pair", html, []string{
-		`<span class="quota-percent mono">223%</span>`,
+		`<span class="quota-percent">223%</span>`,
 		`name="quota_gb" value="0.001"`,
 		`<details class="quota-disclosure">`,
-		`<summary class="quota-nums mono">2.24 / 1 MB</summary>`,
+		`<summary class="quota-nums">2.24 / 1 MB</summary>`,
 		`<span class="quota-full-value"><span>Использовано, байт:</span> <bdi>2236704</bdi></span>`,
 		`<span class="quota-full-value"><span>Лимит, байт:</span> <bdi>1000000</bdi></span>`,
 	})
 	if strings.Contains(html, "0.002236704") {
 		t.Error("quota cell must not render the raw GB fraction")
 	}
-	cellAt := strings.Index(html, `class="quota-nums mono"`)
+	cellAt := strings.Index(html, `class="quota-nums"`)
 	if cellAt < 0 {
 		t.Fatal("quota cell not rendered")
 	}
@@ -4048,8 +4417,8 @@ func TestClientsQuotaFullValuesLocalizedAndDisclosureAccessible(t *testing.T) {
 		}
 		html := mustRenderClients(t, data)
 		mustContain(t, "clients/quota-full/"+string(lang), html, []string{
-			`<summary class="quota-nums mono">&lt;0.01 / 1000000 GB</summary>`,
-			`<span class="quota-percent mono">123456789%</span>`,
+			`<summary class="quota-nums">&lt;0.01 / 1000000 GB</summary>`,
+			`<span class="quota-percent">123456789%</span>`,
 			`<bdi>1</bdi>`,
 			`<bdi>1000000000000000</bdi>`,
 			i18n.T(lang, "clients.quota_used_bytes"),
@@ -4083,12 +4452,41 @@ func TestClockTimesNameTheirZoneAndKeepISO(t *testing.T) {
 
 	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
 	mustContain(t, "dashboard/clock", dash, []string{
-		`<time class="mono" datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
+		`<time datetime="2026-11-23T21:05:00Z" data-clock="hm"`,
 		`data-clock-title="hms"`,
 		`title="21:05:00 (UTC)">21:05 (UTC)</time>`,
-		`<time class="event-time mono" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
+		`<time class="event-time" datetime="2026-11-23T21:05:00Z" data-clock="stamp"`,
 		`>23.11 21:05 (UTC)</time>`,
 	})
+}
+
+// TestMonitoringChartRangeMirrorsVisibleRange (PR4-C): the chart's aria range
+// is computed from the same data-range-from/to as the visible #mon-range, and
+// both carry the clock-owner hooks; without history neither renders range data.
+func TestMonitoringChartRangeMirrorsVisibleRange(t *testing.T) {
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	chart := extractTagBlock(t, mon, `id="mon-chart"`, ">")
+	if !strings.Contains(chart, "data-clock-aria-range") {
+		t.Error("chart must carry data-clock-aria-range so clock.js owns its aria summary")
+	}
+	for _, attr := range []string{"data-range-from", "data-range-to"} {
+		visible := tagAttr(t, mon, `id="mon-range"`, attr)
+		if visible == "" {
+			t.Fatalf("#mon-range lacks %s", attr)
+		}
+		if got := tagAttr(t, mon, `id="mon-chart"`, attr); got != visible {
+			t.Errorf("%s: #mon-chart = %q, #mon-range = %q; the aria range must mirror the visible range", attr, got, visible)
+		}
+	}
+
+	empty := sampleMonitoring(i18n.LangRU)
+	empty.History = nil
+	emptyHTML := renderMonitoringPage(t, empty)
+	for _, attr := range []string{"data-range-from", "data-range-to", "data-clock-aria-range"} {
+		if strings.Contains(emptyHTML, attr) {
+			t.Errorf("history-less page must not render %s", attr)
+		}
+	}
 }
 
 func TestMonitoringSpeedFormattingMbps(t *testing.T) {
@@ -4189,8 +4587,9 @@ func TestDeadPresentationHelpersRemoved(t *testing.T) {
 	}
 }
 
-// TestServerBasicHintsAccessible — Basic-поля имеют видимый программно
-// связанный hint (aria-describedby); дублирующий title не рендерится.
+// TestServerBasicHintsAccessible — Basic-поля имеют программно связанный hint
+// (aria-describedby) в разметке; у полей с InfoHint это CSS-скрытый tooltip, а
+// UDP-последствие у порта остаётся видимым. Дублирующий title не рендерится.
 func TestServerBasicHintsAccessible(t *testing.T) {
 	basicForm := extractForm(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), "/server/basic")
 	cases := []struct {
@@ -4214,7 +4613,7 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 			`aria-describedby="` + tc.describedBy + `"`,
 			`<span class="` + hintClass + `" id="hint-basic-` + tc.id + `">` + tc.hint + `</span>`,
 		})
-		// The visible hint is not duplicated by a title on that input.
+		// The hint is not duplicated by a title on that input.
 		if got := tagAttr(t, basicForm, `name="`+tc.field+`"`, "title"); got != "" {
 			t.Errorf("basic input %q must not render a title attribute, got %q", tc.field, got)
 		}
@@ -4225,13 +4624,26 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 	if got := tagAttr(t, basicForm, `name="endpoint"`, "aria-describedby"); got != "hint-basic-endpoint" {
 		t.Errorf("endpoint aria-describedby = %q, want exactly %q", got, "hint-basic-endpoint")
 	}
-	// Endpoint has one visible, programmatically associated hint.
+	// Endpoint has exactly one hint in markup, programmatically associated:
+	// it is a CSS tooltip, so only its presence and binding are checked here.
 	endpointField := extractIDBlock(t, basicForm, "endpoint-field", "</label>")
 	if strings.Contains(basicForm, "hint-basic-endpoint-exports") {
 		t.Error("basic form must not keep the removed export hint id")
 	}
 	if !strings.Contains(endpointField, `class="field-hint"`) {
-		t.Error("endpoint must render the visible export hint")
+		t.Error("endpoint must render its export hint in markup")
+	}
+
+	// UIC-05: the UDP publication consequence is decision-critical, so it
+	// stays a visible hint next to the port input instead of moving behind an
+	// InfoHint (the shared tooltip rule hides hints owned by an InfoHint).
+	for _, tag := range infoHintTags(t, basicForm) {
+		if strings.Contains(tag, "hint-basic-listen_port") {
+			t.Error("UDP publication consequence must stay visible, not become an InfoHint")
+		}
+	}
+	if !strings.Contains(basicForm, `class="field-hint" id="hint-basic-listen_port"`) {
+		t.Error("listen_port consequence must remain a visible field hint")
 	}
 
 	// Ошибка поля: к id подсказки добавляется ровно id ошибки, в этом порядке.
@@ -4248,6 +4660,137 @@ func TestServerBasicHintsAccessible(t *testing.T) {
 		`id="err-basic-endpoint"`,
 		`aria-invalid="true"`,
 	})
+}
+
+var (
+	infoHintTagRe = regexp.MustCompile(`<button[^>]*class="[^"]*info-hint[^"]*"[^>]*>`)
+	spanWithIDRe  = regexp.MustCompile(`(?s)<span([^>]*\bid="([^"]+)"[^>]*)>(.*?)</span>`)
+)
+
+// infoHintTags returns every InfoHint trigger in html. InfoHint is the shared
+// contextual-help control (UIC-05): a named, non-submitting button whose
+// aria-describedby points at its tooltip body.
+func infoHintTags(t *testing.T, html string) []string {
+	t.Helper()
+	tags := infoHintTagRe.FindAllString(html, -1)
+	if len(tags) == 0 {
+		t.Fatal("no InfoHint triggers rendered")
+	}
+	return tags
+}
+
+// TestInfoHintContract (UIC-05): every InfoHint is a non-submitting button
+// with an accessible name, and its aria-describedby resolves to the one hint
+// body it shows. Hint bodies carry secondary help only: decision-critical
+// consequences (UDP publication, Address/MTU restart, compatibility, HPK
+// invalidation) stay in the visible form. The exact id sets pin which hints
+// are allowed behind the control, and Settings ranges must stay available
+// there (presentation contract §6.5, Settings).
+func TestInfoHintContract(t *testing.T) {
+	ru := i18n.LangRU
+	b := NewBase(PageSettings, ru, ThemeSystem)
+	b.Username = "admin"
+	settingsData := SettingsData{
+		Base: b,
+		Monitoring: SettingsMonitoringForm{
+			OnlineThresholdSeconds: "180", MetricsRetentionHours: "24",
+			MetricsMaxPoints: "50000", EventsRetentionHours: "720",
+			EventsMaxItems: "5000",
+		},
+	}
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageSettings, ru, settingsData); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		html string
+		want map[string]string
+	}{
+		{"server", renderServerPage(t, ru, sampleServer(ru)), map[string]string{
+			"hint-basic-endpoint": i18n.T(ru, "server.hint.endpoint"),
+			"hint-basic-dns":      i18n.T(ru, "server.hint.dns"),
+			"hint-basic-mtu":      i18n.T(ru, "server.hint.mtu"),
+			"hint-adv-junk":       i18n.T(ru, "server.hint.junk"),
+			"hint-adv-headers":    i18n.T(ru, "server.hint.headers"),
+			"hint-adv-cps":        "только перечисленные теги", // CPS text is HTML-escaped
+			"hint-adv-timing":     i18n.T(ru, "server.hint.range"),
+			"hint-adv-toggles":    i18n.T(ru, "server.hint.toggle"),
+		}},
+		{"settings", sb.String(), map[string]string{
+			"hint-mon-online":         "Диапазон 5–86400, по умолчанию 180.",
+			"hint-mon-metrics-ret":    "Диапазон 1–2160, по умолчанию 24.",
+			"hint-mon-metrics-points": "Диапазон 60–500000, по умолчанию 50000.",
+			"hint-mon-events-ret":     "Диапазон 1–8760, по умолчанию 720.",
+			"hint-mon-events-max":     "Диапазон 100–200000, по умолчанию 5000.",
+		}},
+	}
+	critical := []string{
+		i18n.T(ru, "server.hint.listen_port"), // UDP publication consequence
+		i18n.T(ru, "server.restart.text"),
+		i18n.T(ru, "server.advanced.compatibility_ack"),
+		i18n.T(ru, "server.hpk.warning"),
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hints := map[string]string{}
+			for _, m := range spanWithIDRe.FindAllStringSubmatch(tc.html, -1) {
+				id := m[2]
+				if _, dup := hints[id]; dup {
+					t.Errorf("duplicate id %q in rendered page", id)
+					continue
+				}
+				hints[id] = m[3]
+			}
+			referenced := map[string]bool{}
+			for _, tag := range infoHintTags(t, tc.html) {
+				if !strings.HasPrefix(tag, `<button type="button"`) {
+					t.Errorf("InfoHint must be a non-submitting button: %s", tag)
+				}
+				if tagAttr(t, tag, `class="info-hint"`, "aria-label") == "" {
+					t.Errorf("InfoHint lacks an accessible name: %s", tag)
+				}
+				described := tagAttr(t, tag, `class="info-hint"`, "aria-describedby")
+				if described == "" {
+					t.Errorf("InfoHint lacks aria-describedby: %s", tag)
+					continue
+				}
+				for _, id := range strings.Fields(described) {
+					body, ok := hints[id]
+					if !ok {
+						t.Errorf("InfoHint describes missing id %q", id)
+						continue
+					}
+					if referenced[id] {
+						t.Errorf("hint %q is referenced by more than one InfoHint", id)
+					}
+					referenced[id] = true
+					if strings.TrimSpace(body) == "" {
+						t.Errorf("InfoHint %q has an empty tooltip body", id)
+					}
+					for _, text := range critical {
+						if strings.Contains(body, text) {
+							t.Errorf("decision-critical text moved into InfoHint %q: %q", id, text)
+						}
+					}
+				}
+			}
+			for id, want := range tc.want {
+				if !referenced[id] {
+					t.Errorf("expected InfoHint describing %q is missing", id)
+				}
+				if !strings.Contains(hints[id], want) {
+					t.Errorf("hint %q lacks %q", id, want)
+				}
+			}
+			if len(referenced) != len(tc.want) {
+				t.Errorf("InfoHint ids = %d, want exactly %d (a new hint needs a content review)",
+					len(referenced), len(tc.want))
+			}
+		})
+	}
 }
 
 // TestClientsFilterRuntimeGate — без опроса AWG фильтры online/offline
@@ -4378,6 +4921,38 @@ func TestServerPageModes(t *testing.T) {
 		ifaceAt := strings.Index(basicForm, i18n.T(i18n.LangRU, "awg.interface"))
 		if pubAt < 0 || ifaceAt < 0 || pubAt > ifaceAt {
 			t.Error("basic form must lead with the publication/export group")
+		}
+
+		// Apply sits under the fields (contract §12): after the restart
+		// acknowledgement, inside the form, never in the page header.
+		applyAt := strings.Index(basicForm, `class="form-actions server-apply"`)
+		ackAt := strings.Index(basicForm, `name="restart_ack"`)
+		if applyAt < 0 || ackAt < 0 || applyAt < ackAt {
+			t.Errorf("Basic Apply must follow the fields (apply=%d, ack=%d)", applyAt, ackAt)
+		}
+		if strings.Contains(html[:strings.Index(html, `id="server-basic"`)], i18n.T(i18n.LangRU, "server.apply_basic")) {
+			t.Error("Basic Apply must not live in the page header")
+		}
+
+		// The whole Advanced header is the native summary (one expand
+		// control), and the form starts below it instead of inside it.
+		adv := extractIDBlock(t, html, "server-advanced", "</details>")
+		afterOpen := strings.TrimSpace(adv[strings.Index(adv, ">")+1:])
+		firstTag := afterOpen[:strings.Index(afterOpen, ">")+1]
+		if firstTag != `<summary class="adv-summary">` {
+			t.Errorf("Advanced header must be the native summary, got %q", firstTag)
+		}
+		summary := afterOpen[:strings.Index(afterOpen, "</summary>")]
+		if !strings.Contains(summary, i18n.T(i18n.LangRU, "server.advanced")) {
+			t.Error("Advanced summary must carry the section title")
+		}
+		for _, control := range []string{"<button", "<input", "<a ", "<form"} {
+			if strings.Contains(summary, control) {
+				t.Errorf("Advanced summary must be one expand control, found %s inside", control)
+			}
+		}
+		if strings.Index(adv, `action="/server/advanced"`) < strings.Index(adv, "</summary>") {
+			t.Error("Advanced form must start below the summary, not inside it")
 		}
 	})
 
@@ -4782,6 +5357,50 @@ func TestServerHPKSeparateSection(t *testing.T) {
 		i18n.T(i18n.LangRU, "server.hpk.input_forbidden"),
 		i18n.T(i18n.LangRU, "server.hpk.regenerate"),
 	})
+
+	// The h2 and key-set status live in the head outside the disclosure:
+	// both stay readable while the destructive form is collapsed (§12).
+	headAt := strings.Index(html, `class="hpk-head"`)
+	detailsAt := strings.Index(html, `<details class="hpk-disclosure`)
+	if headAt < 0 || detailsAt < 0 || detailsAt < headAt {
+		t.Fatalf("HPK head/details order broken: head=%d details=%d", headAt, detailsAt)
+	}
+	mustContain(t, "server/hpk-head", html[headAt:detailsAt], []string{
+		`<h2 class="hpk-title" id="hpk-section-title">HeaderProtectionKey</h2>`,
+		i18n.T(i18n.LangRU, "server.hpk.status_set"),
+	})
+	if strings.Contains(html, `id="hpk-section" open`) {
+		t.Error("HPK disclosure must stay closed without errors")
+	}
+
+	// The status follows HPKSet even when the disclosure is collapsed.
+	unset := sampleServer(i18n.LangRU)
+	unset.HPKSet = false
+	unsetHTML := renderServerPage(t, i18n.LangRU, unset)
+	unsetDetails := strings.Index(unsetHTML, `id="hpk-section"`)
+	if unsetDetails < 0 {
+		t.Fatal("HPK disclosure missing in unset state")
+	}
+	mustContain(t, "server/hpk-unset", unsetHTML[:unsetDetails], []string{
+		i18n.T(i18n.LangRU, "server.hpk.status_unset"),
+	})
+
+	// Errors open the disclosure while the status stays in the head.
+	withErr := sampleServer(i18n.LangRU)
+	withErr.HPK.Errors = map[string]string{"_form": i18n.T(i18n.LangRU, "err.hpk_confirm")}
+	errHTML := renderServerPage(t, i18n.LangRU, withErr)
+	if !strings.Contains(errHTML, `id="hpk-section" open`) {
+		t.Error("HPK errors must open the disclosure")
+	}
+	mustContain(t, "server/hpk-error-status", errHTML[:strings.Index(errHTML, `id="hpk-section"`)], []string{
+		i18n.T(i18n.LangRU, "server.hpk.status_set"),
+	})
+
+	// Diagnostics is the last disclosure: nothing below it but the dialog
+	// and the page script.
+	if last, diag := strings.LastIndex(html, "<details"), strings.Index(html, `<details class="disclosure card diag-details"`); last != diag {
+		t.Errorf("diagnostics must be the last <details> (last=%d, diag=%d)", last, diag)
+	}
 }
 
 func TestRenderFragment(t *testing.T) {
@@ -4864,7 +5483,8 @@ func TestTemplateKeysExist(t *testing.T) {
 	}
 }
 
-// TestPaletteHexes — точные hex обеих палитр ТЗ §9.2 присутствуют в CSS.
+// TestPaletteHexes — точные hex обеих палитр контракта (docs/ui-presentation-
+// contract.md §4) присутствуют в CSS.
 func TestPaletteHexes(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -4872,12 +5492,12 @@ func TestPaletteHexes(t *testing.T) {
 	}
 	css := strings.ToLower(string(raw))
 	dark := []string{
-		"#0a0a0f", "#12121a", "#1e1e2a", "#2a2a3a",
-		"#c8c8d0", "#a0a0b0", "#6366f1", "#7c7ff7", "#8b5cf6",
+		"#0b1020", "#111a2c", "#18243a", "#2c3d58",
+		"#e6ecf5", "#9fb0c8", "#60a5fa",
 	}
 	light := []string{
-		"#f5f7fb", "#ffffff", "#eef3f8", "#111827",
-		"#64748b", "#d9e2ec", "#2563eb",
+		"#edf2f8", "#ffffff", "#f3f6fb", "#d5dfeb",
+		"#111827", "#566479", "#2563eb",
 	}
 	for _, hex := range append(append([]string{}, dark...), light...) {
 		if !strings.Contains(css, hex) {
@@ -5245,12 +5865,17 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 		return rest
 	}
 
-	// Narrow phone navigation keeps readable labels below icons.
+	// Narrow phone navigation keeps readable labels below icons and never
+	// breaks a word mid-way: the labels wrap on word boundaries and the nav
+	// itself wraps to a second row when the tabs cannot share one.
 	block519 := mediaBlock(0, "@media (max-width: 519px)")
-	for _, want := range []string{".nav-label", "white-space: normal", "flex-direction: column", ".nav-item"} {
+	for _, want := range []string{".nav-label", "white-space: normal", "overflow-wrap: normal", "flex-wrap: wrap", "flex-direction: column", ".nav-item"} {
 		if !strings.Contains(block519, want) {
 			t.Errorf("519px labeled navigation block lacks %q", want)
 		}
+	}
+	if strings.Contains(block519, "overflow-wrap: anywhere") {
+		t.Error("519px navigation labels must not break mid-word")
 	}
 	// The stacked rule must match the 520–639px budget rule's .app-nav .nav-item
 	// specificity; a bare .nav-item lost the 7px 2px stacked padding and grew the
@@ -5631,7 +6256,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster {", ".client-row {", ".row-summary {",
 		"--client-cols:", "grid-template-columns: var(--client-cols);",
-		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px; line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  min-width: 0;\n}",
+		".row-traffic {\n  position: relative; grid-column: 6; font-size: var(--type-sm); line-height: 1.25;\n  white-space: nowrap; font-variant-numeric: tabular-nums;\n  color: var(--text-2);\n  min-width: 0;\n}",
 		".traffic-disclosure[open] {",
 		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
 		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
@@ -5643,36 +6268,34 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		// the text vertically centered (4px block padding).
 		"position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;",
 		"position: relative; padding-right: 10px; padding-block: 4px; min-width: 0; min-height: 24px;",
-		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
-		".row-delivery {", ".quota-bar {", ".manage-body {", ".row-manage {",
-		".create-client > summary", ".bulk-danger-body {",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
+		".row-delivery {", ".quota-bar {", ".manage-body {", ".manage-panel {",
+		".create-dialog:target { display: block; }", ".bulk-danger-body {",
 		// WCAG 2.2 compact targets.
-		".btn-sm { min-height: 24px;",
+		".btn-sm { min-height: var(--control-sm);",
 		".row-check {", "min-width: 24px; min-height: 24px;",
 		".bulk-check {", "min-height: 24px; cursor: pointer;",
 		".ack-row { min-height: 24px; padding-block: 2px;",
 		".hpk-risk > summary {", "min-height: 24px; padding-block: 4px;",
 		".server-chip a {", "min-height: 24px; padding-inline: 0;",
 		".adv-summary { min-height: 24px;",
-		".flash-close {", ".qr-thumb {",
-		".row-delivery .btn {", "min-width: 24px; min-height: 24px;",
-		// Contrast token choices for labels on --bg/--surface-2.
+		".flash-close {",
+		".row-action {", "min-width: 24px; min-height: 24px;",
+		// Secondary labels share one AA owner token (--text-2); primary labels
+		// keep --text. The numeric AA check for --text-2 is at the end.
 		".btn-ghost { color: var(--text); }",
 		".nav-item { color: var(--text); }",
-		".who { color: var(--text); }",
-		".sub, .page-lede { color: var(--text); }",
-		".state-note { color: var(--text); }",
-		".hint, .stub-note { color: var(--text); }",
-		".system-hint { color: var(--text); }",
-		".system-facts dt, .manage-facts dt { color: var(--text); }",
-		".clients-panel .row-manage > summary { color: var(--text); }",
-		".clients-panel .field-hint { color: var(--text); }",
-		".ack-block .field-hint { color: var(--text); }",
-		".hpk-risk .field-hint { color: var(--text); }",
-		".settings-restore .field-hint { color: var(--text); }",
+		".who {\n  color: var(--text-2);",
+		".sub, .page-lede {\n  grid-column: 1;\n  color: var(--text-2);",
+		".stub-note, .state-note {\n  color: var(--text-2);",
+		".hint { color: var(--text-2); font-size: var(--type-sm); margin-top: 8px; }",
+		".system-hint { color: var(--text-2); font-size: var(--type-sm); }",
+		".kv dt { color: var(--text-2); font-size: var(--type-sm); }",
+		".limit-rate {\n  color: var(--text-2); font-size: 1em;",
+		".field-hint { font-size: var(--type-sm); color: var(--text-2); line-height: 1.4; }",
 		// 768–860px: компактная строка с уплотнённым ростером — блок и его
 		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
-		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
+		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr); }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks required rule %q", want)
@@ -5680,6 +6303,27 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	}
 	if strings.Contains(css, ".clients-table") || strings.Contains(css, ".sort-btn") {
 		t.Error("table-era clients rules must be gone with the 12-column table")
+	}
+
+	// The compact ↑/↓ pair is never truncated: the traffic summary wraps
+	// instead of clipping, so both values stay readable at every width.
+	summaryAt := strings.Index(css, ".traffic-disclosure > summary {")
+	if summaryAt < 0 {
+		t.Fatal("traffic summary rule missing")
+	}
+	summaryRule := css[summaryAt:]
+	if end := strings.Index(summaryRule, "}"); end >= 0 {
+		summaryRule = summaryRule[:end]
+	}
+	for _, want := range []string{"white-space: normal;", "overflow-wrap: anywhere;"} {
+		if !strings.Contains(summaryRule, want) {
+			t.Errorf("traffic summary must wrap, lacks %q", want)
+		}
+	}
+	for _, forbidden := range []string{"overflow: hidden;", "text-overflow:", "white-space: nowrap;"} {
+		if strings.Contains(summaryRule, forbidden) {
+			t.Errorf("traffic summary must not truncate, has %q", forbidden)
+		}
 	}
 
 	// Карточный clients-блок ≤767px: карточная раскладка строки,
@@ -5697,9 +6341,12 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster-head { display: none; }",
 		"grid-template-columns: 24px minmax(0, 1fr) auto;",
-		".row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }",
-		".row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }",
-		".row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }",
+		".row-delivery { grid-area: actions; flex-wrap: wrap; position: relative; }",
+		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
+		".row-actions-menu { position: static; }",
+		"left: auto; right: 0; top: calc(100% + 4px);",
+		"max-width: min(260px, calc(100vw - 32px));",
+		".delete-dialog .btn { min-height: 44px; }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("767px clients block lacks %q", want)
@@ -5738,13 +6385,179 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 			t.Errorf("panel.css lacks the readable-sort rule %q", want)
 		}
 	}
+
+	// The secondary token now carries roster hints, facts and summary labels;
+	// both text tokens must keep their contrast on every surface, in both
+	// themes (contract §9).
+	assertTextContrastAA(t, css)
+}
+
+// themeTokenBlock slices one theme's token block out of panel.css.
+func themeTokenBlock(t *testing.T, css, start, end string) string {
+	t.Helper()
+	i := strings.Index(css, start)
+	if i < 0 {
+		t.Fatalf("panel.css lacks theme block %q", start)
+	}
+	block := css[i:]
+	if end != "" {
+		j := strings.Index(block[len(start):], end)
+		if j < 0 {
+			t.Fatalf("panel.css lacks theme block end %q", end)
+		}
+		block = block[:len(start)+j]
+	}
+	return block
+}
+
+// cssHexToken reads one #rrggbb token value from a theme block.
+func cssHexToken(t *testing.T, block, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `:\s*(#[0-9a-fA-F]{6})`)
+	m := re.FindStringSubmatch(block)
+	if m == nil {
+		t.Fatalf("theme block lacks --%s with a hex value", name)
+	}
+	return m[1]
+}
+
+// contrastRatio is the WCAG relative-luminance contrast between two hexes.
+func contrastRatio(a, b string) float64 {
+	lum := func(hex string) float64 {
+		hex = strings.TrimPrefix(hex, "#")
+		var rgb [3]float64
+		for i := range rgb {
+			v, err := strconv.ParseUint(hex[i*2:i*2+2], 16, 8)
+			if err != nil {
+				return -1
+			}
+			s := float64(v) / 255
+			if s <= 0.04045 {
+				rgb[i] = s / 12.92
+			} else {
+				rgb[i] = math.Pow((s+0.055)/1.055, 2.4)
+			}
+		}
+		return 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2]
+	}
+	la, lb := lum(a), lum(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+// assertTextContrastAA checks the text tokens against every surface they sit
+// on in both themes: secondary text needs AA 4.5:1, primary text keeps AAA
+// 7:1 (contract §9).
+func assertTextContrastAA(t *testing.T, css string) {
+	t.Helper()
+	for _, theme := range []struct{ name, start, end string }{
+		{"light", ":root,\n[data-theme='light'] {", "[data-theme='dark'] {"},
+		{"dark", "[data-theme='dark'] {", "@media (prefers-color-scheme: dark)"},
+	} {
+		block := themeTokenBlock(t, css, theme.start, theme.end)
+		primary := cssHexToken(t, block, "text")
+		secondary := cssHexToken(t, block, "text-2")
+		for _, surface := range []string{"bg", "surface", "surface-2"} {
+			bg := cssHexToken(t, block, surface)
+			if got := contrastRatio(secondary, bg); got < 4.5 {
+				t.Errorf("%s theme: --text-2 %s on --%s (%s) is %.2f:1, below AA 4.5:1",
+					theme.name, secondary, surface, bg, got)
+			}
+			if got := contrastRatio(primary, bg); got < 7 {
+				t.Errorf("%s theme: --text %s on --%s (%s) is %.2f:1, below AAA 7:1",
+					theme.name, primary, surface, bg, got)
+			}
+		}
+	}
+}
+
+// cssTokenValue reads one arbitrary token value from a block.
+func cssTokenValue(t *testing.T, block, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `:\s*([^;]+);`)
+	m := re.FindStringSubmatch(block)
+	if m == nil {
+		t.Fatalf("block lacks --%s", name)
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// TestPanelDesignTokens pins the contract §4 tokens to their owning blocks:
+// each theme carries the exact palette (system mirrors dark), and the shared
+// block keeps the 24/16/14/13 type scale and 24/32/40 control geometry.
+// TestPaletteHexes only proves a hex exists somewhere in the file; this test
+// proves every theme block maps each token to the right value.
+func TestPanelDesignTokens(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	lightPalette := [][2]string{
+		{"bg", "#edf2f8"}, {"surface", "#ffffff"}, {"surface-2", "#f3f6fb"},
+		{"border", "#d5dfeb"}, {"text", "#111827"}, {"text-2", "#566479"},
+		{"accent", "#2563eb"},
+	}
+	darkPalette := [][2]string{
+		{"bg", "#0b1020"}, {"surface", "#111a2c"}, {"surface-2", "#18243a"},
+		{"border", "#2c3d58"}, {"text", "#e6ecf5"}, {"text-2", "#9fb0c8"},
+		{"accent", "#60a5fa"},
+	}
+	for _, theme := range []struct {
+		name       string
+		start, end string
+		want       [][2]string
+	}{
+		{"light", ":root,\n[data-theme='light'] {", "[data-theme='dark'] {", lightPalette},
+		{"dark", "[data-theme='dark'] {", "@media (prefers-color-scheme: dark)", darkPalette},
+		// The system theme follows prefers-color-scheme without JS and must
+		// stay a twin of the dark block.
+		{"system", "[data-theme='system'] {", "/* ---------- Общие значения", darkPalette},
+	} {
+		t.Run(theme.name, func(t *testing.T) {
+			block := themeTokenBlock(t, css, theme.start, theme.end)
+			for _, token := range theme.want {
+				if got := cssHexToken(t, block, token[0]); got != token[1] {
+					t.Errorf("%s theme: --%s is %s, want %s", theme.name, token[0], got, token[1])
+				}
+			}
+		})
+	}
+
+	// The type scale lives in the root/light block (themes do not override
+	// it); control geometry lives in the shared :root block.
+	typeBlock := themeTokenBlock(t, css, ":root,\n[data-theme='light'] {", "[data-theme='dark'] {")
+	for _, token := range [][2]string{
+		{"type-page", "24px"}, {"type-section", "16px"},
+		{"type-body", "14px"}, {"type-sm", "13px"},
+		{"type-xs", "var(--type-sm)"},
+	} {
+		if got := cssTokenValue(t, typeBlock, token[0]); got != token[1] {
+			t.Errorf("panel.css --%s is %q, want %q", token[0], got, token[1])
+		}
+	}
+
+	shared := themeTokenBlock(t, css, ":root {", "/* ---------- База ----------")
+	for _, token := range [][2]string{
+		{"control-sm", "24px"}, {"control-md", "32px"}, {"control-lg", "40px"},
+		{"control-icon", "16px"}, {"control-radius", "10px"},
+		{"table-row", "44px"},
+	} {
+		if got := cssTokenValue(t, shared, token[0]); got != token[1] {
+			t.Errorf("shared --%s is %q, want %q", token[0], got, token[1])
+		}
+	}
 }
 
 // TestPanelCSSRosterDensityFollowsContainerWidth — AWG-LAYOUT-002: the roomy
-// roster tracks need 748px (24+86+76+82+112+158+156+6×9), but the real content
-// box is 745px at 861 (72px rail) and 740px at 1024 (240px sidebar), so the
-// last track left the grid. Density must follow the measured inline-size
-// container (sidebar and classic scrollbar included), not the viewport alone.
+// roster tracks need 754px (24+86+112+76+104+140+158+6×9), but the real content
+// box is 745px at 861 (72px rail) and 740px at 1024 (240px sidebar), so a
+// classic scrollbar can still leave the last track outside the grid. Density
+// must follow the measured inline-size container (sidebar and classic
+// scrollbar included), not the viewport alone.
 func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -5752,8 +6565,8 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 	}
 	css := string(raw)
 
-	roomy := "24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px"
-	tight := "24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px"
+	roomy := "24px minmax(86px, 240px) 112px 76px 104px 140px minmax(158px, 1fr)"
+	tight := "24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr)"
 	for _, want := range []string{
 		// The panel itself is the query container; the roomy tracks stay the
 		// default for wide content boxes.
@@ -5762,7 +6575,7 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 		"--client-cols: " + roomy + ";",
 		// Below the roomy minimum the shared header/row tracks reuse the
 		// 768–860 budget, so header and body axes stay identical.
-		"@container roster (max-width: 747px) {",
+		"@container roster (max-width: 753px) {",
 		".roster-head, .row-summary {\n      --client-cols: " + tight + ";",
 	} {
 		if !strings.Contains(css, want) {
@@ -5772,22 +6585,27 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 
 	// Numeric guard: six 9px gaps plus the tight minimums must fit the
 	// narrowest content box, even with a 15px classic scrollbar (740-15=725).
-	px := regexp.MustCompile(`(\d+)px`)
+	// Only each track's minimum counts: the Client track's 240px cap is a max.
+	trackMin := regexp.MustCompile(`(?:minmax\((\d+)px,[^)]*\)|(\d+)px)`)
 	minSum := func(cols string) int {
 		total := 0
-		matches := px.FindAllStringSubmatch(cols, -1)
+		matches := trackMin.FindAllStringSubmatch(cols, -1)
 		if len(matches) != 7 {
-			t.Fatalf("roster tracks %q expose %d px minimums, want 7", cols, len(matches))
+			t.Fatalf("roster tracks %q expose %d minimums, want 7", cols, len(matches))
 		}
 		for _, m := range matches {
+			v := m[1]
+			if v == "" {
+				v = m[2]
+			}
 			var n int
-			fmt.Sscanf(m[1], "%d", &n)
+			fmt.Sscanf(v, "%d", &n)
 			total += n
 		}
 		return total
 	}
-	if got := minSum(roomy) + 6*9; got != 748 {
-		t.Errorf("roomy roster minimum = %d, want 748 (the documented overflow)", got)
+	if got := minSum(roomy) + 6*9; got != 754 {
+		t.Errorf("roomy roster minimum = %d, want 754 (the documented overflow)", got)
 	}
 	if got := minSum(tight) + 6*9; got > 725 {
 		t.Errorf("tight roster minimum = %d, must fit 725px (740 minus a classic scrollbar)", got)
@@ -5880,7 +6698,7 @@ func TestPanelCSSRowNameRevealOnFocus(t *testing.T) {
 	for _, want := range []string{
 		".row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }",
 		".row-name-full { display: none; }",
-		".row-name:focus + .row-name-full {",
+		".row-name-link.is-truncated:is(:focus, :active) .row-name-full {",
 		"max-width: min(420px, calc(100vw - 120px));",
 		"white-space: normal;",
 		"pointer-events: none;",
@@ -5890,7 +6708,7 @@ func TestPanelCSSRowNameRevealOnFocus(t *testing.T) {
 		}
 	}
 	rule := css
-	if i := strings.Index(rule, ".row-name:focus + .row-name-full {"); i >= 0 {
+	if i := strings.Index(rule, ".row-name-link.is-truncated:is(:focus, :active) .row-name-full {"); i >= 0 {
 		rule = rule[i:]
 		if j := strings.Index(rule, "}"); j >= 0 {
 			rule = rule[:j]
@@ -5981,15 +6799,17 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 		"margin-top: 0;",
 		"box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);",
 		".manage-body {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);",
-		"@media (min-width: 1024px) {\n  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
-		"@media (min-width: 1440px) {\n  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }",
+		"position: fixed; top: 0; bottom: 0; z-index: 40;",
+		"width: min(400px, calc(100% - 16px));",
+		"overflow-y: auto;",
+		"overscroll-behavior: contain;",
 		".manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }",
 		".manage-title {\n  color: var(--text);\n  font-size: var(--type-section); font-weight: 600;",
 		"text-transform: none; letter-spacing: normal;",
 		".manage-block .input { font-size: var(--type-body); }",
 		".manage-block .btn { min-height: 32px;",
 		".row-delete {",
-		".row-delete .ic { width: 14px; height: 14px; }",
+		".row-delete .ic { width: var(--control-icon); height: var(--control-icon); }",
 		".quota-bar-warn::-webkit-progress-value { background: var(--warn); }",
 		".quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }",
 		".quota-bar-err::-moz-progress-bar { background: var(--err); }",
@@ -6004,8 +6824,9 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 }
 
 // TestCompactTypographyAndStrip — structural typography for the compact
-// dashboard/clients/monitoring surfaces: one scale for mono values, wider
-// handshake column (no HANDSHAKE/TRAFFIC collision), no 0.92em mono shrink.
+// dashboard/clients/monitoring surfaces: the numeric strip/summary values are
+// sans with tabular-nums (mono is reserved for identifiers), wider handshake
+// column (no HANDSHAKE/TRAFFIC collision), no 0.92em mono shrink.
 func TestCompactTypographyAndStrip(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -6013,29 +6834,42 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 	}
 	css := string(raw)
 	for _, want := range []string{
-		"--client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px;",
+		"--client-cols: 24px minmax(86px, 240px) 112px 76px 104px 140px minmax(158px, 1fr);",
 		".roster-head {\n  display: grid;\n  grid-template-columns: var(--client-cols);\n  gap: 0 9px;\n  padding: 5px 0;",
 		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
-		".row-handshake .mono { font-size: 1em; }",
-		".row-delivery .mono { font-size: max(12px, 1em); }",
-		".row-traffic {\n  position: relative; grid-column: 5; font-size: 11px;",
-		".row-limits {\n  grid-column: 6; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: 11px;",
+		".row-handshake {\n  grid-column: 5; min-width: 0;",
+		".row-action svg {",
+		".row-traffic {\n  position: relative; grid-column: 6; font-size: var(--type-sm);",
+		".row-limits {\n  grid-column: 7; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: var(--type-sm);",
 		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",
 		".quota-percent {\n  grid-column: 2; grid-row: 1;",
 		".quota-bar { grid-column: 1 / -1;",
-		".limit-rate {\n  color: var(--text); font-size: 1em;",
-		".quota-nums {\n  color: var(--text); font-size: 11px;",
-		".dash-strip-label {\n  color: var(--text-2); font-size: 11px;",
-		".dash-strip-value {\n  font-size: 12px; font-weight: 600;",
-		".dash-status-strip .mono { font-size: 1em; }",
-		".dash-strip-rates .mono { white-space: nowrap; font-size: 12px; }",
-		".dash-strip-when .mono {\n  font-size: 12px;",
-		".mon-strip-label {\n  color: var(--text-2); font-size: 10.5px;",
-		".mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }",
+		".limit-rate {\n  color: var(--text-2); font-size: 1em;",
+		".quota-nums {\n  color: var(--text-2); font-size: var(--type-sm);",
+		".dash-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
+		".dash-strip-value {\n  font-size: var(--type-sm); font-weight: 600;",
+		".dash-strip-rates { white-space: nowrap; font-variant-numeric: tabular-nums; }",
+		".dash-strip-when {\n  margin-left: auto;\n  font-size: var(--type-sm); font-variant-numeric: tabular-nums;",
+		".mon-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
+		".mon-rate {\n  font-size: var(--type-sm); white-space: nowrap;\n  font-variant-numeric: tabular-nums;",
+		".chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }",
+		".mon-table .mon-line,\n.mon-table .mon-value {\n  color: var(--text-2);\n  font-variant-numeric: tabular-nums;",
 		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks compact typography rule %q", want)
+		}
+	}
+	// PR4-A/B: numbers left mono entirely; the old mono-shrink selectors must
+	// not come back on the strips.
+	for _, gone := range []string{
+		".dash-status-strip .mono",
+		".dash-strip-rates .mono",
+		".dash-strip-when .mono",
+		".mon-strip-rates .mono",
+	} {
+		if strings.Contains(css, gone) {
+			t.Errorf("panel.css still pins %q; strip numbers are sans, not shrunk mono", gone)
 		}
 	}
 }
@@ -6071,7 +6905,7 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 		"@media (max-width: 639px) {\n  .dash-metrics-grid { grid-template-columns: minmax(0, 1fr); }\n  .dash-metric-card--network { grid-column: auto; }\n}",
 		".dash-disk-meter {\n  display: block; flex: none; width: 40px; height: 6px;",
 		".dash-net-rate { white-space: nowrap; }",
-		"@media (min-width: 1000px) and (max-width: 1199px) {\n  .dash-metric-value-net { font-size: 14px; }\n}",
+		"@media (min-width: 1000px) and (max-width: 1199px) {\n  .dash-metric-value-net { font-size: var(--type-body); }\n}",
 		".dash-chart-bar.is-zero { height: 1px; }",
 		".dash-metric-card--cpu .dash-metric-icon { color: var(--accent); }",
 		".dash-metric-card--ram .dash-metric-icon { color: var(--ok); }",
@@ -6175,15 +7009,15 @@ func TestPanelCSSDashboardMetrics(t *testing.T) {
 			t.Errorf("dashboard metrics CSS must not contain %q", gone)
 		}
 	}
-	if !strings.Contains(ruleFor(".dash-metric-value"), "font-size: 20px;") {
-		t.Error("CPU/RAM values must use the 20px scale")
+	if !strings.Contains(ruleFor(".dash-metric-value"), "font-size: var(--type-metric);") {
+		t.Error("CPU/RAM values must use the metric scale")
 	}
-	if !strings.Contains(ruleFor(".dash-metric-value-net"), "font-size: 16px;") {
-		t.Error("network value must use the 16px scale")
+	if !strings.Contains(ruleFor(".dash-metric-value-net"), "font-size: var(--type-section);") {
+		t.Error("network value must use the section scale")
 	}
 	for _, selector := range []string{".dash-metrics-title", ".dash-metric-label", ".dash-metric-avg", ".dash-chart-dir"} {
-		if !strings.Contains(ruleFor(selector), "font-size: 12px;") {
-			t.Errorf("%s must use the 12px scale", selector)
+		if !strings.Contains(ruleFor(selector), "font-size: var(--type-sm);") {
+			t.Errorf("%s must use the secondary scale", selector)
 		}
 	}
 }
@@ -6207,13 +7041,29 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".hpk-row {",
 		".hpk-form {",
 		"grid-template-columns: repeat(4, max-content);",
-		"font-size: 12px; line-height: 1;",
+		"font-size: var(--type-sm); line-height: 1;",
 		"min-height: 24px; padding-inline: 0;",
 		".form-group {",
 		".group-legend {",
 		// Fieldset groups are not flex, so the legend needs its own small
 		// margin instead of the dead gap declaration.
 		".server-basic .group-legend { margin: 4px 0; }",
+		// PR3-A: the UDP consequence stays a visible warning line; Apply
+		// repeats the field column; the Advanced header is the hit area.
+		"#hint-basic-listen_port {",
+		"border-left: 2px solid var(--warn);",
+		".server-apply {",
+		".server-apply .btn { grid-column: 2; justify-self: start; }",
+		".adv-details > .adv-summary:hover { background: var(--surface-2); }",
+		// PR3-B: Save under the fields; file and named action stay together.
+		".settings-apply { margin-top: 2px; }",
+		".settings-restore-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }",
+		// PR3-B: language keeps the select at content width 8px from Apply
+		// (the ~110px reference is between centers, not a flex gap), and
+		// numeric retention fields stay capped at 360px (UIC-04).
+		".settings-lang-form { gap: 8px; }",
+		".settings-block .settings-lang-form .field { flex: 0 1 auto; }",
+		".settings-monitoring .field-control { max-width: 360px; }",
 		// HPK is a named section with a real h2: the shared 16px section level,
 		// not a 12px caption below body text.
 		".hpk-title { margin: 0; font-size: var(--type-section); font-weight: 600; }",
@@ -6243,6 +7093,13 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks server/settings rule %q", want)
+		}
+	}
+	// The language row must not regress to the old 110px flex gap; the
+	// 360px cap on numeric fields is guarded by its exact rule above.
+	for _, regression := range []string{"8px 110px", "gap: 110px"} {
+		if strings.Contains(css, regression) {
+			t.Errorf("language row reintroduced the 110px gap (%q)", regression)
 		}
 	}
 
@@ -6291,6 +7148,32 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		".server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }") {
 		t.Error("720px server block must give the basic form two columns")
 	}
+
+	// ≥768px: label-left row (220px caption + ≤360px field) and Apply repeats
+	// the field column, so the button sits under the fields.
+	applyAt := strings.Index(css, ".server-apply {")
+	if applyAt < 0 {
+		t.Fatal(".server-apply rule missing")
+	}
+	at768 := strings.LastIndex(css[:applyAt], "@media")
+	rest = css[at768:]
+	end = len(rest)
+	if j := strings.Index(rest[1:], "@media"); j >= 0 {
+		end = j + 1
+	}
+	block = rest[:end]
+	if !strings.Contains(block, "@media (min-width: 768px)") {
+		t.Fatalf(".server-apply must live in the ≥768px block, got %q", block[:60])
+	}
+	for _, want := range []string{
+		"grid-template-columns: 220px minmax(0, 360px);",
+		".server-apply .btn { grid-column: 2; justify-self: start; }",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("768px server block lacks %q", want)
+		}
+	}
+
 	at1024 := strings.Index(css, "@media (min-width: 1024px)")
 	if at1024 < 0 {
 		t.Fatal("settings @media (min-width: 1024px) block missing")
@@ -6312,15 +7195,73 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
-// sharedTypeScaleSelectors returns the selector text of every rule after the
-// shared --type-* token block that sets a font size from that scale. That late
-// block used to flatten component hierarchies back to one 12px size, so the
-// hierarchy guards assert their owner selectors never reappear there.
+// TestPanelCSSServerChipNarrowBand: at 768–800px the four readiness pills are
+// the widest fixed row in the narrowest tablet content box. Only the
+// pill-internal spacing may shrink there; the §4.1 pill format (1px border,
+// 999px radius, 2×8 padding, 24px min-height, 13px text) stays with its owner
+// rule and must not be re-declared inside the band.
+func TestPanelCSSServerChipNarrowBand(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	at := strings.Index(css, "@media (min-width: 768px) and (max-width: 800px)")
+	if at < 0 {
+		t.Fatal("768–800px chip band missing")
+	}
+	rest := css[at:]
+	end := -1
+	depth := 0
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				end = i + 1
+			}
+		}
+		if end >= 0 {
+			break
+		}
+	}
+	if end < 0 {
+		t.Fatal("768–800px chip band is not closed")
+	}
+	block := rest[:end]
+	mustContain(t, "server/chip-narrow-band", block, []string{
+		".server-chip { gap: 3px; }",
+		".server-chip .status { gap: 4px; }",
+	})
+	if n := strings.Count(block, "gap:"); n != 2 {
+		t.Errorf("768–800px band gap overrides = %d, want 2 (chip + status only): %s", n, block)
+	}
+	for _, format := range []string{
+		"padding", "border", "min-height", "font-size", "background", ".server-chips",
+	} {
+		if strings.Contains(block, format) {
+			t.Errorf("768–800px band must only shrink inner chip gaps, found %q: %s", format, block)
+		}
+	}
+
+	// The format owner is unchanged: one pill format for chips and badges.
+	mustContain(t, "server/chip-format", css, []string{
+		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+	})
+}
+
+// sharedTypeScaleSelectors returns the selector text of every rule in the
+// shared type-roles block that sets a font size from the --type-* scale. That
+// late block used to flatten component hierarchies back to one 12px size, so
+// the hierarchy guards assert their owner selectors never reappear there.
 func sharedTypeScaleSelectors(t *testing.T, css string) []string {
 	t.Helper()
-	at := strings.Index(css, "--type-xs: 12px;")
+	at := strings.Index(css, "/* Shared type roles")
 	if at < 0 {
-		t.Fatal("shared --type-* token block missing from panel.css")
+		t.Fatal("shared type-roles block missing from panel.css")
 	}
 	css = css[at:]
 	for {
@@ -6437,8 +7378,8 @@ func TestPanelCSSTypographyRoles(t *testing.T) {
 		t.Error("panel.css must not force uppercase on headings or labels")
 	}
 	for _, want := range []string{
-		".system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }",
-		".mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
+		".system-edit { font-size: var(--type-sm); white-space: nowrap; font-family: var(--font-sans); }",
+		".mon-strip-value { font-size: var(--type-sm); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }",
 		"font-variant-numeric: tabular-nums;\n  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;",
 	} {
 		if !strings.Contains(css, want) {
@@ -6451,7 +7392,7 @@ func TestPanelCSSTypographyRoles(t *testing.T) {
 			`class="row-traffic mono"`, `class="limit-rate mono"`,
 		},
 		"templates/partials/monitoring-live.html": {
-			`class="mon-strip-value mono"`, `class="mon-line">`,
+			`class="mon-strip-value mono"`, `class="mon-line mono"`, `class="mon-value mono"`,
 		},
 		"templates/fragments/dashboard-status.html": {
 			`class="dash-strip-value mono`,
@@ -6531,8 +7472,7 @@ func TestPanelCSSCompactRailAndFieldErgonomics(t *testing.T) {
 // .empty-state). «Рамка внутри рамки» недопустима: у текста в рамке ровно одна
 // рамка — .server-chips/.ack-block и группа контейнеров
 // (.mon-strip, .auth-card, HPK-диалог, QR-диалог, .diag-details, .server-basic,
-// .adv-details, .create-client[open], .danger-zone/restore) без обрамления,
-// а create-форма держит композицию с списком фоном, а не рамкой.
+// .adv-details, .danger-zone/restore) без обрамления.
 func TestPanelCSSFramedTextFormat(t *testing.T) {
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
 	if err != nil {
@@ -6545,8 +7485,9 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
 		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: start;\n  align-items: center; gap: 8px;\n}",
 		".ack-block {\n  gap: 4px; padding: 5px 8px;\n  border: 0;",
-		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.create-client[open], .danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
-		".create-client[open] {\n  padding: 12px;\n  background: var(--surface);",
+		".mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,\n.diag-details, .server-basic, .adv-details,\n.danger-zone,\n.settings-page .settings-restore {\n  border: 0;\n}",
+		".create-dialog:not(:modal) { position: static; margin: 0; }",
+		".create-dialog:target { display: block; }",
 		".form-error {\n  border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));\n  border-left: 3px solid var(--err);",
 	})
 	if strings.Contains(css, ".server-chip { padding: 0 2px; }") {
@@ -6706,4 +7647,157 @@ func TestAccessibilityFixes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestDashboardEventActionInlineAfterMessage (PR4-A): the event action is a
+// compact control inside the message text, immediately after it, not a
+// separate grid column pinned to the right edge. Its <id>-action identity is
+// covered by TestDashboardEventAnchorsAndFocusTargets.
+func TestDashboardEventActionInlineAfterMessage(t *testing.T) {
+	data := sampleDashboard(i18n.LangRU)
+	label := i18n.T(i18n.LangRU, "clients.manage")
+	data.Events = []EventItem{
+		{ID: "event-1a2b", Ts: time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), Severity: "warning",
+			Message: "порог quota", ActionHref: "/clients#manage-x", ActionLabel: label},
+	}
+	html := renderDashboardPage(t, data)
+	msgAt := strings.Index(html, `<span class="event-msg">`)
+	if msgAt < 0 {
+		t.Fatal("event message not rendered")
+	}
+	msg := html[msgAt:]
+	msg = msg[:strings.Index(msg, "</span>")]
+	mustContain(t, "event/action/inline", msg, []string{
+		`порог quota <a href="/clients#manage-x" id="event-1a2b-action">` + label + `</a>`,
+	})
+
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	at := strings.Index(css, ".event-msg > a {")
+	if at < 0 {
+		t.Fatal("panel.css lacks the inline event action rule")
+	}
+	rule := css[at:]
+	rule = rule[:strings.Index(rule, "}")]
+	for _, want := range []string{"display: inline-flex;", "margin-left: var(--space-1);", "white-space: nowrap;"} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("inline event action rule lacks %q: %s", want, rule)
+		}
+	}
+	if strings.Contains(css, ".event-action") {
+		t.Error("event action must not become its own styled column")
+	}
+}
+
+// TestMonitoringHeaderClockAndRefreshOrder (PR4-B): the generated-at clock and
+// the refresh control sit together next to the h1 in the page header (never
+// pinned to the right edge), and the freshness strip no longer duplicates the
+// clock.
+func TestMonitoringHeaderClockAndRefreshOrder(t *testing.T) {
+	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	header := extractTagBlock(t, html, `<header class="page-head mon-head">`, "</header>")
+	h1 := strings.Index(header, "<h1>")
+	updated := strings.Index(header, `id="mon-updated"`)
+	refresh := strings.Index(header, `id="mon-refresh"`)
+	if h1 < 0 || updated < h1 || refresh < updated {
+		t.Errorf("header order must be h1, updated clock, refresh; got h1=%d updated=%d refresh=%d", h1, updated, refresh)
+	}
+	meta := extractTagBlock(t, header, `<div class="mon-head-meta">`, "</div>")
+	mustContain(t, "monitoring/header/meta", meta, []string{
+		`id="mon-updated"`, `id="mon-refresh"`, i18n.T(i18n.LangRU, "monitoring.refresh"),
+	})
+	if strings.Contains(header, "page-actions") {
+		t.Error("monitoring header must not reuse the right-aligned page-actions row")
+	}
+	strip := extractTagBlock(t, html, `<section class="mon-strip" id="mon-now"`, "</section>")
+	if strings.Contains(strip, `id="mon-updated"`) {
+		t.Error("freshness strip must not duplicate the header clock")
+	}
+
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, tc := range []struct{ selector, gone string }{
+		{".mon-head {", "justify-content: space-between"},
+		{".mon-head-meta {", "margin-left: auto"},
+	} {
+		at := strings.Index(css, tc.selector)
+		if at < 0 {
+			t.Fatalf("panel.css lacks %s", tc.selector)
+		}
+		rule := css[at:]
+		rule = rule[:strings.Index(rule, "}")]
+		if strings.Contains(rule, tc.gone) {
+			t.Errorf("%s must not right-align the header controls with %q: %s", tc.selector, tc.gone, rule)
+		}
+	}
+}
+
+// TestSansNumbersKeepMonoIdentifiers (PR4-A/B): traffic, speed, clock, uptime,
+// handshake and quota numbers render in the sans face, while identifiers -
+// client IP, interface, port and version - keep mono.
+func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
+	dash := renderDashboardPage(t, sampleDashboard(i18n.LangRU))
+	strip := extractTagBlock(t, dash, `<div class="dash-status-strip"`, "</div>")
+	if got := monoClasses(strip); len(got) != 0 {
+		t.Errorf("dashboard strip numbers must not use mono: %v", got)
+	}
+	for _, marker := range []string{`data-clock="hm"`, `data-clock="stamp"`, "1d 02h 03m", "1.24 Mbps"} {
+		if hasClass(t, dash, marker, "mono") {
+			t.Errorf("dashboard number %q must not use mono", marker)
+		}
+	}
+	events := extractEventList(t, dash)
+	if got := monoClasses(events); len(got) != 0 {
+		t.Errorf("event times must not use mono: %v", got)
+	}
+	facts := extractTagBlock(t, dash, `<dl class="kv system-facts">`, "</dl>")
+	for _, marker := range []string{"1.0.20261101", "awg0", "55424", "vpn.example.org"} {
+		if !hasClass(t, facts, marker, "mono") {
+			t.Errorf("system identifier %q must keep mono", marker)
+		}
+	}
+
+	mon := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
+	for _, tc := range []struct{ marker, name string }{
+		{`id="mon-updated"`, "updated clock"},
+		{`id="mon-rx-bps"`, "upload rate"},
+		{`id="mon-tx-bps"`, "download rate"},
+		{`id="mon-rx"`, "upload total"},
+		{`id="mon-tx"`, "download total"},
+		{`id="mon-peak"`, "chart peak"},
+		{`id="mon-latest"`, "chart latest"},
+		{`id="mon-age"`, "freshness age"},
+	} {
+		if hasClass(t, mon, tc.marker, "mono") {
+			t.Errorf("monitoring %s must not use mono", tc.name)
+		}
+	}
+	for _, marker := range []string{`id="mon-iface"`, `id="mon-iface-sub"`} {
+		if !hasClass(t, mon, marker, "mono") {
+			t.Errorf("monitoring interface identifier %q must keep mono", marker)
+		}
+	}
+	rows := extractTagBlock(t, mon, `<tbody id="mon-rows">`, "</tbody>")
+	if got := monoClasses(rows); len(got) == 0 {
+		t.Error("monitoring client IP must keep mono")
+	} else {
+		for _, class := range got {
+			if !strings.Contains(class, "client-ip") {
+				t.Errorf("only the client IP keeps mono in the monitoring table, got %q", class)
+			}
+		}
+	}
+
+	clients := mustRenderClients(t, sampleClients(i18n.LangRU))
+	for _, marker := range []string{`class="quota-nums"`, `class="quota-percent"`} {
+		if hasClass(t, clients, marker, "mono") {
+			t.Errorf("quota number %q must not use mono", marker)
+		}
+	}
 }
