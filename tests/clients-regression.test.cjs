@@ -292,19 +292,26 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   const createFields = (options.createFields || []).slice();
   createForm.querySelectorAll = (selector) => selector === 'input, textarea, select' ? createFields : [];
   const createLink = make('a', { href: '#create', class: 'btn' }, clientsPanel);
-  const createDialog = make('dialog', { id: 'create', class: 'modal create-dialog' });
-  createDialog.matchesModal = false;
-  createDialog.showModal = () => { createDialog.open = true; createDialog.matchesModal = true; };
-  createDialog.close = () => {
-    if (!createDialog.open) return;
-    createDialog.open = false;
+  const createOpenLink = make('a', { href: '#create', class: 'btn', 'data-open-create': '' }, clientsPanel);
+  // The server renders #create as a dialog in the ordinary state and as an
+  // in-flow <section> on an empty list or with errors.
+  const createInline = options.createInline === true;
+  const createDialog = make(createInline ? 'section' : 'dialog',
+    createInline ? { id: 'create', class: 'panel' } : { id: 'create', class: 'modal create-dialog' });
+  if (!createInline) {
     createDialog.matchesModal = false;
-    createDialog.dispatch('close');
-  };
+    createDialog.showModal = () => { createDialog.open = true; createDialog.matchesModal = true; };
+    createDialog.close = () => {
+      if (!createDialog.open) return;
+      createDialog.open = false;
+      createDialog.matchesModal = false;
+      createDialog.dispatch('close');
+    };
+  }
   make('input', { name: 'name', type: 'text' }, createDialog);
 
-  function click(target) {
-    const ev = { target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  function click(target, init = {}) {
+    const ev = { target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...init };
     for (const fn of documentEvents.click || []) fn(ev);
     return ev;
   }
@@ -322,7 +329,7 @@ function harness(initialRows, runtime = '1', initialLocation = { hash: '', searc
   return { rows, roster, search, reset, filter, sort, noMatch, selectAll, selectVisible, selected, buttons, sessionStorage,
     bulkActions, bulkForm, bulkSummary, deleteButton, panels, menus, deleteDialogs, deleteOpeners, deleteCancels,
     listeners, location, history, prompts, submissions, rowForm, createForm, createFields, rowFields,
-    outside, focusLog, click, keydown, submit, createDialog, createLink,
+    outside, focusLog, click, keydown, submit, createDialog, createLink, createOpenLink,
     activeElement: () => activeElement,
     decide(value) { decision = value; } };
 }
@@ -1071,6 +1078,29 @@ test('create trigger opens the native dialog and focuses the name field', () => 
   // A second click on an already modal dialog only moves focus, never closes it.
   h.click(h.createLink);
   assert.equal(h.createDialog.open, true);
+});
+
+// The server renders #create as an in-flow <section> on an empty list or with
+// errors. There is no dialog API: the trigger keeps native fragment navigation
+// (no showModal), and JS only moves focus into the first field.
+test('inline create panel: trigger sets #create and focuses the name field without showModal', () => {
+  const h = harness([record('alice')], '1', { hash: '', search: '' }, { createInline: true });
+  assert.equal(h.createDialog.tagName, 'SECTION');
+  assert.equal(typeof h.createDialog.showModal, 'undefined');
+  h.click(h.createOpenLink);
+  assert.equal(h.location.hash, '#create');
+  assert.equal(h.activeElement(), h.createDialog.querySelector('input[name="name"]'));
+  // The plain toolbar anchor takes the same in-flow path.
+  h.location.hash = '';
+  h.click(h.createLink);
+  assert.equal(h.location.hash, '#create');
+  assert.equal(h.activeElement(), h.createDialog.querySelector('input[name="name"]'));
+  // Modified and non-primary clicks keep the browser's native anchor behavior.
+  h.location.hash = '';
+  assert.equal(h.click(h.createOpenLink, { metaKey: true }).defaultPrevented, false);
+  assert.equal(h.location.hash, '');
+  assert.equal(h.click(h.createOpenLink, { button: 1 }).defaultPrevented, false);
+  assert.equal(h.location.hash, '');
 });
 
 // PR2-D2: node cannot execute the browser's no-JS state, so the no-JS path is

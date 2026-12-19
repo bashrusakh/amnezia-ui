@@ -373,9 +373,7 @@
     </label>
     <div class="dialog-actions">
       <button class="btn btn-primary" type="submit">{{t "clients.create_submit"}}</button>
-      {{if $inline}}
-      <a class="btn" href="#clients-list-title">{{t "action.cancel"}}</a>
-      {{else}}
+      {{if not $inline}}
       <button class="btn create-cancel-dialog" type="submit" form="create-cancel">{{t "action.cancel"}}</button>
       <a class="btn create-cancel-target" href="#clients-list-title">{{t "action.cancel"}}</a>
       {{end}}

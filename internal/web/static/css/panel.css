@@ -658,27 +658,6 @@ input[type='checkbox'], input[type='radio'] {
   border-radius: 50%;
 }
 .info-hint:hover, .info-hint:focus { color: var(--text); }
-.info-hint[data-tip]::after {
-  content: attr(data-tip);
-  position: absolute;
-  z-index: 30;
-  left: 50%; top: calc(100% + var(--space-1));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(260px, calc(100vw - 32px));
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--tooltip-bg);
-  color: var(--tooltip-text);
-  font: 400 var(--type-sm)/1.4 var(--font-sans);
-  white-space: normal;
-  text-align: left;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-}
-.info-hint[data-tip]:hover::after,
-.info-hint[data-tip]:focus::after { opacity: 1; visibility: visible; }
 /* The hint span itself can be the tooltip body: it stays in the DOM (and in
    aria-describedby) but is only shown while its InfoHint is hovered, focused
    or toggled on touch. The tooltip is anchored to the control column, not to
@@ -2256,11 +2235,12 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .manage-panel:target,
 .manage-panel.is-open { display: flex; flex-direction: column; }
-/* One close affordance: leaving #manage-ID hides a :target panel, and the
-   list-title hash also dismisses a panel the server opened on errors. */
-body:has(#clients-list-title:target) .manage-panel.is-open { display: none; }
+/* Any fragment target owns the view: only the targeted panel is shown, so a
+   panel the server opened on an error re-render (is-open) does not pop back
+   after navigating to another hash. With no target it stays visible. */
+body:has(:target) .manage-panel.is-open:not(:target) { display: none; }
 .client-row:has(.manage-panel:target),
-body:not(:has(#clients-list-title:target)) .client-row:has(.manage-panel.is-open) { background: var(--surface-2); }
+body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var(--surface-2); }
 @media (min-width: 768px) {
   .manage-panel {
     position: fixed; top: 0; bottom: 0; z-index: 40;
