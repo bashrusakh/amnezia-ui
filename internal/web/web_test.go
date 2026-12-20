@@ -6355,7 +6355,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		// the text vertically centered (4px block padding).
 		"position: relative; padding-right: 6px; padding-block: 4px; min-height: 24px;",
 		"position: relative; padding-right: 6px; padding-block: 4px; min-width: 0; min-height: 24px;",
-		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
+		".row-traffic { grid-area: traffic; justify-self: stretch; max-width: 100%; }",
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".manage-panel {",
 		".create-dialog:target { display: block; }", ".bulk-danger-body {",
 		// WCAG 2.2 compact targets.
@@ -6382,7 +6382,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".field-hint { font-size: var(--type-sm); color: var(--text-2); line-height: 1.4; }",
 		// 768–860px: компактная строка с уплотнённым ростером — блок и его
 		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
-		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr); }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
+		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr); }\n  .roster-head { gap: 0 1px; }\n  .row-summary { gap: 0 1px; }",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks required rule %q", want)
@@ -6486,7 +6486,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".row-delivery {\n    grid-area: actions; flex-wrap: nowrap; position: relative;\n    align-self: center; gap: 0; margin-left: -14px;\n  }",
 		".row-delivery .row-action { min-width: 44px; min-height: 44px; }",
 		"grid-template-areas:\n      'check identity status'\n      '. actions handshake'\n      '. traffic traffic'\n      '. limits limits';",
-		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
+		".row-traffic { grid-area: traffic; justify-self: stretch; max-width: 100%; }",
 		".row-actions-menu { position: static; }",
 		"left: auto; right: 0; top: calc(100% + 4px);",
 		"max-width: min(260px, calc(100vw - 32px));",
@@ -6710,7 +6710,7 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 	css := string(raw)
 
 	roomy := "24px minmax(86px, 200px) 112px 160px 104px 186px minmax(124px, 1fr)"
-	tight := "24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr)"
+	tight := "24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr)"
 	for _, want := range []string{
 		// The panel itself is the query container; the roomy tracks stay the
 		// default for wide content boxes.
@@ -6727,9 +6727,11 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 		}
 	}
 
-	// Numeric guard: six 9px gaps plus the tight minimums must fit the
-	// narrowest content box, even with a 15px classic scrollbar (740-15=725).
-	// Only each track's minimum counts: the Client track's 240px cap is a max.
+	// Numeric guard: the tight roster's six 1px gaps plus its minimums
+	// (643+6=649) must fit the narrowest content box, even with a 15px classic
+	// scrollbar (740-15=725); the roomy default keeps the base 9px gaps and the
+	// documented 850px overflow (796+54). Only each track's minimum counts: the
+	// Client track's 200px cap is a max.
 	trackMin := regexp.MustCompile(`(?:minmax\((\d+)px,[^)]*\)|(\d+)px)`)
 	minSum := func(cols string) int {
 		total := 0
@@ -6751,7 +6753,7 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 	if got := minSum(roomy) + 6*9; got != 850 {
 		t.Errorf("roomy roster minimum = %d, want 850 (the documented overflow)", got)
 	}
-	if got := minSum(tight) + 6*9; got > 725 {
+	if got := minSum(tight) + 6*1; got > 725 {
 		t.Errorf("tight roster minimum = %d, must fit 725px (740 minus a classic scrollbar)", got)
 	}
 }

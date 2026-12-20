@@ -2668,24 +2668,29 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
     align-self: center; gap: 0; margin-left: -14px;
   }
   .row-delivery .row-action { min-width: 44px; min-height: 44px; }
-  .row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }
+  /* The traffic cell owns the whole card line: the chevron sits at the
+     card's right edge instead of right after the values. */
+  .row-traffic { grid-area: traffic; justify-self: stretch; max-width: 100%; }
   .traffic-disclosure > summary { padding-right: 14px; }
   .traffic-disclosure > summary::after { opacity: 1; }
   .traffic-disclosure[open] {
     max-width: none;
   }
   /* Limits and quota are one stack, not two columns: pair · percent, meter,
-     then the reason; the meter clears the card edge. */
+     then the reason; the meter clears the card edge. Three explicit columns
+     (pair / separator / percent): the pair keeps the flexible first track and
+     hugs the separator, the percent closes the line at the card edge, and the
+     meter and reason span all three. No child is placed outside them. */
   .row-limits {
     grid-area: limits; display: grid; grid-template-columns: minmax(0, 1fr);
     gap: 6px; padding: 0;
   }
   .limit-rate { white-space: normal; }
   .row-quota {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 12px; align-items: center; width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px; align-items: center; width: 100%;
   }
-  .quota-disclosure { width: auto; justify-self: start; max-width: 100%; }
+  .quota-disclosure { width: auto; justify-self: end; max-width: 100%; }
   /* On the card the chevron belongs to the quota pair: the row-level chevron
      of the desktop line would add a grid track after the percent, pushing it
      off the card's right edge. */
@@ -2782,17 +2787,18 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
    icon-rail content box. Fixed tracks carry what must not truncate (checkbox,
    action targets, status dot and text, the handshake value); the traffic track
    keeps the two fixed-minimum ↑/↓ values on one line (a value never wraps
-   inside itself) and the quota cell keeps its disclosures and the manage panel
-   for full values.
-   3px column gap: min tracks sum to 651px, the content box at 768px even with
-   a classic scrollbar. */
+   inside itself) and the quota track carries the full pair · percent line.
+   1px column gap: tracks sum to 643px (the quota track is 122px so the pair
+   fits even at 100%), 649px with the gaps, inside the 652px content box at
+   768px. A classic 15px scrollbar leaves 637px; the exact remainder there is
+   12px. */
 @media (min-width: 768px) and (max-width: 860px) {
-  .clients-panel { --client-cols: 24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr); }
-  .roster-head { gap: 0 3px; }
-  .row-summary { gap: 0 3px; }
+  .clients-panel { --client-cols: 24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr); }
+  .roster-head { gap: 0 1px; }
+  .row-summary { gap: 0 1px; }
   .row-delivery { gap: 3px; }
   .row-handshake { overflow: hidden; text-overflow: ellipsis; }
-  .traffic-disclosure > summary { padding-right: 6px; }
+  .traffic-disclosure > summary { padding-right: 0; }
 }
 /* Above 860px the roomy tracks need 850px (24+86+112+160+104+186+124 + 6×9).
    The content box is only 745px at 861 (72px rail) and 740px at 1024 (240px
@@ -2802,9 +2808,10 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 @media (min-width: 768px) {
   @container roster (max-width: 849px) {
     .roster-head, .row-summary {
-      --client-cols: 24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr);
-      gap: 0 3px;
+      --client-cols: 24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr);
+      gap: 0 1px;
     }
+    .traffic-disclosure > summary { padding-right: 0; }
   }
 }
 @media (max-width: 639px) {
