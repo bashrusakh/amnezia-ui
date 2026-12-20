@@ -1528,10 +1528,11 @@ func TestClientsPageStates(t *testing.T) {
 			`<a class="btn btn-primary" href="#create">`,
 			`<form method="dialog" id="create-cancel"></form>`,
 		})
-		// Статус — короткий текст рядом с точкой (не только цвет/title).
+		// Статус — короткий текст рядом с точкой (не только цвет/title):
+		// сохранённое состояние и runtime-факт остаются текстом одного бейджа.
 		mustContain(t, "clients/composed-status", html, []string{
-			`class="status status-ok">онлайн`,
-			`class="status status-disabled">Отключён`,
+			`class="status status-ok">` + i18n.T(i18n.LangRU, "clients.status.enabled") + " · " + i18n.T(i18n.LangRU, "clients.status.online_short"),
+			`class="status status-disabled">` + i18n.T(i18n.LangRU, "clients.status.disabled"),
 		})
 		// Квота: бейджи + видимый прогресс с процентом.
 		mustContain(t, "clients/quota-progress", html, []string{
@@ -1760,9 +1761,10 @@ func TestClientsPageStates(t *testing.T) {
 		html := sb.String()
 		mustContain(t, "clients/runtime-off", html, []string{
 			`<div class="callout">`, i18n.T(i18n.LangRU, "clients.runtime_off"),
-			`class="status status-unknown">Нет опроса`,
+			// Без опроса runtime-факт честно неизвестен, сохранённый — виден.
+			`class="status status-unknown">` + i18n.T(i18n.LangRU, "clients.status.enabled") + " · " + i18n.T(i18n.LangRU, "monitoring.no_poll"),
 			// Отключённый клиент известен и без опроса.
-			`class="status status-disabled">Отключён`,
+			`class="status status-disabled">` + i18n.T(i18n.LangRU, "clients.status.disabled"),
 			i18n.T(i18n.LangRU, "monitoring.no_poll"),
 		})
 		for _, fabricated := range []string{
@@ -1878,7 +1880,8 @@ func TestClientsPeerMissingShortLabels(t *testing.T) {
 		if err := s.Render(&sb, PageClients, tc.lang, data); err != nil {
 			t.Fatalf("%s render: %v", tc.lang, err)
 		}
-		want := `class="status status-degraded">` + tc.want + `</span>`
+		want := `class="status status-degraded">` +
+			i18n.T(tc.lang, "clients.status.enabled") + " · " + tc.want + `</span>`
 		if html := sb.String(); !strings.Contains(html, want) {
 			t.Errorf("%s peer-missing short label: missing %q", tc.lang, want)
 		}
@@ -1886,7 +1889,8 @@ func TestClientsPeerMissingShortLabels(t *testing.T) {
 }
 
 // TestClientsIndependentStatusFacts — saved enabled and observed runtime state
-// remain distinct; unknown runtime and disabled/offline are never inferred.
+// remain distinct text facts inside the one composed badge (saved · runtime);
+// unknown runtime and disabled/offline are never inferred.
 func TestClientsIndependentStatusFacts(t *testing.T) {
 	s := newSite(t)
 	render := func(rt, enabled, online, present bool) string {
@@ -1906,22 +1910,54 @@ func TestClientsIndependentStatusFacts(t *testing.T) {
 		return sb.String()
 	}
 
+	enabled := i18n.T(i18n.LangRU, "clients.status.enabled")
+	disabled := i18n.T(i18n.LangRU, "clients.status.disabled")
 	cases := []struct {
 		name             string
 		rt, en, on, pres bool
 		want, absent     []string
 	}{
-		{"disabled", true, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer"}},
-		{"disabled-online", true, false, true, true, []string{`class="status status-disabled">Отключён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
-		{"disabled-unknown", false, false, false, false, []string{`class="status status-disabled">Отключён`}, []string{"не в сети", "нет peer", "онлайн"}},
-		{"enabled-unknown", false, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-unknown">Нет опроса`}, []string{"не в сети"}},
-		{"degraded", true, true, false, false, []string{`class="status status-enabled">Включён`, `class="status status-degraded">нет peer`}, []string{"не в сети"}},
-		{"online", true, true, true, true, []string{`class="status status-enabled">Включён`, `class="status status-ok">онлайн`}, []string{"не в сети", "нет peer"}},
-		{"offline", true, true, false, true, []string{`class="status status-enabled">Включён`, `class="status status-offline">не в сети`}, []string{"нет peer"}},
+		{"disabled", true, false, false, false,
+			[]string{`class="status status-disabled">` + disabled},
+			[]string{"не в сети", "нет peer", "онлайн"}},
+		// §11.1: a disabled record shows online only when the runtime confirms a
+		// fresh handshake; the saved state stays the badge's base. Offline and
+		// peer-missing are never rendered for it.
+		{"disabled-online", true, false, true, true,
+			[]string{`class="status status-disabled">` + disabled + " · " + i18n.T(i18n.LangRU, "clients.status.online_short") + `</span>`},
+			[]string{"не в сети", "нет peer"}},
+		{"disabled-offline", true, false, false, true,
+			[]string{`class="status status-disabled">` + disabled},
+			[]string{"не в сети", "нет peer", "онлайн"}},
+		{"disabled-unknown", false, false, false, false,
+			[]string{`class="status status-disabled">` + disabled},
+			[]string{"не в сети", "нет peer", "онлайн"}},
+		// Without a poll there is no confirmed handshake: a stale online flag
+		// is not evidence and the disabled badge must not render it.
+		{"disabled-unknown-online", false, false, true, true,
+			[]string{`class="status status-disabled">` + disabled},
+			[]string{"не в сети", "нет peer", "онлайн"}},
+		{"enabled-unknown", false, true, false, false,
+			[]string{`class="status status-unknown">` + enabled + " · " + i18n.T(i18n.LangRU, "monitoring.no_poll")},
+			[]string{"не в сети"}},
+		{"degraded", true, true, false, false,
+			[]string{`class="status status-degraded">` + enabled + " · " + i18n.T(i18n.LangRU, "clients.status.peer_missing_short")},
+			[]string{"не в сети"}},
+		{"online", true, true, true, true,
+			[]string{`class="status status-ok">` + enabled + " · " + i18n.T(i18n.LangRU, "clients.status.online_short")},
+			[]string{"не в сети", "нет peer"}},
+		{"offline", true, true, false, true,
+			[]string{`class="status status-offline">` + enabled + " · " + i18n.T(i18n.LangRU, "clients.status.offline_short")},
+			[]string{"нет peer"}},
 	}
 	for _, tc := range cases {
 		html := render(tc.rt, tc.en, tc.on, tc.pres)
 		row := extractIDBlock(t, html, "clients-roster", "</ul>")
+		// One badge per row: the dot is .status::before, so a second .status
+		// would add a second, ambiguous dot.
+		if got := strings.Count(row, `class="status `); got != 1 {
+			t.Errorf("%s: status badges = %d, want 1 (one dot per row)", tc.name, got)
+		}
 		for _, want := range tc.want {
 			if !strings.Contains(row, want) {
 				t.Errorf("%s: missing status %q", tc.name, want)
@@ -1931,6 +1967,15 @@ func TestClientsIndependentStatusFacts(t *testing.T) {
 			if strings.Contains(row, absent) {
 				t.Errorf("%s: fabricated status %q", tc.name, absent)
 			}
+		}
+	}
+
+	// A disabled row keeps the observed runtime flags as independent data
+	// attributes while its badge composes the saved state with the confirmed fact.
+	disabledOnline := extractIDBlock(t, render(true, false, true, true), "clients-roster", "</ul>")
+	for _, want := range []string{`data-enabled="0"`, `data-online="1"`, `data-peer="1"`} {
+		if !strings.Contains(disabledOnline, want) {
+			t.Errorf("disabled-online row lacks independent fact %q", want)
 		}
 	}
 
@@ -1947,8 +1992,8 @@ func TestClientsIndependentStatusFacts(t *testing.T) {
 	if err := s.Render(&sb, PageClients, i18n.LangEN, enData); err != nil {
 		t.Fatal(err)
 	}
-	wantEN := i18n.T(i18n.LangEN, "clients.status.online_short")
-	if html := sb.String(); !strings.Contains(html, wantEN) {
+	wantEN := i18n.T(i18n.LangEN, "clients.status.enabled") + " · " + i18n.T(i18n.LangEN, "clients.status.online_short")
+	if html := sb.String(); !strings.Contains(html, `class="status status-ok">`+wantEN) {
 		t.Errorf("EN page lacks composed status %q", wantEN)
 	}
 }
@@ -2106,6 +2151,16 @@ func TestClientsCompactUnits(t *testing.T) {
 	if n := strings.Count(limits, "GB"); n != 1 {
 		t.Errorf("quota unit GB count = %d, want 1", n)
 	}
+	// The percent sits next to its used/limit pair (pair · percent), before
+	// the meter, so the number is not stranded at the far edge of the cell.
+	numsAt := strings.Index(limits, `class="quota-nums"`)
+	sepAt := strings.Index(limits, `class="quota-sep"`)
+	pctAt := strings.Index(limits, `class="quota-percent"`)
+	barAt := strings.Index(limits, `class="quota-bar`)
+	if numsAt < 0 || sepAt < numsAt || pctAt < sepAt || barAt < pctAt {
+		t.Errorf("quota order must be pair · percent, then meter: nums=%d sep=%d pct=%d bar=%d",
+			numsAt, sepAt, pctAt, barAt)
+	}
 
 	bob := clientRowBlock(t, html, "bob")
 	bobLimitsAt := strings.Index(bob, `class="row-limits"`)
@@ -2148,7 +2203,10 @@ func TestClientsTrafficDisclosure(t *testing.T) {
 	mustContain(t, "clients/traffic/one-tb", traffic, []string{
 		`<details class="traffic-disclosure">`,
 		`<summary aria-label="Трафик — Отправка (RX): 1000 GB; Получение (TX): 1000 GB">`,
-		`<span aria-hidden="true">↑ 1000 GB · ↓ 1000 GB</span></summary>`,
+		`class="traffic-pair" aria-hidden="true"`,
+		`class="traffic-up">↑ 1000 GB</span>`,
+		`class="traffic-sep">·</span>`,
+		`class="traffic-down">↓ 1000 GB</span>`,
 		`<span class="traffic-full-value"><span>Отправка (RX):</span> <bdi>1000 GB</bdi></span>`,
 		`<span class="traffic-full-value"><span>Получение (TX):</span> <bdi>1000 GB</bdi></span>`,
 		`data-label="` + i18n.T(i18n.LangRU, "clients.col.traffic_kb") + `"`,
@@ -2175,7 +2233,10 @@ func TestClientsTrafficDisclosureLocalizedAndCompactValues(t *testing.T) {
 		for _, want := range []string{
 			`<bdi>1.24 MB</bdi>`,
 			`<bdi>950 MB</bdi>`,
-			`<span aria-hidden="true">↑ 1.24 MB · ↓ 950 MB</span>`,
+			`class="traffic-pair" aria-hidden="true"`,
+			`class="traffic-up">↑ 1.24 MB</span>`,
+			`class="traffic-sep">·</span>`,
+			`class="traffic-down">↓ 950 MB</span>`,
 			`<span>` + tc.upload + `:</span>`,
 			`<span>` + tc.download + `:</span>`,
 		} {
@@ -3315,6 +3376,21 @@ func TestSettingsMonitoringForm(t *testing.T) {
 		hint := i18n.T(i18n.LangRU, "settings.mon_online_hint")
 		if !strings.Contains(hint, "≤") || strings.Contains(hint, "<") {
 			t.Errorf("online threshold hint must use the <= boundary: %q", hint)
+		}
+	})
+
+	t.Run("retention-note-before-save", func(t *testing.T) {
+		b := NewBase(PageSettings, i18n.LangRU, ThemeSystem)
+		b.Username = "admin"
+		var sb strings.Builder
+		if err := s.Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: b}); err != nil {
+			t.Fatal(err)
+		}
+		form := extractForm(t, sb.String(), "/settings/monitoring")
+		note := strings.Index(form, i18n.T(i18n.LangRU, "settings.mon.retention_note"))
+		save := strings.Index(form, `class="form-actions settings-apply"`)
+		if note < 0 || save < 0 || note > save {
+			t.Errorf("retention note must precede the Save action: note=%d save=%d", note, save)
 		}
 	})
 }
@@ -5918,6 +5994,17 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 	if strings.Contains(block379, ".nav-label") {
 		t.Error("nav labels must not be driven by the 379px breakpoint anymore")
 	}
+	// На 320–360px пять вкладок не помещаются в одну строку с целыми
+	// подписями: навигация переносится на две строки (3 + 2), а не сжимает
+	// подписи до нечитаемых.
+	for _, want := range []string{
+		".app-nav { row-gap: 2px; }",
+		".app-nav .nav-item { flex: 1 1 30%; }",
+	} {
+		if !strings.Contains(block379, want) {
+			t.Errorf("379px navigation block lacks %q", want)
+		}
+	}
 
 	// Карточки мониторинга живут именно в последнем блоке ≤639px.
 	cardBlock := mediaBlock(0, "@media (max-width: 639px)")
@@ -6266,8 +6353,8 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".status-enabled::before { background: var(--ok); }",
 		// Native traffic/quota disclosures are controls: a 24px target with
 		// the text vertically centered (4px block padding).
-		"position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;",
-		"position: relative; padding-right: 10px; padding-block: 4px; min-width: 0; min-height: 24px;",
+		"position: relative; padding-right: 6px; padding-block: 4px; min-height: 24px;",
+		"position: relative; padding-right: 6px; padding-block: 4px; min-width: 0; min-height: 24px;",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
 		".row-delivery {", ".quota-bar {", ".manage-body {", ".manage-panel {",
 		".create-dialog:target { display: block; }", ".bulk-danger-body {",
@@ -6295,7 +6382,7 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		".field-hint { font-size: var(--type-sm); color: var(--text-2); line-height: 1.4; }",
 		// 768–860px: компактная строка с уплотнённым ростером — блок и его
 		// колонки держат одиночную строку (≤48px); карточки только ≤767px.
-		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr); }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
+		"@media (min-width: 768px) and (max-width: 860px) {\n  .clients-panel { --client-cols: 24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr); }\n  .roster-head { gap: 0 3px; }\n  .row-summary { gap: 0 3px; }",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("panel.css lacks required rule %q", want)
@@ -6305,8 +6392,11 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		t.Error("table-era clients rules must be gone with the 12-column table")
 	}
 
-	// The compact ↑/↓ pair is never truncated: the traffic summary wraps
-	// instead of clipping, so both values stay readable at every width.
+	// The compact ↑/↓ pair is one line of two fixed-minimum values: each value
+	// keeps nowrap so it never wraps inside itself, and the pair lays the two
+	// values out around one separator. The summary clips instead of reflowing.
+	// The chevron is hidden by default so it never shifts the values; it
+	// appears only on hover, keyboard focus or when the full values are open.
 	summaryAt := strings.Index(css, ".traffic-disclosure > summary {")
 	if summaryAt < 0 {
 		t.Fatal("traffic summary rule missing")
@@ -6315,15 +6405,65 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	if end := strings.Index(summaryRule, "}"); end >= 0 {
 		summaryRule = summaryRule[:end]
 	}
-	for _, want := range []string{"white-space: normal;", "overflow-wrap: anywhere;"} {
+	for _, want := range []string{"white-space: nowrap;", "overflow: hidden;"} {
 		if !strings.Contains(summaryRule, want) {
-			t.Errorf("traffic summary must wrap, lacks %q", want)
+			t.Errorf("traffic summary must stay one line, lacks %q", want)
 		}
 	}
-	for _, forbidden := range []string{"overflow: hidden;", "text-overflow:", "white-space: nowrap;"} {
+	for _, forbidden := range []string{"white-space: normal;", "overflow-wrap: anywhere;"} {
 		if strings.Contains(summaryRule, forbidden) {
-			t.Errorf("traffic summary must not truncate, has %q", forbidden)
+			t.Errorf("traffic summary must not reflow, has %q", forbidden)
 		}
+	}
+	mustContain(t, "panel.css traffic pair", css, []string{
+		".traffic-pair { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }",
+		".traffic-up, .traffic-down { display: inline-block; min-width: 84px; white-space: nowrap; }",
+	})
+	chevronAt := strings.Index(css, ".traffic-disclosure > summary::after {")
+	if chevronAt < 0 {
+		t.Fatal("traffic chevron rule missing")
+	}
+	chevron := css[chevronAt:]
+	if end := strings.Index(chevron, "}"); end >= 0 {
+		chevron = chevron[:end]
+	}
+	if !strings.Contains(chevron, "opacity: 0;") {
+		t.Error("traffic chevron must be hidden by default")
+	}
+	for _, want := range []string{
+		".traffic-disclosure > summary:hover::after,",
+		".traffic-disclosure > summary:focus-visible::after,",
+		".traffic-disclosure[open] > summary::after { opacity: 1; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("traffic chevron reveal lacks %q", want)
+		}
+	}
+
+	// The roster row no longer bleeds 8px outside its container: the hover
+	// band and the dividers align with the grid edges. Anchor on the last
+	// roster rule (the effective one) so the stale earlier duplicate cannot
+	// mask the effective .client-row declaration.
+	rosterAt := strings.LastIndex(css, ".roster { list-style: none; margin: 0; padding: 0; }")
+	if rosterAt < 0 {
+		t.Fatal("roster rule missing")
+	}
+	rowRule := css[rosterAt:]
+	rowAt := strings.Index(rowRule, ".client-row {")
+	if rowAt < 0 {
+		t.Fatal("roster .client-row rule missing")
+	}
+	rowRule = rowRule[rowAt:]
+	if end := strings.Index(rowRule, "}"); end >= 0 {
+		rowRule = rowRule[:end]
+	}
+	for _, want := range []string{"margin: 0;", "padding: 0;"} {
+		if !strings.Contains(rowRule, want) {
+			t.Errorf("clients .client-row lacks %q", want)
+		}
+	}
+	if strings.Contains(rowRule, "margin: 0 -8px;") {
+		t.Error("clients .client-row must not bleed outside the roster")
 	}
 
 	// Карточный clients-блок ≤767px: карточная раскладка строки,
@@ -6341,7 +6481,11 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	for _, want := range []string{
 		".roster-head { display: none; }",
 		"grid-template-columns: 24px minmax(0, 1fr) auto;",
-		".row-delivery { grid-area: actions; flex-wrap: wrap; position: relative; }",
+		// 320px: the four 44px actions share one full-width line (4×44 + 3×4
+		// gaps = 188px inside the 292px card content box).
+		".row-delivery {\n    grid-area: actions; flex-wrap: nowrap; position: relative;\n    align-self: center; gap: 0; margin-left: -14px;\n  }",
+		".row-delivery .row-action { min-width: 44px; min-height: 44px; }",
+		"grid-template-areas:\n      'check identity status'\n      '. actions handshake'\n      '. traffic traffic'\n      '. limits limits';",
 		".row-traffic { grid-area: traffic; justify-self: start; max-width: 100%; }",
 		".row-actions-menu { position: static; }",
 		"left: auto; right: 0; top: calc(100% + 4px);",
@@ -6553,7 +6697,7 @@ func TestPanelDesignTokens(t *testing.T) {
 }
 
 // TestPanelCSSRosterDensityFollowsContainerWidth — AWG-LAYOUT-002: the roomy
-// roster tracks need 754px (24+86+112+76+104+140+158+6×9), but the real content
+// roster tracks need 850px (24+86+112+160+104+186+124+6×9), but the real content
 // box is 745px at 861 (72px rail) and 740px at 1024 (240px sidebar), so a
 // classic scrollbar can still leave the last track outside the grid. Density
 // must follow the measured inline-size container (sidebar and classic
@@ -6565,8 +6709,8 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 	}
 	css := string(raw)
 
-	roomy := "24px minmax(86px, 240px) 112px 76px 104px 140px minmax(158px, 1fr)"
-	tight := "24px minmax(58px, 240px) 108px 76px 81px 140px minmax(126px, 1.2fr)"
+	roomy := "24px minmax(86px, 200px) 112px 160px 104px 186px minmax(124px, 1fr)"
+	tight := "24px minmax(58px, 200px) 108px 76px 81px 186px minmax(100px, 1.2fr)"
 	for _, want := range []string{
 		// The panel itself is the query container; the roomy tracks stay the
 		// default for wide content boxes.
@@ -6575,7 +6719,7 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 		"--client-cols: " + roomy + ";",
 		// Below the roomy minimum the shared header/row tracks reuse the
 		// 768–860 budget, so header and body axes stay identical.
-		"@container roster (max-width: 753px) {",
+		"@container roster (max-width: 849px) {",
 		".roster-head, .row-summary {\n      --client-cols: " + tight + ";",
 	} {
 		if !strings.Contains(css, want) {
@@ -6604,8 +6748,8 @@ func TestPanelCSSRosterDensityFollowsContainerWidth(t *testing.T) {
 		}
 		return total
 	}
-	if got := minSum(roomy) + 6*9; got != 754 {
-		t.Errorf("roomy roster minimum = %d, want 754 (the documented overflow)", got)
+	if got := minSum(roomy) + 6*9; got != 850 {
+		t.Errorf("roomy roster minimum = %d, want 850 (the documented overflow)", got)
 	}
 	if got := minSum(tight) + 6*9; got > 725 {
 		t.Errorf("tight roster minimum = %d, must fit 725px (740 minus a classic scrollbar)", got)
@@ -6695,8 +6839,41 @@ func TestPanelCSSRowNameRevealOnFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	css := string(raw)
+	// The identity cell owns the positioning context (the full-name overlay
+	// anchors to it) and the vertical stacking of name and notes; the phone
+	// card adds the 2px gap between them. Each declaration stays pinned in
+	// its owning rule instead of one combined legacy line.
+	ruleOf := func(src, selector string) string {
+		t.Helper()
+		i := strings.Index(src, selector+" {")
+		if i < 0 {
+			t.Fatalf("panel.css lacks %s rule", selector)
+		}
+		rule := src[i:]
+		if j := strings.Index(rule, "}"); j >= 0 {
+			rule = rule[:j]
+		}
+		return rule
+	}
+	identity := ruleOf(css, ".row-identity")
 	for _, want := range []string{
-		".row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }",
+		"display: flex;", "flex-direction: column;", "min-width: 0;", "position: relative;",
+	} {
+		if !strings.Contains(identity, want) {
+			t.Errorf("desktop .row-identity lacks %q", want)
+		}
+	}
+	mobileAt := strings.LastIndex(css, "@media (max-width: 767px)")
+	if mobileAt < 0 {
+		t.Fatal("@media (max-width: 767px) missing")
+	}
+	mobileIdentity := ruleOf(css[mobileAt:], ".row-identity")
+	for _, want := range []string{"grid-area: identity;", "gap: 2px;"} {
+		if !strings.Contains(mobileIdentity, want) {
+			t.Errorf("mobile .row-identity lacks %q", want)
+		}
+	}
+	for _, want := range []string{
 		".row-name-full { display: none; }",
 		".row-name-link.is-truncated:is(:focus, :active) .row-name-full {",
 		"max-width: min(420px, calc(100vw - 120px));",
@@ -6823,6 +7000,47 @@ func TestPanelCSSBulkPopoverAndManageLayout(t *testing.T) {
 	}
 }
 
+// TestBulkDangerGuardWithoutSelection — the bulk delete disclosure is an
+// action: with nothing selected it must not look or behave available. The
+// state is JS-only, so the no-JS <details> keeps its native disclosure and the
+// guard is verified at its three owners: the template structure, the disabled
+// style, and the clients.js state/activation code. Behavioral coverage stays
+// in the node suite; this test pins the wiring it depends on.
+func TestBulkDangerGuardWithoutSelection(t *testing.T) {
+	html := mustRenderClients(t, sampleClients(i18n.LangRU))
+	mustContain(t, "bulk/danger-structure", html, []string{
+		`<details class="bulk-danger">`,
+		`<summary class="btn btn-sm btn-destructive">` + i18n.T(i18n.LangRU, "clients.delete") + `</summary>`,
+		`<button class="btn btn-sm btn-destructive" type="submit" name="action" value="delete"`,
+	})
+
+	rawCSS, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "bulk/danger-style", string(rawCSS), []string{
+		".bulk-danger > summary.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}",
+		".bulk-danger > summary.is-disabled:hover {\n  background: transparent;\n  color: var(--err);\n}",
+	})
+
+	rawJS, err := fs.ReadFile(assets, "static/js/clients.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "bulk/danger-guard", string(rawJS), []string{
+		`bulkDangerSummary.setAttribute('aria-disabled', 'true');`,
+		`bulkDangerSummary.removeAttribute('aria-disabled');`,
+		`return !!bulkDangerSummary && attr(bulkDangerSummary, 'aria-disabled') === 'true';`,
+		`on(bulkDangerSummary, 'click', function (ev) {
+    if (!bulkDangerBlocked()) return;
+    ev.preventDefault();`,
+		`on(bulkDangerSummary, 'keydown', function (ev) {
+    if (!bulkDangerBlocked()) return;
+    if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar') return;
+    ev.preventDefault();`,
+	})
+}
+
 // TestCompactTypographyAndStrip — structural typography for the compact
 // dashboard/clients/monitoring surfaces: the numeric strip/summary values are
 // sans with tabular-nums (mono is reserved for identifiers), wider handshake
@@ -6834,16 +7052,17 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 	}
 	css := string(raw)
 	for _, want := range []string{
-		"--client-cols: 24px minmax(86px, 240px) 112px 76px 104px 140px minmax(158px, 1fr);",
+		"--client-cols: 24px minmax(86px, 200px) 112px 160px 104px 186px minmax(124px, 1fr);",
 		".roster-head {\n  display: grid;\n  grid-template-columns: var(--client-cols);\n  gap: 0 9px;\n  padding: 5px 0;",
 		".row-summary {\n  display: grid;\n  grid-template-columns: var(--client-cols);",
 		".row-handshake {\n  grid-column: 5; min-width: 0;",
 		".row-action svg {",
 		".row-traffic {\n  position: relative; grid-column: 6; font-size: var(--type-sm);",
 		".row-limits {\n  grid-column: 7; display: flex; flex-direction: column;\n  gap: 1px; min-width: 0; font-size: var(--type-sm);",
-		".row-quota {\n  display: grid; grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center; gap: 1px 6px; min-width: 0;\n}",
-		".quota-percent {\n  grid-column: 2; grid-row: 1;",
-		".quota-bar { grid-column: 1 / -1;",
+		".row-quota {\n  display: grid;\n  grid-template-columns: minmax(0, max-content) auto auto minmax(0, 1fr);\n  align-items: center; gap: 1px 4px; min-width: 0;\n}",
+		".quota-sep {\n  grid-column: 2; grid-row: 1;",
+		".quota-percent {\n  grid-column: 3; grid-row: 1;",
+		".quota-bar {\n  display: block; grid-column: 1 / -1; grid-row: 2;",
 		".limit-rate {\n  color: var(--text-2); font-size: 1em;",
 		".quota-nums {\n  color: var(--text-2); font-size: var(--type-sm);",
 		".dash-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
@@ -7040,6 +7259,8 @@ func TestPanelCSSServerSettings(t *testing.T) {
 		"display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 5px;",
 		".hpk-row {",
 		".hpk-form {",
+		// HPK is one framed surface section: a panel, not a bare top border.
+		".hpk-section {\n  background: var(--surface);\n  border-radius: var(--radius-md);\n  padding: 10px 12px;\n}",
 		"grid-template-columns: repeat(4, max-content);",
 		"font-size: var(--type-sm); line-height: 1;",
 		"min-height: 24px; padding-inline: 0;",
@@ -7118,6 +7339,10 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	for _, want := range []string{
 		".server-chips { grid-column: 1; grid-row: auto; }",
 		".hpk-row { grid-template-columns: minmax(0, 1fr); }",
+		// Section captions are 16px section headings on a phone, not 13px
+		// secondary text.
+		".server-basic .group-legend,\n  .adv-group legend {",
+		"font-size: var(--type-section);",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("server mobile block lacks %q", want)
@@ -7459,6 +7684,29 @@ func TestPanelCSSCompactRailAndFieldErgonomics(t *testing.T) {
 	if strings.Contains(block, ".nav-collapse") {
 		t.Error("rail must not add a manual collapse control")
 	}
+
+	// UIC-02 touch targets: on touch (≤767px or coarse pointer) ordinary form
+	// controls take the 40px large control (--control-lg is pinned to 40px by
+	// TestPanelDesignTokens); the mandatory export/delete actions keep 44px,
+	// and InfoHint grows its hit area to 32px around the 16px icon.
+	touchAt := strings.Index(css, "@media (max-width: 767px), (pointer: coarse) {")
+	if touchAt < 0 {
+		t.Fatal("touch-target media block missing")
+	}
+	touch := css[touchAt:]
+	if end := strings.Index(touch[1:], "@media"); end >= 0 {
+		touch = touch[:end+1]
+	}
+	for _, want := range []string{
+		".input, select.input, textarea.input { min-height: var(--control-lg); }",
+		".info-hint { width: 32px; height: 32px; margin-left: 0; }",
+		".bulk-danger > summary,",
+		".delete-dialog .btn { min-height: 44px; }",
+	} {
+		if !strings.Contains(touch, want) {
+			t.Errorf("touch-target block lacks %q", want)
+		}
+	}
 }
 
 // TestPanelCSSFramedTextFormat — binding-правила пользователя 2026-12-08
@@ -7799,5 +8047,47 @@ func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
 		if hasClass(t, clients, marker, "mono") {
 			t.Errorf("quota number %q must not use mono", marker)
 		}
+	}
+
+	// Numeric form fields are Inter with tabular figures, never mono: check
+	// every rendered numeric control, not only the quota readouts.
+	var sb strings.Builder
+	if err := newSite(t).Render(&sb, PageSettings, i18n.LangRU, SettingsData{Base: NewBase(PageSettings, i18n.LangRU, ThemeSystem)}); err != nil {
+		t.Fatal(err)
+	}
+	settings := sb.String()
+	for name, page := range map[string]string{"clients": clients, "settings": settings} {
+		numeric := 0
+		for _, m := range classAttrRe.FindAllStringSubmatch(page, -1) {
+			if !strings.Contains(m[1], "input-numeric") {
+				continue
+			}
+			numeric++
+			if strings.Contains(m[1], "mono") {
+				t.Errorf("%s: numeric field class %q must not use mono", name, m[1])
+			}
+		}
+		if numeric == 0 {
+			t.Errorf("%s: no .input-numeric control found; the check would be vacuous", name)
+		}
+	}
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	if !strings.Contains(css, ".input-numeric { font-variant-numeric: tabular-nums; }") {
+		t.Error("numeric inputs must keep tabular figures without the mono face")
+	}
+	monoAt := strings.Index(css, ".mono, code, kbd, samp, pre, .ip, .key, .token, .config, .fingerprint {")
+	if monoAt < 0 {
+		t.Fatal("mono selector rule missing")
+	}
+	monoRule := css[monoAt:]
+	if end := strings.Index(monoRule, "}"); end >= 0 {
+		monoRule = monoRule[:end]
+	}
+	if strings.Contains(monoRule, "input-numeric") {
+		t.Error(".input-numeric must not join the mono selector")
 	}
 }

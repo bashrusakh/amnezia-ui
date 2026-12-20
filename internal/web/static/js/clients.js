@@ -24,6 +24,11 @@
   var selectVisible = document.getElementById('clients-select-visible');
   var bulkForm = document.getElementById('clients-bulk');
   var bulkActions = document.getElementById('clients-bulk-actions');
+  // The danger disclosure's summary is an action too: it must not look or
+  // behave available while nothing is selected. The state is JS-only, so the
+  // no-JS <details> keeps its native disclosure.
+  var bulkDanger = bulkActions ? bulkActions.querySelector('details.bulk-danger') : null;
+  var bulkDangerSummary = bulkDanger ? bulkDanger.querySelector('summary') : null;
   var selectedOut = document.getElementById('clients-selected');
   var exportError = document.getElementById('export-error');
   var bulkButtons = bulkForm
@@ -107,13 +112,36 @@
     selectedCount = checked;
     applyCountTpl(selectedOut, checked, checked);
     bulkButtons.forEach(function (btn) { btn.disabled = checked === 0; });
+    if (bulkDangerSummary) {
+      if (checked === 0) {
+        bulkDangerSummary.setAttribute('aria-disabled', 'true');
+        bulkDangerSummary.classList.add('is-disabled');
+      } else {
+        bulkDangerSummary.removeAttribute('aria-disabled');
+        bulkDangerSummary.classList.remove('is-disabled');
+      }
+    }
     // §6.2: the permanent bulk row stays visible; its actions are disabled
     // while nothing is selected instead of being hidden by the container.
-    if (bulkActions && checked === 0) {
-      var danger = bulkActions.querySelector('details');
-      if (danger) danger.open = false;
-    }
+    if (bulkDanger && checked === 0) bulkDanger.open = false;
   }
+
+  function bulkDangerBlocked() {
+    return !!bulkDangerSummary && attr(bulkDangerSummary, 'aria-disabled') === 'true';
+  }
+
+  // A native disclosure would still toggle on click/Enter/Space; without a
+  // selection both activation paths are cancelled and the menu stays closed.
+  on(bulkDangerSummary, 'click', function (ev) {
+    if (!bulkDangerBlocked()) return;
+    ev.preventDefault();
+    if (bulkDanger) bulkDanger.open = false;
+  });
+  on(bulkDangerSummary, 'keydown', function (ev) {
+    if (!bulkDangerBlocked()) return;
+    if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar') return;
+    ev.preventDefault();
+  });
 
   function applyFilters() {
     var q = ((search && search.value) || '').trim().toLowerCase();

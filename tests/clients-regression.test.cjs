@@ -55,8 +55,17 @@ class Element {
   removeAttribute(name) { delete this.attrs[name]; }
   hasAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name); }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
-  dispatch(type, target = this) {
-    for (const fn of this.handlers[type] || []) fn({ target, preventDefault() {} });
+  // Returns the event so callers can observe cancellation (defaultPrevented)
+  // and pass key/init data to the same listeners a browser would invoke.
+  dispatch(type, target = this, init = {}) {
+    const ev = {
+      target,
+      ...init,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+    };
+    for (const fn of this.handlers[type] || []) fn(ev);
+    return ev;
   }
   matches(selector) { return matchesSelector(this, selector); }
   closest(selector) {
@@ -562,6 +571,61 @@ test('bulk delete confirmation submits only selected IDs, once, and never on can
   if (!h.click(h.deleteButton).defaultPrevented) h.submit(h.bulkForm, h.deleteButton);
   assert.equal(h.prompts.length, 4);
   assert.deepEqual(h.submissions[1], { action: 'delete', ids: ['bob'] });
+});
+
+// The danger disclosure's summary is an action: with nothing selected it is
+// announced/styled unavailable, the native disclosure must not open on
+// click/Enter/Space (its default is canceled), and the inner submit stays
+// disabled. A selection lifts all of it; clearing it restores the state.
+test('bulk delete disclosure blocks click/Enter/Space without a selection and restores with one', () => {
+  const h = harness([record('alice'), record('bob')]);
+  const danger = h.bulkSummary.parentElement;
+  const press = (key) => h.bulkSummary.dispatch('keydown', h.bulkSummary, { key });
+
+  assert.equal(danger.open, false);
+  assert.equal(h.bulkSummary.getAttribute('aria-disabled'), 'true');
+  assert.equal(h.bulkSummary.classList.contains('is-disabled'), true);
+  assert.equal(h.deleteButton.disabled, true);
+
+  // Without a selection the summary's own click is canceled (a native
+  // disclosure would otherwise toggle) and an open menu is forced closed.
+  danger.open = true;
+  assert.equal(h.bulkSummary.dispatch('click').defaultPrevented, true);
+  assert.equal(danger.open, false);
+  assert.deepEqual(h.prompts, []);
+
+  // Only the activation keys are canceled; other keys keep their behavior.
+  for (const key of ['Enter', ' ', 'Spacebar']) {
+    assert.equal(press(key).defaultPrevented, true, `activation key ${JSON.stringify(key)}`);
+  }
+  assert.equal(press('Tab').defaultPrevented, false);
+  assert.equal(press('a').defaultPrevented, false);
+
+  // A selection lifts the state and the previous confirmation path still works.
+  h.rows[0].checkbox.checked = true;
+  h.roster.dispatch('change', h.rows[0].checkbox);
+  assert.equal(h.bulkSummary.getAttribute('aria-disabled'), null);
+  assert.equal(h.bulkSummary.classList.contains('is-disabled'), false);
+  assert.equal(h.deleteButton.disabled, false);
+  assert.equal(h.bulkSummary.dispatch('click').defaultPrevented, false, 'summary guard is inactive');
+  h.decide(false);
+  assert.equal(h.click(h.bulkSummary).defaultPrevented, true);
+  assert.deepEqual(h.prompts, ['Delete 1 selected?']);
+  assert.deepEqual(h.submissions, []);
+  h.decide(true);
+  assert.equal(h.click(h.bulkSummary).defaultPrevented, true);
+  assert.deepEqual(h.submissions, [{ action: 'delete', ids: ['alice'] }]);
+
+  // Clearing the selection closes a menu left open and disables it again.
+  danger.open = true;
+  h.rows[0].checkbox.checked = false;
+  h.roster.dispatch('change', h.rows[0].checkbox);
+  assert.equal(danger.open, false, 'deselect closes the danger disclosure');
+  assert.equal(h.bulkSummary.getAttribute('aria-disabled'), 'true');
+  assert.equal(h.bulkSummary.classList.contains('is-disabled'), true);
+  assert.equal(h.deleteButton.disabled, true);
+  assert.equal(h.bulkSummary.dispatch('click').defaultPrevented, true);
+  assert.equal(danger.open, false);
 });
 
 test('hash navigation closes only previous hash target, including back to an empty hash', () => {
