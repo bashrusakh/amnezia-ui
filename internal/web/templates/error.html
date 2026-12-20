@@ -6,13 +6,15 @@
       <span class="brand-name">{{t "app.name"}}</span>
     </div>
     <p class="error-code mono" aria-hidden="true">{{.Status}}</p>
-    {{if eq .Status 404}}
-    <h1 class="auth-title">{{t "error.404.title"}}</h1>
-    <p class="sub">{{t "error.404.text"}}</p>
-    {{else}}
-    <h1 class="auth-title">{{t "error.500.title"}}</h1>
-    <p class="sub">{{t "error.500.text"}}</p>
-    {{end}}
+    <header class="auth-head">
+      {{if eq .Status 404}}
+      <h1 class="auth-title">{{t "error.404.title"}}</h1>
+      <p class="sub">{{t "error.404.text"}}</p>
+      {{else}}
+      <h1 class="auth-title">{{t "error.500.title"}}</h1>
+      <p class="sub">{{t "error.500.text"}}</p>
+      {{end}}
+    </header>
     {{if .RestoreIncomplete}}
     <p class="callout callout-warning" role="alert">{{t "err.restore_incomplete"}}</p>
     <a class="btn btn-primary btn-block" href="/settings">{{t "nav.settings"}}</a>

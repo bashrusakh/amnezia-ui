@@ -4,8 +4,9 @@
   <p class="sub">{{t "settings.sub"}}</p>
 </header>
 
-<!-- P4: секции по намерению (учётная запись → оформление → данные →
-     резервные копии → о программе), без пяти одинаковых карточек. -->
+<!-- PR3-B: секции по намерению (оформление → учётная запись → данные →
+     резервные копии → о программе), без карточек на каждый мелкий параметр.
+     Каждая форма сохраняет свой POST-маршрут и работает без JS. -->
 <div class="settings-page">
   <div class="settings-row">
     <section class="settings-section settings-appearance" aria-labelledby="set-appearance-title">
@@ -26,7 +27,7 @@
           </form>
         </div>
         <div class="settings-block">
-          <form class="form-row" method="post" action="/settings/lang" data-submit-pending="{{t "action.pending"}}">
+          <form class="form-row settings-lang-form" method="post" action="/settings/lang" data-submit-pending="{{t "action.pending"}}">
             <label class="field">
               <span class="field-label">{{t "settings.language"}}</span>
               <select class="input" name="lang">
@@ -42,34 +43,34 @@
 
     <section class="settings-section settings-account" aria-labelledby="set-account-title">
       <div class="section-head">
-        <div>
-          <h2 class="section-title" id="set-account-title">{{t "settings.section.account"}}</h2>
-          <p class="section-desc">{{t "settings.current_user"}}: <span class="mono">{{if .Username}}{{.Username}}{{else}}—{{end}}</span></p>
-        </div>
+        <h2 class="section-title" id="set-account-title">{{t "settings.section.account"}}</h2>
       </div>
-      <details class="settings-disclosure" id="settings-password"{{if .Errors}} open{{end}}>
-      <summary>{{t "settings.password_open"}}</summary>
-      <form class="form" method="post" action="/settings/password" data-submit-pending="{{t "action.pending"}}">
-        {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-        <div class="form-grid settings-fields">
-          <label class="field">
-            <span class="field-label">{{t "field.current_password"}}</span>
-            <input class="input" type="password" name="current_password" autocomplete="current-password" required{{if fieldError .Errors "current_password"}} aria-invalid="true" aria-describedby="err-current-password"{{end}}>
-            {{with fieldError .Errors "current_password"}}<span class="field-error" id="err-current-password">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "field.new_password"}}</span>
-            <input class="input" type="password" name="new_password" autocomplete="new-password" required{{if fieldError .Errors "new_password"}} aria-invalid="true" aria-describedby="err-new-password"{{end}}>
-            {{with fieldError .Errors "new_password"}}<span class="field-error" id="err-new-password">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "field.confirm_password"}}</span>
-            <input class="input" type="password" name="confirm_password" autocomplete="new-password" required{{if fieldError .Errors "confirm_password"}} aria-invalid="true" aria-describedby="err-confirm-password"{{end}}>
-            {{with fieldError .Errors "confirm_password"}}<span class="field-error" id="err-confirm-password">{{.}}</span>{{end}}
-          </label>
-        </div>
-        <button class="btn btn-primary" type="submit">{{t "settings.password_submit"}}</button>
-      </form>
+      <details class="settings-disclosure settings-password" id="settings-password"{{if .Errors}} open{{end}}>
+        <summary class="settings-password-summary">
+          <span>{{t "settings.current_user"}}: <span class="mono">{{if .Username}}{{.Username}}{{else}}—{{end}}</span></span>
+          <span class="settings-password-open">{{t "settings.password_change"}}</span>
+        </summary>
+        <form class="form" method="post" action="/settings/password" data-submit-pending="{{t "action.pending"}}">
+          {{with fieldError .Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+          <div class="form-grid settings-fields">
+            <label class="field">
+              <span class="field-label">{{t "field.current_password"}}</span>
+              <input class="input" type="password" name="current_password" autocomplete="current-password" required{{if fieldError .Errors "current_password"}} aria-invalid="true" aria-describedby="err-current-password"{{end}}>
+              {{with fieldError .Errors "current_password"}}<span class="field-error" id="err-current-password">{{.}}</span>{{end}}
+            </label>
+            <label class="field">
+              <span class="field-label">{{t "field.new_password"}}</span>
+              <input class="input" type="password" name="new_password" autocomplete="new-password" required{{if fieldError .Errors "new_password"}} aria-invalid="true" aria-describedby="err-new-password"{{end}}>
+              {{with fieldError .Errors "new_password"}}<span class="field-error" id="err-new-password">{{.}}</span>{{end}}
+            </label>
+            <label class="field">
+              <span class="field-label">{{t "field.confirm_password"}}</span>
+              <input class="input" type="password" name="confirm_password" autocomplete="new-password" required{{if fieldError .Errors "confirm_password"}} aria-invalid="true" aria-describedby="err-confirm-password"{{end}}>
+              {{with fieldError .Errors "confirm_password"}}<span class="field-error" id="err-confirm-password">{{.}}</span>{{end}}
+            </label>
+          </div>
+          <button class="btn btn-primary" type="submit">{{t "settings.password_submit"}}</button>
+        </form>
       </details>
     </section>
   </div>
@@ -82,73 +83,103 @@
       {{with fieldError .Monitoring.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
       <div class="form-grid settings-fields">
-        <label class="field">
-          <span class="field-label">{{t "settings.mon.online_label"}}</span>
-          <span class="input-unit">
-            <input class="input mono" type="text" inputmode="numeric" name="online_threshold_seconds" value="{{.Monitoring.OnlineThresholdSeconds}}" autocomplete="off" required{{if fieldError .Monitoring.Errors "online_threshold_seconds"}} aria-invalid="true" aria-describedby="err-mon-online"{{end}}>
-            <span class="input-unit-tag">{{t "settings.mon.unit_seconds"}}</span>
-          </span>
-          <span class="field-hint">{{t "settings.mon_online_hint"}} {{t "settings.mon_range" 5 86400 180}}</span>
-          {{with fieldError .Monitoring.Errors "online_threshold_seconds"}}<span class="field-error" id="err-mon-online">{{.}}</span>{{end}}
-        </label>
+        <div class="field">
+          <div class="field-label-row">
+            <label class="field-label" for="mon-online-threshold">{{t "settings.mon.online_label"}}</label>
+            <button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "settings.mon.online_label"}}" aria-describedby="hint-mon-online"></button>
+          </div>
+          <div class="field-control">
+            <span class="input-unit">
+              <input class="input input-numeric" type="text" inputmode="numeric" id="mon-online-threshold" name="online_threshold_seconds" value="{{.Monitoring.OnlineThresholdSeconds}}" autocomplete="off" required aria-describedby="hint-mon-online{{if fieldError .Monitoring.Errors "online_threshold_seconds"}} err-mon-online{{end}}"{{if fieldError .Monitoring.Errors "online_threshold_seconds"}} aria-invalid="true"{{end}}>
+              <span class="input-unit-tag">{{t "settings.mon.unit_seconds"}}</span>
+            </span>
+            <span class="field-hint" id="hint-mon-online">{{t "settings.mon_online_hint"}} {{t "settings.mon_range" 5 86400 180}}</span>
+            {{with fieldError .Monitoring.Errors "online_threshold_seconds"}}<span class="field-error" id="err-mon-online">{{.}}</span>{{end}}
+          </div>
+        </div>
       </div>
 
       <fieldset class="form-group">
         <legend class="group-legend">{{t "settings.mon.legend_data"}}</legend>
         <div class="form-grid settings-fields">
-          <label class="field">
-            <span class="field-label">{{t "settings.mon.metrics_ret_label"}}</span>
-            <span class="input-unit">
-              <input class="input mono" type="text" inputmode="numeric" name="metrics_retention_hours" value="{{.Monitoring.MetricsRetentionHours}}" autocomplete="off" required{{if fieldError .Monitoring.Errors "metrics_retention_hours"}} aria-invalid="true" aria-describedby="err-mon-metrics-ret"{{end}}>
-              <span class="input-unit-tag">{{t "settings.mon.unit_hours"}}</span>
-            </span>
-            <span class="field-hint">{{t "settings.mon.hours_human"}} {{t "settings.mon_range" 1 2160 24}}</span>
-            {{with fieldError .Monitoring.Errors "metrics_retention_hours"}}<span class="field-error" id="err-mon-metrics-ret">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "settings.mon.points_label"}}</span>
-            <span class="input-unit">
-              <input class="input mono" type="text" inputmode="numeric" name="metrics_max_points" value="{{.Monitoring.MetricsMaxPoints}}" autocomplete="off" required{{if fieldError .Monitoring.Errors "metrics_max_points"}} aria-invalid="true" aria-describedby="err-mon-metrics-points"{{end}}>
-              <span class="input-unit-tag">{{t "settings.mon.unit_points"}}</span>
-            </span>
-            <span class="field-hint">{{t "settings.mon.points_hint"}} {{t "settings.mon_range" 60 500000 50000}}</span>
-            {{with fieldError .Monitoring.Errors "metrics_max_points"}}<span class="field-error" id="err-mon-metrics-points">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "settings.mon.events_ret_label"}}</span>
-            <span class="input-unit">
-              <input class="input mono" type="text" inputmode="numeric" name="events_retention_hours" value="{{.Monitoring.EventsRetentionHours}}" autocomplete="off" required{{if fieldError .Monitoring.Errors "events_retention_hours"}} aria-invalid="true" aria-describedby="err-mon-events-ret"{{end}}>
-              <span class="input-unit-tag">{{t "settings.mon.unit_hours"}}</span>
-            </span>
-            <span class="field-hint">{{t "settings.mon.hours_human"}} {{t "settings.mon_range" 1 8760 720}}</span>
-            {{with fieldError .Monitoring.Errors "events_retention_hours"}}<span class="field-error" id="err-mon-events-ret">{{.}}</span>{{end}}
-          </label>
-          <label class="field">
-            <span class="field-label">{{t "settings.mon.events_max_label"}}</span>
-            <span class="input-unit">
-              <input class="input mono" type="text" inputmode="numeric" name="events_max_items" value="{{.Monitoring.EventsMaxItems}}" autocomplete="off" required{{if fieldError .Monitoring.Errors "events_max_items"}} aria-invalid="true" aria-describedby="err-mon-events-max"{{end}}>
-              <span class="input-unit-tag">{{t "settings.mon.unit_items"}}</span>
-            </span>
-            <span class="field-hint">{{t "settings.mon.items_hint"}} {{t "settings.mon_range" 100 200000 5000}}</span>
-            {{with fieldError .Monitoring.Errors "events_max_items"}}<span class="field-error" id="err-mon-events-max">{{.}}</span>{{end}}
-          </label>
+          <div class="field">
+            <div class="field-label-row">
+              <label class="field-label" for="mon-metrics-retention">{{t "settings.mon.metrics_ret_label"}}</label>
+              <button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "settings.mon.metrics_ret_label"}}" aria-describedby="hint-mon-metrics-ret"></button>
+            </div>
+            <div class="field-control">
+              <span class="input-unit">
+                <input class="input input-numeric" type="text" inputmode="numeric" id="mon-metrics-retention" name="metrics_retention_hours" value="{{.Monitoring.MetricsRetentionHours}}" autocomplete="off" required aria-describedby="hint-mon-metrics-ret{{if fieldError .Monitoring.Errors "metrics_retention_hours"}} err-mon-metrics-ret{{end}}"{{if fieldError .Monitoring.Errors "metrics_retention_hours"}} aria-invalid="true"{{end}}>
+                <span class="input-unit-tag">{{t "settings.mon.unit_hours"}}</span>
+              </span>
+              <span class="field-hint" id="hint-mon-metrics-ret">{{t "settings.mon.hours_human"}} {{t "settings.mon_range" 1 2160 24}}</span>
+              {{with fieldError .Monitoring.Errors "metrics_retention_hours"}}<span class="field-error" id="err-mon-metrics-ret">{{.}}</span>{{end}}
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
+              <label class="field-label" for="mon-metrics-points">{{t "settings.mon.points_label"}}</label>
+              <button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "settings.mon.points_label"}}" aria-describedby="hint-mon-metrics-points"></button>
+            </div>
+            <div class="field-control">
+              <span class="input-unit">
+                <input class="input input-numeric" type="text" inputmode="numeric" id="mon-metrics-points" name="metrics_max_points" value="{{.Monitoring.MetricsMaxPoints}}" autocomplete="off" required aria-describedby="hint-mon-metrics-points{{if fieldError .Monitoring.Errors "metrics_max_points"}} err-mon-metrics-points{{end}}"{{if fieldError .Monitoring.Errors "metrics_max_points"}} aria-invalid="true"{{end}}>
+                <span class="input-unit-tag">{{t "settings.mon.unit_points"}}</span>
+              </span>
+              <span class="field-hint" id="hint-mon-metrics-points">{{t "settings.mon.points_hint"}} {{t "settings.mon_range" 60 500000 50000}}</span>
+              {{with fieldError .Monitoring.Errors "metrics_max_points"}}<span class="field-error" id="err-mon-metrics-points">{{.}}</span>{{end}}
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
+              <label class="field-label" for="mon-events-retention">{{t "settings.mon.events_ret_label"}}</label>
+              <button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "settings.mon.events_ret_label"}}" aria-describedby="hint-mon-events-ret"></button>
+            </div>
+            <div class="field-control">
+              <span class="input-unit">
+                <input class="input input-numeric" type="text" inputmode="numeric" id="mon-events-retention" name="events_retention_hours" value="{{.Monitoring.EventsRetentionHours}}" autocomplete="off" required aria-describedby="hint-mon-events-ret{{if fieldError .Monitoring.Errors "events_retention_hours"}} err-mon-events-ret{{end}}"{{if fieldError .Monitoring.Errors "events_retention_hours"}} aria-invalid="true"{{end}}>
+                <span class="input-unit-tag">{{t "settings.mon.unit_hours"}}</span>
+              </span>
+              <span class="field-hint" id="hint-mon-events-ret">{{t "settings.mon.hours_human"}} {{t "settings.mon_range" 1 8760 720}}</span>
+              {{with fieldError .Monitoring.Errors "events_retention_hours"}}<span class="field-error" id="err-mon-events-ret">{{.}}</span>{{end}}
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label-row">
+              <label class="field-label" for="mon-events-max">{{t "settings.mon.events_max_label"}}</label>
+              <button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "settings.mon.events_max_label"}}" aria-describedby="hint-mon-events-max"></button>
+            </div>
+            <div class="field-control">
+              <span class="input-unit">
+                <input class="input input-numeric" type="text" inputmode="numeric" id="mon-events-max" name="events_max_items" value="{{.Monitoring.EventsMaxItems}}" autocomplete="off" required aria-describedby="hint-mon-events-max{{if fieldError .Monitoring.Errors "events_max_items"}} err-mon-events-max{{end}}"{{if fieldError .Monitoring.Errors "events_max_items"}} aria-invalid="true"{{end}}>
+                <span class="input-unit-tag">{{t "settings.mon.unit_items"}}</span>
+              </span>
+              <span class="field-hint" id="hint-mon-events-max">{{t "settings.mon.items_hint"}} {{t "settings.mon_range" 100 200000 5000}}</span>
+              {{with fieldError .Monitoring.Errors "events_max_items"}}<span class="field-error" id="err-mon-events-max">{{.}}</span>{{end}}
+            </div>
+          </div>
         </div>
-        <p class="state-note">{{t "settings.mon.retention_note"}}</p>
       </fieldset>
 
-      <button class="btn btn-primary" type="submit">{{t "action.save"}}</button>
+      <p class="state-note">{{t "settings.mon.retention_note"}}</p>
+      <div class="form-actions settings-apply">
+        <button class="btn btn-primary" type="submit">{{t "action.save"}}</button>
+      </div>
     </form>
   </section>
 
   <section class="settings-section settings-span settings-backup" aria-labelledby="set-backup-title">
     <div class="section-head">
       <h2 class="section-title" id="set-backup-title">{{t "settings.section.backup"}}</h2>
+    </div>
+    <p class="callout callout-warning settings-backup-warning">{{t "settings.backup_download_hint"}}</p>
+    <div class="settings-backup-actions">
       <a class="btn btn-secondary" href="{{.Backup.DownloadPath}}">{{t "settings.backup_download"}}</a>
     </div>
-    <p class="field-hint">{{t "settings.backup_download_hint"}}</p>
   </section>
 
-  <!-- P4: восстановление — отдельная опасная зона с явным последствием. -->
+  <!-- PR3-B: восстановление — отдельная опасная зона с явным последствием;
+       рамка danger остаётся видимой, пока внутри нет обрамлённой ошибки. -->
   <section class="danger-zone settings-section settings-span settings-restore" aria-labelledby="set-restore-title">
     <div class="section-head">
       <div>
@@ -160,16 +191,18 @@
     <summary>{{t "settings.restore_open"}}</summary>
     <form class="form" method="post" action="/settings/restore" enctype="multipart/form-data" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Backup.Restore.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
-      <label class="field">
-        <span class="field-label">{{t "settings.backup_file"}}</span>
-        <input class="input" type="file" name="file" accept=".zip,application/zip" required>
-      </label>
       <label class="ack-row">
         <input type="checkbox" name="confirm" value="restore">
         <span>{{t "settings.backup_confirm"}}</span>
       </label>
       <p class="field-hint">{{t "settings.restore_detail"}}</p>
-      <button class="btn btn-destructive" type="submit">{{t "settings.backup_restore"}}</button>
+      <div class="settings-restore-row">
+        <label class="field">
+          <span class="field-label">{{t "settings.backup_file"}}</span>
+          <input class="input" type="file" name="file" accept=".zip,application/zip" required>
+        </label>
+        <button class="btn btn-destructive" type="submit">{{t "settings.backup_restore"}}</button>
+      </div>
     </form>
     </details>
   </section>

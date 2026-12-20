@@ -40,6 +40,16 @@
     return text + label(to);
   }
 
+  // Aria summary of a chart: the same range text and zone label as the visible
+  // range, written to aria-label. The element carries its template in data-aria;
+  // callers pass either the server ISO attributes or freshly polled dates.
+  function ariaRange(el, from, to) {
+    if (!el || !el.setAttribute) return;
+    var tpl = attr(el, 'data-aria');
+    if (!tpl || !from || !to) return;
+    el.setAttribute('aria-label', range(from, to, tpl));
+  }
+
   function parse(value) {
     if (!value) return null;
     var d = new Date(value);
@@ -79,6 +89,9 @@
       var hint = attr(el, 'data-local-hint');
       if (hint) el.title = hint;
     });
+    all(root, '[data-clock-aria-range]').forEach(function (el) {
+      ariaRange(el, parse(attr(el, 'data-range-from')), parse(attr(el, 'data-range-to')));
+    });
     all(root, '[data-clock-title-at]').forEach(function (el) {
       var d = parse(attr(el, 'data-clock-title-at'));
       if (!d) return;
@@ -89,7 +102,8 @@
   }
 
   window.PanelClock = {
-    zone: zone, hm: hm, hms: hms, stamp: stamp, range: range, localize: localize
+    zone: zone, hm: hm, hms: hms, stamp: stamp, range: range, ariaRange: ariaRange,
+    localize: localize
   };
 
   localize(document);

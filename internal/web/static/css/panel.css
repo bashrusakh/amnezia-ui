@@ -1,7 +1,9 @@
-/* AmneziaWG panel — собственный CSS (ТЗ §2.2, §9.2/§9.3).
-   Палитра §9.2 — точные hex; направление — спокойная операторская консоль:
-   факт → интерпретация → действие, волосяные границы, без теней и
-   card-on-card. Палитра, шрифты и темы остаются без изменений. */
+/* AmneziaWG panel — собственный CSS.
+   Дизайн-слой: цвет, типографика и геометрия живут в одном блоке токенов
+   вверху файла; правила ниже ссылаются только на токены. Светлая тема —
+   дефолт, тёмная изолирована, system следует prefers-color-scheme.
+   Направление: спокойная операторская консоль DeskForge-языка (вариант A) —
+   плоские поверхности, волосяные границы, шкала 24/16/14/13. */
 
 /* ---------- Локальные шрифты (ТЗ §9.2/§2.3: без CDN) ---------- */
 @font-face {
@@ -19,96 +21,174 @@
   font-display: swap;
 }
 
-/* ---------- Токены: светлая тема (дефолт каталога) ---------- */
+/* ============================================================
+   Design tokens (single source)
+   Light is the default. The dark theme is isolated in two twin
+   blocks ([data-theme='dark'] and the system media query), so a
+   rollback is one removal. Rules below use tokens only; the type
+   scale is 24 / 16 / 14 / 13.
+   ============================================================ */
+
+/* ---------- Tokens: light theme ---------- */
 :root,
 [data-theme='light'] {
-  --bg: #f5f7fb;
-  --surface-2: #eef3f8;
+  color-scheme: light;
+
+  /* Type scale: page / section / body / secondary. */
+  --type-page: 24px;
+  --type-section: 16px;
+  --type-body: 14px;
+  --type-sm: 13px;
+  --type-xs: var(--type-sm); /* smallest step is 13; alias kept for consumers */
+  --type-metric: 24px;
+
+  /* Color (contract §4). */
+  --bg: #edf2f8;
   --surface: #ffffff;
-  --border: #d9e2ec;
+  --surface-2: #f3f6fb;
+  --border: #d5dfeb;
   --text: #111827;
-  --text-2: #64748b;
+  --text-2: #566479;
   --accent: #2563eb;
-  --accent-hover: #1d4ed8; /* производный от #2563eb для hover (не в палитре §9.2) */
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--text));
+  --accent-soft: #dbeafe;
   --on-accent: #ffffff;
-  /* Текстовые/обводочные варианты акцента: в светлой теме — сам accent. */
+  /* Текстовые/обводочные варианты акцента и заливка primary/pressed. */
   --accent-text: var(--accent);
-  /* Заливка primary/pressed: в светлой теме — сам accent. */
   --accent-fill: var(--accent);
   --accent-fill-hover: var(--accent-hover);
-  color-scheme: light;
+  /* Семантика: чернила и мягкие подложки (макет, проверено AA). */
+  --ok: #047857;
+  --ok-soft: #d9f5e8;
+  --warn: #a35a00;
+  --warn-soft: #fdf0d0;
+  --err: #b42323;
+  --err-soft: #fde4e4;
+  --neutral: #475569;
+  --neutral-soft: #e6ecf3;
+  --tooltip-bg: var(--text);
+  --tooltip-text: var(--surface);
+  --overlay: rgb(0 0 0 / 55%);
+  --focus-ring: var(--accent);
+  --gradient-primary: linear-gradient(
+    135deg,
+    var(--accent) 0%,
+    color-mix(in srgb, var(--accent) 55%, var(--text-2)) 100%
+  );
 }
 
-/* ---------- Токены: тёмная тема (ТЗ §9.2, точные hex) ---------- */
+/* ---------- Tokens: dark theme (isolated block) ---------- */
 [data-theme='dark'] {
-  --bg: #0a0a0f;
-  --surface-2: #12121a;
-  --surface: #1e1e2a;
-  --border: #2a2a3a;
-  --text: #c8c8d0;
-  --text-2: #a0a0b0;
-  --accent: #6366f1;
-  --accent-hover: #7c7ff7;
-  --on-accent: #ffffff;
-  /* AA: #6366f1 на #1e1e2a даёт 3.69:1 — ссылки/вторичные кнопки
-     берут более светлый accent-hover; заливки — затемнённый mix,
-     чтобы белый текст дотягивал до AA (контраст 5.4:1). */
-  --accent-text: var(--accent-hover);
-  --accent-fill: color-mix(in srgb, var(--accent) 88%, var(--bg));
-  --accent-fill-hover: color-mix(in srgb, var(--accent) 94%, var(--bg));
   color-scheme: dark;
+
+  --bg: #0b1020;
+  --surface: #111a2c;
+  --surface-2: #18243a;
+  --border: #2c3d58;
+  --text: #e6ecf5;
+  --text-2: #9fb0c8;
+  --accent: #60a5fa;
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--text));
+  --accent-soft: #16294a;
+  --on-accent: #0b1020;
+  --accent-text: var(--accent);
+  --accent-fill: var(--accent);
+  --accent-fill-hover: var(--accent-hover);
+  --ok: #4ade80;
+  --ok-soft: #10301f;
+  --warn: #fbbf24;
+  --warn-soft: #3a2a08;
+  --err: #f87171;
+  --err-soft: #3b1416;
+  --neutral: #b6c3d6;
+  --neutral-soft: #1f2d46;
+  --tooltip-bg: var(--surface-2);
+  --tooltip-text: var(--text);
+  --overlay: rgb(0 0 0 / 65%);
+  --gradient-primary: linear-gradient(
+    135deg,
+    var(--accent) 0%,
+    color-mix(in srgb, var(--accent) 55%, var(--text)) 100%
+  );
 }
 
-/* ---------- System: без JS, через prefers-color-scheme ---------- */
+/* ---------- Tokens: system theme without JS ---------- */
 @media (prefers-color-scheme: dark) {
   [data-theme='system'] {
-    --bg: #0a0a0f;
-    --surface-2: #12121a;
-    --surface: #1e1e2a;
-    --border: #2a2a3a;
-    --text: #c8c8d0;
-    --text-2: #a0a0b0;
-    --accent: #6366f1;
-    --accent-hover: #7c7ff7;
-    --on-accent: #ffffff;
-    --accent-text: var(--accent-hover);
-    --accent-fill: color-mix(in srgb, var(--accent) 88%, var(--bg));
-    --accent-fill-hover: color-mix(in srgb, var(--accent) 94%, var(--bg));
     color-scheme: dark;
+
+    --bg: #0b1020;
+    --surface: #111a2c;
+    --surface-2: #18243a;
+    --border: #2c3d58;
+    --text: #e6ecf5;
+    --text-2: #9fb0c8;
+    --accent: #60a5fa;
+    --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--text));
+    --accent-soft: #16294a;
+    --on-accent: #0b1020;
+    --accent-text: var(--accent);
+    --accent-fill: var(--accent);
+    --accent-fill-hover: var(--accent-hover);
+    --ok: #4ade80;
+    --ok-soft: #10301f;
+    --warn: #fbbf24;
+    --warn-soft: #3a2a08;
+    --err: #f87171;
+    --err-soft: #3b1416;
+    --neutral: #b6c3d6;
+    --neutral-soft: #1f2d46;
+    --tooltip-bg: var(--surface-2);
+    --tooltip-text: var(--text);
+    --overlay: rgb(0 0 0 / 65%);
+    --gradient-primary: linear-gradient(
+      135deg,
+      var(--accent) 0%,
+      color-mix(in srgb, var(--accent) 55%, var(--text)) 100%
+    );
   }
 }
 
-/* ---------- Общие значения ---------- */
+/* ---------- Общие значения: шрифты, радиусы, геометрия, отступы ---------- */
 :root {
-  --gradient-primary: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  --ok: #10b981;
-  --warn: #f59e0b;
-  --err: #ef4444;
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
+  /* UIC-02: controls 24 / 32 / 40, icon 16, control radius 10. */
+  --control-sm: 24px;
+  --control-md: 32px;
+  --control-lg: 40px;
+  --control-icon: 16px;
+  --control-radius: 10px;
+  /* Spacing scale 4 / 8 / 12 / 16 / 24. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --table-row: 44px;
   --sidebar-w: 240px;
-  --content-max: 1180px;
+  --content-max: 1240px;
   --transition: 120ms ease;
 }
 
 /* ---------- База ---------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { font-size: 13px; -webkit-text-size-adjust: 100%; }
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 1rem;
+  font-size: var(--type-body);
   line-height: 1.5;
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
-h1 { font-size: 20px; font-weight: 600; line-height: 1.2; margin: 0; letter-spacing: -0.015em; }
-h2 { font-size: 1rem; font-weight: 600; line-height: 1.35; margin: 0; }
-h3 { font-size: 0.9375rem; font-weight: 600; line-height: 1.4; margin: 0; }
+h1 { font-size: var(--type-page); font-weight: 600; line-height: 1.25; margin: 0; letter-spacing: -0.015em; }
+h2 { font-size: var(--type-section); font-weight: 600; line-height: 1.35; margin: 0; }
+h3 { font-size: var(--type-body); font-weight: 600; line-height: 1.4; margin: 0; }
 p { margin: 0; }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { color: var(--accent-hover); text-decoration: underline; }
@@ -116,10 +196,10 @@ img, svg { display: block; }
 button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .btn-primary:focus-visible,
 .seg-btn[aria-pressed='true']:focus-visible {
-  outline-color: var(--on-accent);
+  outline-color: var(--text);
   box-shadow: 0 0 0 2px var(--accent);
 }
 
@@ -142,13 +222,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .skip-link:focus { left: 8px; top: 8px; }
 
-/* Технические значения — JetBrains Mono (ТЗ §9.2): IP, порты, ключи,
-   конфигурации, токены, версии. Числа интерфейса — Inter с tabular-nums. */
+/* Технические значения — JetBrains Mono: IP, порты, ключи, конфигурации,
+   токены, версии, диагностика. Числа интерфейса — Inter с tabular-nums. */
 .mono, code, kbd, samp, pre, .ip, .key, .token, .config, .fingerprint {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
 }
-.mono, code, .ip, .key, .token, .config, .fingerprint { font-size: max(12px, 0.92em); }
+.mono, code, .ip, .key, .token, .config, .fingerprint { font-size: 1em; }
 .num, .stat-value, .metric-value, .fact-value { font-variant-numeric: tabular-nums; }
 .code-line {
   display: block;
@@ -158,7 +238,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: max(12px, 0.75rem);
+  font-size: var(--type-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -195,11 +275,11 @@ body.is-minimal .app { grid-template-columns: minmax(0, 1fr); }
 .brand-mark {
   width: 30px; height: 30px; border-radius: 8px;
   background: var(--gradient-primary);
-  color: #fff; display: grid; place-items: center;
-  font-size: 0.8125rem; font-weight: 700; flex: none;
+  color: var(--on-accent); display: grid; place-items: center;
+  font-size: var(--type-sm); font-weight: 700; flex: none;
 }
 .brand-name {
-  font-size: 0.9375rem; font-weight: 600;
+  font-size: var(--type-body); font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   min-width: 0;
 }
@@ -221,7 +301,7 @@ body.is-minimal .app { grid-template-columns: minmax(0, 1fr); }
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   color: var(--text-2);
-  font-size: 0.875rem;
+  font-size: var(--type-body);
   line-height: 1.35;
   transition: background var(--transition), color var(--transition);
 }
@@ -248,7 +328,7 @@ body.is-minimal .app { grid-template-columns: minmax(0, 1fr); }
 .app-foot form { margin: 0; }
 .app-foot .btn { padding-left: 8px; padding-right: 8px; }
 .who {
-  color: var(--text-2); font-size: 0.8125rem;
+  color: var(--text-2); font-size: var(--type-sm);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   min-width: 0;
 }
@@ -282,7 +362,7 @@ body.is-minimal .page-container {
 .sub, .page-lede {
   grid-column: 1;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--type-sm);
   line-height: 1.45;
   max-width: 68ch;
 }
@@ -293,7 +373,7 @@ body.is-minimal .page-container {
 }
 .stub-note, .state-note {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--type-sm);
   border-left: 2px solid var(--border);
   padding-left: 8px;
 }
@@ -303,8 +383,8 @@ body.is-minimal .page-container {
   display: flex; align-items: flex-start; justify-content: space-between;
   flex-wrap: wrap; gap: 2px 10px;
 }
-.section-title { font-size: 1rem; font-weight: 600; margin: 0; }
-.section-desc { color: var(--text-2); font-size: 11px; }
+.section-title { font-size: var(--type-section); font-weight: 600; margin: 0; }
+.section-desc { color: var(--text-2); font-size: var(--type-sm); }
 
 .panel, .card {
   background: var(--surface);
@@ -312,9 +392,9 @@ body.is-minimal .page-container {
   border-radius: var(--radius-md);
   padding: 12px 14px;
 }
-.card-title { margin-bottom: 8px; font-size: 1rem; font-weight: 600; }
-.empty { color: var(--text-2); font-size: 11px; }
-.hint { color: var(--text-2); font-size: 11px; margin-top: 8px; }
+.card-title { margin-bottom: 8px; font-size: var(--type-section); font-weight: 600; }
+.empty { color: var(--text-2); font-size: var(--type-sm); }
+.hint { color: var(--text-2); font-size: var(--type-sm); margin-top: 8px; }
 
 .grid { display: grid; gap: 14px; }
 .grid-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
@@ -322,9 +402,9 @@ body.is-minimal .page-container {
 .grid-settings { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 
 .stat { display: flex; flex-direction: column; gap: 6px; padding: 16px; }
-.stat-label { color: var(--text-2); font-size: 0.8125rem; }
-.stat-value { font-size: 1.0625rem; font-weight: 600; line-height: 1.35; word-break: break-word; }
-.stat-sub { color: var(--text-2); font-size: 0.8125rem; }
+.stat-label { color: var(--text-2); font-size: var(--type-sm); }
+.stat-value { font-size: var(--type-section); font-weight: 600; line-height: 1.35; word-break: break-word; }
+.stat-sub { color: var(--text-2); font-size: var(--type-sm); }
 
 /* ---------- Факты, метрики, состояния ---------- */
 .fact-strip {
@@ -337,28 +417,31 @@ body.is-minimal .page-container {
   overflow: hidden;
 }
 .fact { background: var(--surface); padding: 10px 12px; min-width: 0; }
-.fact-label { color: var(--text-2); font-size: 10px; line-height: 1.3; }
-.fact-value { font-size: 0.9375rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.fact-label { color: var(--text-2); font-size: var(--type-sm); line-height: 1.3; }
+.fact-value { font-size: var(--type-body); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .metric-value {
-  font-size: 1.5rem; font-weight: 600; line-height: 1.15;
+  font-size: var(--type-metric); font-weight: 600; line-height: 1.15;
   letter-spacing: -0.01em; overflow-wrap: anywhere;
 }
 
 .status {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 6px;
   color: var(--text);
-  font-size: 11px; font-weight: 550; line-height: 1.3;
+  font-size: var(--type-sm); font-weight: 550; line-height: 1.3;
 }
+/* Status is a dot plus text (contract §5): the label carries the meaning. */
 .status::before {
   content: '';
-  width: 6px; height: 6px; border-radius: 50%;
+  width: 8px; height: 8px; border-radius: 50%;
   background: var(--text-2);
   flex: none;
 }
 .status-ok::before { background: var(--ok); }
 .status-enabled::before { background: var(--ok); }
 .status-degraded::before { background: var(--warn); }
+.status-warn::before { background: var(--warn); }
+.status-error::before { background: var(--err); }
 .status-unknown::before { background: var(--text-2); }
 .status-absent::before { background: var(--text-2); }
 .status-stale::before { background: var(--warn); }
@@ -377,24 +460,28 @@ body.is-minimal .page-container {
    иначе такие узлы уходят из скролл-области и растягивают всю страницу
    (длинная строка клиента). Скролл таблицы и фокус-контур сохраняются. */
 .mon-table-wrap { position: relative; }
-.table, .data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.table, .data-table { width: 100%; border-collapse: collapse; font-size: var(--type-body); }
 .table th, .table td,
 .data-table th, .data-table td {
   text-align: left;
-  padding: 6px 8px;
+  padding: 0 var(--space-2);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  vertical-align: middle;
 }
 .table th, .data-table th {
   color: var(--text-2);
-  font-size: 12px; font-weight: 600;
+  height: 36px;
+  font-size: var(--type-sm); font-weight: 600;
   text-transform: none; letter-spacing: normal;
 }
+/* Operational row density (UIC-02): 44px; the Clients roster keeps its cap. */
+.table td, .data-table td { height: var(--table-row); }
 .table tbody tr:hover, .data-table tbody tr:hover { background: var(--surface-2); }
 .table tbody tr:last-child td, .data-table tbody tr:last-child td { border-bottom: none; }
 .table .num, .data-table .num, .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table .empty, .data-table .empty {
-  text-align: center; color: var(--text-2); padding: 16px 10px;
+  text-align: center; color: var(--text-2); padding: var(--space-4) var(--space-2);
 }
 
 /* ---------- События ---------- */
@@ -403,42 +490,45 @@ body.is-minimal .page-container {
   display: flex; gap: 8px; align-items: baseline;
   padding: 5px 0;
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--type-sm);
 }
 .event:last-child { border-bottom: none; }
-.event-time { color: var(--text-2); flex: none; font-size: 10px; }
+.event-time { color: var(--text-2); flex: none; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 
 /* ---------- Бейджи ---------- */
 .badge {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px; font-weight: 550;
+  font-size: var(--type-sm); font-weight: 550;
   border: 1px solid transparent;
   line-height: 1.5;
 }
-.badge-ok { color: var(--text); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.badge-warn { color: var(--text); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-.badge-err { color: var(--text); border-color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.badge-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); background: var(--ok-soft); }
+.badge-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: var(--warn-soft); }
+.badge-err { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--border)); background: var(--err-soft); }
 .badge-off {
-  color: var(--text);
+  color: var(--neutral);
   border-color: var(--border);
-  background: color-mix(in srgb, var(--border) 35%, transparent);
+  background: var(--neutral-soft);
 }
 
-/* ---------- Кнопки ---------- */
+/* ---------- Кнопки: primary / default / ghost / danger ----------
+   Размеры UIC-02: 24 (плотные действия), 32 (формы/панель), 40 (вход/тач). */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 6px 11px;
-  border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--control-radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px; font-weight: 550;
+  font-size: var(--type-body); font-weight: 550;
   line-height: 1.25;
   cursor: pointer;
   transition: background var(--transition), border-color var(--transition), color var(--transition);
 }
+.btn .ic { width: var(--control-icon); height: var(--control-icon); }
 .btn:not(:disabled):hover { background: var(--surface-2); text-decoration: none; }
 .btn-primary {
   background: var(--accent-fill);
@@ -449,22 +539,23 @@ body.is-minimal .page-container {
 .btn-secondary { border-color: var(--accent-text); color: var(--accent-text); background: transparent; }
 .btn-secondary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--text-2); }
-.btn-ghost:not(:disabled):hover { background: var(--surface); color: var(--text); }
+.btn-ghost:not(:disabled):hover { background: var(--surface-2); color: var(--text); }
 .btn-destructive, .btn-danger {
-  border-color: color-mix(in srgb, var(--err) 55%, var(--border));
-  color: var(--text);
+  border-color: var(--err);
+  color: var(--err);
   background: transparent;
 }
 .btn-destructive:not(:disabled):hover, .btn-danger:not(:disabled):hover {
-  background: color-mix(in srgb, var(--err) 10%, transparent);
-  color: var(--text);
+  background: var(--err-soft);
+  color: var(--err);
 }
-.btn-sm { min-height: 24px; padding: 3px 8px; font-size: 11px; }
+.btn-sm { min-height: var(--control-sm); padding: 0 var(--space-2); font-size: var(--type-sm); }
+.btn-lg { min-height: var(--control-lg); padding: 0 var(--space-4); }
 .flash-close {
-  min-width: 24px; min-height: 24px;
+  min-width: var(--control-sm); min-height: var(--control-sm);
   display: inline-flex; align-items: center; justify-content: center;
 }
-.btn-block { width: 100%; margin-top: 4px; }
+.btn-block { width: 100%; margin-top: var(--space-1); }
 /* N1: отключённая кнопка видимо недоступна, hover не перекрашивает фон. */
 .btn:disabled, .btn[disabled] {
   opacity: 0.55;
@@ -472,7 +563,7 @@ body.is-minimal .page-container {
 }
 
 /* ---------- Формы ---------- */
-.form { display: flex; flex-direction: column; gap: 10px; }
+.form { display: flex; flex-direction: column; gap: var(--space-3); }
 /* Прямые действия в колонке .form не растягиваются на всю панель: автоширина
    и начало строки; .btn-block (auth) остаётся во всю ширину через width:100%. */
 .form > .btn { align-self: flex-start; }
@@ -481,25 +572,25 @@ body.is-minimal .page-container {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   align-items: start;
-  gap: 9px 12px;
+  gap: var(--space-2) var(--space-3);
 }
 .form-actions {
   display: flex; align-items: center; flex-wrap: wrap;
-  gap: 8px; margin-top: 2px;
+  gap: var(--space-2); margin-top: 2px;
 }
-.form-row { display: flex; align-items: flex-end; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
-.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.field-label { font-size: 11px; font-weight: 550; color: var(--text); }
-.field-hint { font-size: 10px; color: var(--text-2); line-height: 1.4; }
+.form-row { display: flex; align-items: flex-end; gap: var(--space-3); margin-top: var(--space-4); flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field-label { font-size: var(--type-sm); font-weight: 550; color: var(--text); }
+.field-hint { font-size: var(--type-sm); color: var(--text-2); line-height: 1.4; }
 .field-error {
-  font-size: 11px;
+  font-size: var(--type-sm);
   color: var(--text);
 }
 /* Точка-маркер несёт состояние ошибки, когда текст идентичен основному. */
 .field-error::before {
   content: '';
   display: inline-block;
-  width: 6px; height: 6px;
+  width: 8px; height: 8px;
   border-radius: 50%;
   background: var(--err);
   margin-right: 5px;
@@ -507,22 +598,30 @@ body.is-minimal .page-container {
 }
 .input {
   width: 100%;
-  padding: 6px 9px;
-  /* Field outline: --border alone is 1.22:1 (light) / 1.40:1 (dark) against
-     the field background. Mixing it toward --text-2 with the existing tokens
-     reaches >=3:1 non-text contrast without changing the palette. */
+  min-height: var(--control-md);
+  padding: 4px var(--space-3);
+  /* Field outline: --border alone is too faint against the field background.
+     Mixing it toward --text-2 with existing tokens reaches >=3:1 non-text
+     contrast without adding a new palette entry. */
   border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));
-  border-radius: var(--radius-sm);
+  border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-body);
   transition: border-color var(--transition);
 }
+textarea.input { min-height: var(--control-md); padding-block: var(--space-2); }
+/* Placeholder belongs to the token layer: --text-2 is AA on bg/surface in
+   both themes (light 5.34–6.01:1, dark 7.88–8.58:1). */
+::placeholder { color: var(--text-2); opacity: 1; }
 .input:hover { border-color: color-mix(in srgb, var(--text-2) 90%, var(--border)); }
 .input:focus-visible { border-color: var(--accent); }
 .input[aria-invalid='true'] { border-color: var(--err); }
 select.input { cursor: pointer; }
-input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
+input[type='checkbox'], input[type='radio'] {
+  width: var(--control-icon); height: var(--control-icon);
+  accent-color: var(--accent);
+}
 .form-error {
   border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));
   border-left: 3px solid var(--err);
@@ -530,37 +629,122 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   background: color-mix(in srgb, var(--err) 7%, var(--surface));
   color: var(--text);
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: var(--type-sm);
 }
+
+/* ---------- InfoHint (UIC-05): 16px "i", tooltip on hover/focus ----------
+   Secondary help only; decision-critical warnings stay visible in the form.
+   The 24px hit area keeps the 16px visual icon touch-reachable; Escape
+   dismissal is a JS enhancement added later. */
+.info-hint {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  width: var(--control-sm); height: var(--control-sm);
+  margin-left: var(--space-1);
+  padding: 0;
+  border: 0; border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font: 600 var(--type-sm)/1 var(--font-sans);
+  vertical-align: middle;
+  cursor: help;
+}
+.info-hint::before {
+  content: 'i';
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--control-icon); height: var(--control-icon);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.info-hint:hover, .info-hint:focus { color: var(--text); }
+/* The hint span itself can be the tooltip body: it stays in the DOM (and in
+   aria-describedby) but is only shown while its InfoHint is hovered, focused
+   or toggled on touch. The tooltip is anchored to the control column, not to
+   the 24px icon, so it never leaves the viewport at 320px. */
+.field-control { position: relative; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field:has(.info-hint) > .field-control > .field-hint,
+.hint-host > .field-hint {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + var(--space-1));
+  width: max-content;
+  max-width: min(360px, calc(100vw - 48px));
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  font: 400 var(--type-sm)/1.4 var(--font-sans);
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+/* Anchor to the control's right edge: the field column is capped at 360px, so
+   the tooltip grows leftwards inside the viewport even in the 720–767px band
+   where the form still has two field columns. */
+.field:has(.info-hint) > .field-control > .field-hint { right: 0; }
+/* A group legend starts at the card edge: grow rightwards from it. */
+.hint-host > .field-hint { left: 0; }
+.hint-host { position: relative; }
+.field:has(.info-hint:focus) > .field-control > .field-hint,
+.field:has(.info-hint.is-open) > .field-control > .field-hint,
+.hint-host:has(.info-hint:focus) > .field-hint,
+.hint-host:has(.info-hint.is-open) > .field-hint { opacity: 1; visibility: visible; }
+/* Hover is a pointer-only affordance: on touch the browser can keep a sticky
+   :hover after the tap, which would defeat the second-tap close and Escape. */
+@media (hover: hover) {
+  .field:has(.info-hint:hover) > .field-control > .field-hint,
+  .hint-host:has(.info-hint:hover) > .field-hint { opacity: 1; visibility: visible; }
+}
+/* Escape (JS) dismisses a tooltip until the pointer or focus returns. */
+.field:has(.info-hint.is-dismissed) > .field-control > .field-hint,
+.hint-host:has(.info-hint.is-dismissed) > .field-hint { opacity: 0; visibility: hidden; }
 
 /* ---------- Сегментированный переключатель темы ---------- */
 .seg-field { border: 0; margin: 0; padding: 0; }
-.seg-field legend { padding: 0 0 6px; }
+.seg-field legend { padding: 0 0 var(--space-1); }
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
   border: 1px solid color-mix(in srgb, var(--text-2) 75%, var(--border));
-  border-radius: var(--radius-sm);
+  border-radius: var(--control-radius);
+  background: var(--surface);
   overflow: hidden;
 }
 .seg-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 7px 13px;
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: 0 var(--space-3);
   border: 0;
   border-right: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 0.8125rem;
+  font-size: var(--type-body);
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
 }
+.seg-btn .ic { width: var(--control-icon); height: var(--control-icon); }
 .seg-btn:last-child { border-right: 0; }
 .seg-btn:hover { background: var(--surface-2); color: var(--text); }
+/* Pressed uses the strong accent on the soft accent: 5.13:1 light, 6.43:1 dark. */
 .seg-btn[aria-pressed='true'] {
-  background: var(--accent-fill);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
   font-weight: 600;
 }
+.seg-btn[aria-pressed='true']:hover { background: var(--accent-soft); color: var(--accent-hover); }
+/* Disabled mirrors .btn:diminished availability, no hover recoloring. */
+.seg-btn:disabled,
+.seg-btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.seg-btn:disabled:hover,
+.seg-btn[disabled]:hover { background: var(--surface); color: var(--text-2); }
+.seg-btn:disabled[aria-pressed='true']:hover,
+.seg-btn[disabled][aria-pressed='true']:hover { background: var(--accent-soft); color: var(--accent-hover); }
 /* N6: контур не срезается overflow:hidden сегментированной группы. */
 .seg-btn:focus-visible { outline-offset: -2px; }
 
@@ -572,7 +756,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   border-radius: var(--radius-sm);
   background: var(--surface);
   padding: 7px 10px;
-  font-size: 0.8125rem;
+  font-size: var(--type-sm);
 }
 .flash::before {
   content: '';
@@ -592,7 +776,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .flash-error .flash-msg { color: var(--text); }
 .flash-close {
   border: 0; background: none; color: var(--text-2);
-  font-size: 1rem; line-height: 1; cursor: pointer; padding: 2px 4px;
+  font-size: var(--type-section); line-height: 1; cursor: pointer; padding: 2px 4px;
   border-radius: var(--radius-sm);
 }
 .flash-close:hover { color: var(--text); }
@@ -604,7 +788,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--warn) 9%, var(--surface));
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: var(--type-sm);
   line-height: 1.45;
 }
 .callout-info { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
@@ -622,12 +806,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .danger-zone .btn-danger {
   background: transparent;
   border-color: var(--err);
-  color: var(--text);
+  color: var(--err);
 }
 .danger-zone .btn-destructive:not(:disabled):hover,
 .danger-zone .btn-danger:not(:disabled):hover {
-  background: color-mix(in srgb, var(--err) 12%, transparent);
-  color: var(--text);
+  background: var(--err-soft);
+  color: var(--err);
 }
 
 /* ---------- Disclosure (native details) ---------- */
@@ -652,21 +836,30 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .disclosure[open] > summary::after { transform: rotate(225deg); }
 .disclosure > summary:focus-visible { border-radius: var(--radius-sm); }
 
-/* ---------- Диалоги ---------- */
+/* ---------- Диалоги: native <dialog> ---------- */
 dialog.modal {
   max-width: min(92vw, 440px);
   width: 100%;
-  padding: 18px;
+  padding: var(--space-4);
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--text) 28%, transparent);
 }
-dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
-dialog.modal .field { margin-top: 8px; }
+dialog.modal::backdrop { background: var(--overlay); }
+dialog.modal > * + * { margin-top: var(--space-3); }
+dialog.modal h2 { margin: 0; }
+dialog.modal .field { margin-top: var(--space-2); }
+/* Dialog sections: optional grouping for later structured dialogs. */
+.dialog-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.dialog-section + .dialog-section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
 .dialog-actions {
-  display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
-  margin-top: 14px;
+  display: flex; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2);
+  margin-top: var(--space-4);
 }
 .dialog-actions form { margin: 0; }
 
@@ -679,7 +872,7 @@ dialog.modal .field { margin-top: 8px; }
   padding: 7px 10px;
   text-align: center;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--type-sm);
 }
 .empty-state-title { color: var(--text); font-weight: 600; margin-bottom: 4px; }
 
@@ -690,7 +883,7 @@ dialog.modal .field { margin-top: 8px; }
   padding: 28px 26px;
 }
 .auth-card .brand { flex-direction: column; gap: 8px; justify-content: center; padding: 0; }
-.auth-card .brand-mark { width: 38px; height: 38px; border-radius: 10px; font-size: 0.9375rem; }
+.auth-card .brand-mark { width: 38px; height: 38px; border-radius: 10px; font-size: var(--type-section); }
 .auth-card .brand-name {
   position: static; width: auto; height: auto; margin: 0;
   overflow: visible; clip: auto; white-space: normal;
@@ -702,15 +895,19 @@ dialog.modal .field { margin-top: 8px; }
 .auth-foot {
   text-align: center;
   color: var(--text-2);
-  font-size: 0.8125rem;
+  font-size: var(--type-sm);
   border-top: 1px solid var(--border);
   padding-top: 14px;
 }
 .error-card { text-align: center; }
 .error-code {
-  font-size: 2rem; font-weight: 600; line-height: 1.1;
+  font-size: var(--type-metric); font-weight: 600; line-height: 1.1;
   color: var(--text-2); margin: 2px 0 0;
 }
+/* Minimal pages (sign-in, setup, error) use the large control (UIC-02):
+   one 40px size for fields and the full-width commit action. */
+.auth-card .input,
+.auth-card .btn-block { min-height: var(--control-lg); }
 
 /* ---------- Иконки: локальные SVG через mask (наследуют цвет) ---------- */
 .ic {
@@ -732,47 +929,18 @@ dialog.modal .field { margin-top: 8px; }
 
 /* ---------- Раздел Clients (Этап 3, пакет P3: ростер строк) ---------- */
 
-/* Создание — disclosure во главе композиции списка (.clients-panel, первый
-   блок над тулбаром): summary как primary-кнопка с шевроном, открытая
-   форма — ограниченный блок в потоке на общей левой кромке композиции.
-   Popover-форма ≥640px устранена по feedback live-тестирования 2026-12-08
-   («список и поле создания нового налазят друг на друга»): форма и список —
-   одна композиция, наложения нет ни на одной ширине. Открыт сервером при
-   ошибке создания или пустом списке; без JS — нативный <details>. */
-.create-client { display: block; width: min(100%, 404px); }
-.create-client > summary {
-  display: inline-flex; align-items: center; gap: 7px;
-  list-style: none;
-}
-.create-client > summary::-webkit-details-marker { display: none; }
-.create-client > summary::after {
-  content: '';
-  width: 7px; height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg) translateY(-2px);
-  transition: transform var(--transition);
-}
-.create-client[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
-.create-client[open] {
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.create-client[open] > summary { margin-bottom: 10px; }
-.create-client .form { width: 100%; }
-
-.clients-toolbar {
-  display: flex; flex-wrap: wrap; gap: 10px;
-  align-items: flex-end;
-}
-.clients-toolbar .field { flex: 1 1 190px; }
-.clients-toolbar .clients-toolbar-filter { flex: 0 1 160px; }
-.clients-toolbar .clients-toolbar-sort { flex: 0 1 180px; }
-.clients-count { color: var(--text-2); font-size: 0.8125rem; margin: 0 0 2px auto; }
-.clients-toolbar .btn { margin-bottom: 1px; }
-#export-error { margin-bottom: 0; }
+/* Создание клиента (PR2-A): нативный <dialog>. Без JS открывается через
+   :target (CSS), сервер рендерит open при ошибках создания и пустом списке.
+   В потоке, пока диалог не модальный; PR2-C добавит showModal() и фокус, и
+   тогда :modal вернёт UA-центрирование. */
+.create-dialog:not(:modal) { position: static; margin: 0; }
+.create-dialog:target { display: block; }
+/* One Cancel at a time: the anchor covers the no-JS :target form (navigating
+   away from the anchor is its native close path), the dialog-form button
+   covers the open and modal states. */
+.create-cancel-target { display: none; }
+.create-dialog:target .create-cancel-target { display: inline-flex; }
+.create-dialog:target .create-cancel-dialog { display: none; }
 
 /* Массовые действия: кнопки и счётчик выбранного в одной строке, удаление —
    за отдельным danger-disclosure с явным текстом последствия. */
@@ -780,11 +948,11 @@ dialog.modal .field { margin-top: 8px; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
   padding-bottom: 0;
 }
-.bulk-label { color: var(--text-2); font-size: 0.8125rem; cursor: pointer; }
-.bulk-selected { color: var(--text-2); font-size: 0.8125rem; }
+.bulk-label { color: var(--text-2); font-size: var(--type-sm); cursor: pointer; }
+.bulk-selected { color: var(--text-2); font-size: var(--type-sm); }
 .bulk-danger > summary::after {
   content: '▾';
-  font-size: 0.7em; margin-left: 8px; opacity: 0.7;
+  font-size: 1em; margin-left: 8px; opacity: 0.7;
 }
 .bulk-danger[open] > summary::after { content: '▴'; }
 .bulk-danger-body {
@@ -797,163 +965,42 @@ dialog.modal .field { margin-top: 8px; }
 }
 .bulk-danger-body .field-hint { flex: 1 1 220px; margin: 0; }
 
-/* Ростер: строки разделены волосяными линиями, без карточек-строк и без
-   горизонтального скролла. Сводка строки — сетка, управление — под ней. */
-.roster { list-style: none; margin: 0; padding: 0; }
-.client-row {
-  margin: 0 -8px;
-  padding: 12px 8px;
-  border-top: 1px solid var(--border);
-}
-.client-row:first-child { border-top: 0; }
-.client-row:hover { background: var(--surface-2); }
-
-.row-summary {
-  display: grid;
-  grid-template-columns: auto minmax(110px, 1.1fr) minmax(130px, 1fr) minmax(170px, 1.5fr) auto;
-  gap: 10px 12px;
-  align-items: start;
-}
-.row-check { align-self: center; }
-.row-check input { display: block; margin: 0; }
-
-.row-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; }
-/* AWG-VIS-001: a truncated client name must be reachable on keyboard focus
-   and touch as well as hover. The overlay is aria-hidden (no duplicate
-   announcement), overlays instead of reflowing, and carries the name only:
-   the note remains a separate title on the identity cell. */
-.row-name-full { display: none; }
-.row-name:focus + .row-name-full {
-  display: block;
-  position: absolute;
-  z-index: 6;
-  left: 0;
-  top: 0;
-  width: max-content;
-  max-width: min(420px, calc(100vw - 120px));
-  padding: 3px 6px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.35;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-.row-name { font-weight: 600; overflow-wrap: anywhere; }
-.row-notes {
-  display: block; min-width: 0;
-  color: var(--text-2); font-size: 0.75rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.row-ip { color: var(--text-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
-
-.row-status {
-  display: flex; flex-direction: column;
-  align-items: flex-start; gap: 6px;
-  min-width: 0;
-}
-
-.row-activity { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.row-fact {
-  display: flex; flex-wrap: wrap; align-items: baseline;
-  gap: 2px 10px;
-  font-size: 0.8125rem;
-}
-.row-fact-label { flex: none; color: var(--text-2); font-size: 0.75rem; }
-.row-quota { display: flex; flex-direction: column; gap: 4px; }
-.quota-bar {
-  display: block; margin: 0;
-  width: 100%; max-width: 240px; height: 6px;
-  appearance: none; -webkit-appearance: none;
-  border: 0; border-radius: 999px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.quota-bar::-webkit-progress-bar { background: var(--surface-2); }
-.quota-bar::-webkit-progress-value { background: var(--accent); }
-.quota-bar::-moz-progress-bar { background: var(--accent); }
-
-.row-delivery {
-  display: flex; flex-wrap: wrap;
-  align-items: center; justify-content: flex-end;
-  gap: 6px;
-}
-.qr-thumb {
-  display: inline-block; vertical-align: middle;
-  padding: 0; line-height: 0; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--surface);
-  flex: none;
-}
-.qr-thumb:hover { border-color: var(--accent); text-decoration: none; }
-.qr-thumb img { width: 32px; height: 32px; }
-
-/* Управление строкой: одна раскрываемая секция на строку; блоки разделены
-   волосяными линиями (без двойных коробок), опасная зона — единственная
-   ограниченная поверхность внутри. */
-.row-manage { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 2px; }
-.row-manage > summary { color: var(--text-2); font-size: 0.8125rem; }
-.row-manage > summary:hover { color: var(--text); }
-.manage-body { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
-.manage-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.manage-block + .manage-block {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-.manage-title { color: var(--text-2); font-size: 0.75rem; font-weight: 600; }
-.manage-block form { margin: 0; }
-.manage-facts .field-hint {
-  display: block; margin-top: 2px;
-  font-family: var(--font-sans);
-}
-
+/* Клиентские диалоги: QR-превью и статус VPN-текста. */
 .qr-dialog img {
   width: 320px; height: 320px; max-width: 100%;
   image-rendering: pixelated;
   margin: 10px auto 0;
 }
 .vpn-dialog textarea { resize: vertical; }
-.vpn-status { min-height: 1.2em; font-size: 0.8125rem; color: var(--text-2); margin-top: 8px; }
+.vpn-status { min-height: 1.2em; font-size: var(--type-sm); color: var(--text-2); margin-top: 8px; }
 .vpn-status.is-error { color: var(--err); }
-
-/* Адаптив Clients: сводка строки схлопывается в одну колонку, действия
-   доставки переносятся, управление остаётся во всю ширину; горизонтального
-   скролла нет (≤767 покрывает и мобильные 360px, и узкий планшет). */
-@media (max-width: 767px) {
-  .row-summary { grid-template-columns: minmax(0, 1fr); }
-  .row-check { justify-self: start; }
-  .row-delivery { justify-content: flex-start; }
-  .clients-toolbar .clients-toolbar-search { flex-basis: 100%; }
-  .clients-toolbar .clients-toolbar-filter,
-  .clients-toolbar .clients-toolbar-sort { flex: 1 1 140px; }
-  .create-client .form { width: 100%; }
-}
 
 /* ---------- Раздел Server (Этап 4, пакет 4.2) ---------- */
 .ack-block { display: flex; flex-direction: column; gap: 9px; }
 .ack-row {
   display: flex; align-items: flex-start; gap: 8px;
-  font-size: 0.8125rem; cursor: pointer;
+  font-size: var(--type-sm); cursor: pointer;
 }
 .ack-row input { margin: 2px 0 0; flex: none; }
 
 .adv-details > .adv-summary {
   display: flex; align-items: center; gap: 8px;
-  font-size: 0.9375rem; font-weight: 600;
+  font-size: var(--type-section); font-weight: 600;
   cursor: pointer; list-style: none;
 }
 .adv-details > .adv-summary::-webkit-details-marker { display: none; }
-.adv-details > .adv-summary::after { content: '▸'; margin-left: auto; color: var(--text-2); }
-.adv-details[open] > .adv-summary::after { content: '▾'; }
+.adv-details > .adv-summary::before {
+  content: ''; width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  flex: none;
+}
+.adv-details[open] > .adv-summary::before { transform: rotate(45deg); }
 .adv-details[open] > .adv-summary { margin-bottom: 4px; }
 
 .adv-group { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
-.adv-group legend { padding: 0; font-size: 0.8125rem; font-weight: 600; }
+.adv-group legend { padding: 0; font-size: var(--type-sm); font-weight: 600; }
 .adv-group .field-hint { margin: 2px 0 8px; }
 .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; }
 
@@ -965,7 +1012,7 @@ summary.btn::-webkit-details-marker { display: none; }
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  font-size: 12px; line-height: 1.5;
+  font-size: var(--type-sm); line-height: 1.5;
   overflow-x: auto; white-space: pre;
 }
 
@@ -981,18 +1028,18 @@ summary.btn::-webkit-details-marker { display: none; }
   gap: 6px 16px;
   margin: 0;
 }
-.kv dt { color: var(--text-2); font-size: 12px; }
+.kv dt { color: var(--text-2); font-size: var(--type-sm); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* P4: полоса готовности — факт-стек (метка сверху, статус с точкой снизу);
    на мобильных ровно 2×2, без горизонтального скролла. */
 .server-ready .fact { display: flex; flex-direction: column; gap: 4px; }
-.server-ready .fact-value .status { font-size: 0.875rem; }
+.server-ready .fact-value .status { font-size: var(--type-body); }
 .server-ready .fact-value .fact-link { margin-left: 8px; }
 
 /* P4: группы полей (fieldset без дефолтов) для Basic/Advanced и Settings. */
 .form-group { border: 0; margin: 0; padding: 0; min-width: 0; }
-.group-legend { padding: 0; font-size: 0.875rem; font-weight: 600; }
+.group-legend { padding: 0; font-size: var(--type-body); font-weight: 600; }
 
 /* P4: сетки основной формы — одна колонка на узких экранах, две ≥720px;
    Endpoint занимает всю ширину группы. */
@@ -1040,7 +1087,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .settings-page > .settings-section:first-child { border-top: 0; }
 .settings-section .section-head { align-items: baseline; gap: 3px 12px; margin: 0 0 10px; }
 /* P4 hierarchy (AWG-VIS-003): the section h2 is the only 16px level; labels and
-   controls are primary information (13/14px); hints stay secondary (12px).
+   controls are primary information (13/14px); hints stay secondary (13px).
    Weight alone was too weak when h2, label, hint and button shared 12px. */
 .settings-section .section-title {
   color: var(--text);
@@ -1065,7 +1112,8 @@ summary.btn::-webkit-details-marker { display: none; }
 /* Поля — 1 колонка на мобильных, 2 на desktop; тема и язык — стопкой. */
 .settings-fields { grid-template-columns: minmax(0, 1fr); gap: 13px 12px; }
 .settings-page .group-legend { margin: 11px 0 5px; padding: 0; font-size: var(--type-body); }
-.settings-monitoring .state-note { margin-top: 8px; }
+/* The retention note explains the save scope: it stands before the button. */
+.settings-monitoring .state-note { margin: 0 0 2px; }
 .settings-two { display: grid; gap: 8px; align-items: start; }
 .settings-block { min-width: 0; }
 .settings-block .form-row { margin-top: 0; align-items: flex-end; }
@@ -1075,7 +1123,7 @@ summary.btn::-webkit-details-marker { display: none; }
    человекочитаемая единица не смешиваются в подписи. */
 .input-unit { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .input-unit .input { flex: 1 1 auto; min-width: 0; }
-.input-unit-tag { flex: none; color: var(--text-2); font-size: 0.8125rem; }
+.input-unit-tag { flex: none; color: var(--text-2); font-size: var(--type-sm); }
 
 /* Восстановление — единственная ограниченная опасная поверхность экрана. */
 .settings-page .settings-restore {
@@ -1085,13 +1133,13 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .settings-restore .restore-consequence {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-sm);
   font-weight: 550;
   line-height: 1.35;
 }
 
 /* Версии — компактная inline-строка, а не отдельная просторная карточка:
-   вторичные метаданные держат 12px нижнего уровня шкалы. */
+   вторичные метаданные держат 13px нижнего уровня шкалы. */
 .settings-about .kv {
   display: flex; flex-wrap: wrap; align-items: baseline;
   gap: 2px 16px;
@@ -1099,9 +1147,9 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .settings-about .kv dt {
   color: var(--text-2);
-  font-size: 12px; text-transform: none; letter-spacing: normal;
+  font-size: var(--type-sm); text-transform: none; letter-spacing: normal;
 }
-.settings-about .kv dd { font-size: 12px; }
+.settings-about .kv dd { font-size: var(--type-sm); }
 
 @media (min-width: 1024px) {
   .settings-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1114,12 +1162,61 @@ summary.btn::-webkit-details-marker { display: none; }
   .settings-account .settings-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+/* ---------- Settings PR3-B: intent rows, InfoHint, danger restore ---------- */
+/* Язык: select и «Применить» рядом, как в макете (8px); select идёт по
+   содержимому, а не растягивается на всю колонку, поэтому эталонное
+   расстояние между центрами (~110 px) сохраняется без переноса на 1024 px. */
+.settings-lang-form { gap: 8px; }
+.settings-block .settings-lang-form .field { flex: 0 1 auto; }
+/* Логин и «Сменить пароль…» делят одну строку; раскрытие идёт под ней. */
+.settings-password-summary {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 16px;
+  list-style: none;
+}
+.settings-password-summary::-webkit-details-marker { display: none; }
+.settings-password-open {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--accent-text);
+  font-weight: 550;
+}
+.settings-password-open::after {
+  content: '';
+  width: 7px; height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.settings-password[open] .settings-password-open::after { transform: rotate(45deg); }
+.settings-password-open:hover { text-decoration: underline; }
+/* Числовые поля хранения используют общий .input-numeric (Inter с
+   tabular-nums, UIC-08) и не растут шире 360 px (UIC-04). */
+.settings-monitoring .field-control { max-width: 360px; }
+/* Подпись и её InfoHint остаются в одной строке над контролом. */
+.settings-page .field-label-row { display: flex; align-items: center; min-width: 0; }
+/* «Сохранить» стоит под полями, которые он сохраняет. */
+.settings-apply { margin-top: 2px; }
+/* Резервная копия: предупреждение ведёт, скачивание идёт сразу за ним. */
+.settings-backup-warning { margin-bottom: 8px; }
+.settings-backup-actions { display: flex; }
+/* Восстановление: подтверждение и последствия идут выше, затем один ряд
+   «файл + именованное действие». Поле файла ограничено 360 px (UIC-04), но
+   сжимается на телефоне, поэтому ряд не переносится. */
+.settings-restore-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.settings-restore-row .field { flex: 1 1 0; min-width: 0; max-width: 360px; }
+.settings-restore-row .btn { flex: none; }
+/* Восстановление — danger-рамка экрана. Общее правило «рамка в рамке»
+   по-прежнему снимает рамку, пока видна обрамлённая ошибка внутри. */
+.settings-page .settings-restore.danger-zone:not(:has(.form-error)) {
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
+}
+
 /* ---------- Разделы Этапа 5 (пакет 5.2): лимиты/квота и мониторинг ---------- */
 .quota-cell { white-space: normal; }
 .quota-period {
   display: block;
   color: var(--text-2);
-  font-size: 0.75rem;
+  font-size: var(--type-sm);
 }
 
 .chart { min-height: 160px; }
@@ -1129,7 +1226,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .chart-legend {
   display: flex; flex-wrap: wrap; gap: 14px;
   margin-top: 8px;
-  color: var(--text-2); font-size: 0.75rem;
+  color: var(--text-2); font-size: var(--type-sm);
 }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 10px; height: 10px; border-radius: 2px; }
@@ -1157,7 +1254,7 @@ summary.btn::-webkit-details-marker { display: none; }
   .nav-item { justify-content: center; padding: 10px; }
   .nav-settings { width: 100%; }
   .app-foot { flex-direction: column; gap: 8px; width: 100%; }
-  .who { max-width: 100%; text-align: center; font-size: 0.6875rem; }
+  .who { max-width: 100%; text-align: center; font-size: var(--type-sm); }
   .page-container { padding: 26px 24px 48px; }
   /* AWG-VIS-006: the rail keeps the accessible label in the tree; hovering or
      keyboard-focusing a link reveals that same label as a quiet tooltip to the
@@ -1203,7 +1300,7 @@ summary.btn::-webkit-details-marker { display: none; }
   }
   .brand { grid-area: brand; padding: 2px 0; }
   .brand-mark { width: 28px; height: 28px; }
-  .brand-name { font-size: 0.875rem; }
+  .brand-name { font-size: var(--type-body); }
   .app-nav {
     grid-area: nav;
     flex-direction: row;
@@ -1217,7 +1314,7 @@ summary.btn::-webkit-details-marker { display: none; }
   /* Подписи в 520–639px должны помещаться целиком: бюджет подписи на вкладку
      при 520px — 104 − 16 (иконка) − 4 (gap) − 8 (padding) = 76px. Общий
      type-scale задаёт .nav-item 14px, при котором «Мониторинг» = 85px;
-     подпись берёт общий токен --type-xs (12px, 73px) и при нехватке места
+     подпись берёт общий токен --type-xs (13px, 79px) и при нехватке места
      переносится, а не обрезается. На 520–522px активная жирная подпись
      «Мониторинг» (76–76.4px) занимает две строки (nav 37 → 53px): принято,
      подпись остаётся целиком; padding ради этого не поджимаем. */
@@ -1226,7 +1323,10 @@ summary.btn::-webkit-details-marker { display: none; }
     min-width: 0;
     justify-content: center;
     gap: 4px;
-    padding: 10px 4px;
+    /* No horizontal padding: the tab keeps its full 1/5 touch width, while
+       the label gets the 8px back. At 520px the bold «Мониторинг» needs 82px
+       and only 76px were available; 84px now fit it on one line. */
+    padding: 10px 0;
     border-radius: 0;
     font-size: var(--type-xs);
   }
@@ -1247,7 +1347,7 @@ summary.btn::-webkit-details-marker { display: none; }
     white-space: nowrap;
     border: 0;
   }
-  .who { max-width: 9rem; font-size: 0.75rem; }
+  .who { max-width: 120px; font-size: var(--type-sm); }
   .page-container { padding: 20px 14px 40px; gap: 16px; }
   body.is-minimal .page-container { padding: 20px 14px; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
@@ -1261,13 +1361,25 @@ summary.btn::-webkit-details-marker { display: none; }
    Scoped to .app-nav like the 520–639px budget rule above: equal specificity
    plus source order restore the stacked padding instead of losing to it. */
 @media (max-width: 519px) {
+  /* The tabs keep a 4px gutter between each other and off the viewport edge. */
+  .app-nav { flex-wrap: wrap; gap: 0 var(--space-1); padding-inline: var(--space-1); }
   .app-nav .nav-item { flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 7px 2px; }
-  .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+  /* A flex item's automatic minimum is its longest word, so a tab never
+     shrinks below a readable one-line label: equal shares while they fit,
+     a longer share for the longest label at 320px. */
+  .app-nav .nav-item { min-width: max-content; }
+  .app-nav .nav-label { font-size: var(--type-xs); line-height: 1.15; white-space: normal; overflow-wrap: normal; text-align: center; }
 }
 
 /* Совсем узкие: имя аккаунта ужимается, чтобы строка бренда не переполнялась. */
 @media (max-width: 379px) {
-  .who { max-width: 5.5rem; }
+  .who { max-width: 72px; }
+  /* Five tabs cannot keep whole labels apart at 320–360px: two rows of 3 + 2
+     keep every label intact and clear of its neighbours (contract §3 allows
+     vertical growth). The 30% basis forces exactly three per row; the last
+     two share the second row. */
+  .app-nav { row-gap: 2px; }
+  .app-nav .nav-item { flex: 1 1 30%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1292,11 +1404,11 @@ summary.btn::-webkit-details-marker { display: none; }
   display: block;
   margin-top: 2px;
   color: var(--text-2);
-  font-size: 0.8125rem;
+  font-size: var(--type-sm);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.fact-link { display: inline-block; margin-top: 2px; font-size: 0.8125rem; }
+.fact-link { display: inline-block; margin-top: 2px; font-size: var(--type-sm); }
 .mono-wrap { overflow-wrap: anywhere; word-break: break-word; }
 .metrics-row {
   display: grid;
@@ -1305,7 +1417,7 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .metric-sub {
   color: var(--text-2);
-  font-size: 0.8125rem;
+  font-size: var(--type-sm);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -1313,7 +1425,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .attention-title {
   margin: 0 0 4px;
   color: var(--text-2);
-  font-size: 0.75rem;
+  font-size: var(--type-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -1327,7 +1439,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .event-sev {
   flex: none;
   color: var(--text);
-  font-size: 0.75rem;
+  font-size: var(--type-sm);
 }
 .event-sev::before {
   content: '';
@@ -1344,8 +1456,8 @@ summary.btn::-webkit-details-marker { display: none; }
 .event-error .event-sev::before { background: var(--err); }
 .event-msg { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 .system-facts { margin-top: 10px; }
-.system-hint { color: var(--text-2); font-size: 0.8125rem; }
-.system-edit { font-size: 10px; white-space: nowrap; font-family: var(--font-sans); }
+.system-hint { color: var(--text-2); font-size: var(--type-sm); }
+.system-edit { font-size: var(--type-sm); white-space: nowrap; font-family: var(--font-sans); }
 
 /* ---------- Monitoring (P2): freshness, now, trend, per-client ---------- */
 .monitoring-actions { align-items: center; }
@@ -1375,11 +1487,11 @@ summary.btn::-webkit-details-marker { display: none; }
 .now-title {
   margin: 0 0 6px;
   color: var(--text-2);
-  font-size: 0.75rem;
+  font-size: var(--type-sm);
   font-weight: 600;
 }
 .now-value { margin: 0; }
-.now-value .status { font-size: 0.9375rem; }
+.now-value .status { font-size: var(--type-body); }
 .now-value .metric-value { display: inline-block; }
 .now-block .state-note { margin-top: 8px; }
 .now-traffic .state-note { margin-top: 10px; }
@@ -1388,7 +1500,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .chart-axis text {
   fill: var(--text-2);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--type-sm);
   font-variant-numeric: tabular-nums;
 }
 .chart-grid { stroke: var(--border); stroke-width: 1; }
@@ -1401,17 +1513,17 @@ summary.btn::-webkit-details-marker { display: none; }
   gap: 6px 20px;
   margin-top: 10px;
   color: var(--text-2);
-  font-size: 0.8125rem;
+  font-size: var(--type-sm);
 }
 .chart-summary .mono { color: var(--text); }
 .summary-label { color: var(--text-2); }
-.chart-meta { margin-top: 8px; color: var(--text-2); font-size: 0.75rem; }
+.chart-meta { margin-top: 8px; color: var(--text-2); font-size: var(--type-sm); }
 .legend-line { width: 18px; height: 0; border-top: 2px solid var(--accent); }
 .legend-tx { border-top-color: var(--ok); border-top-style: dashed; }
 
 .mon-table .client-cell { min-width: 150px; white-space: normal; }
 .mon-table .client-name { display: block; font-weight: 550; overflow-wrap: anywhere; }
-.mon-table .client-ip { display: block; color: var(--text-2); font-size: 0.8125rem; }
+.mon-table .client-ip { display: block; color: var(--text-2); font-size: var(--type-sm); }
 .mon-table .client-status { min-width: 150px; white-space: normal; }
 .mon-line { display: block; white-space: nowrap; }
 .mon-table td.num { white-space: nowrap; }
@@ -1443,6 +1555,7 @@ summary.btn::-webkit-details-marker { display: none; }
   #mon-clients td {
     display: block;
     width: 100%;
+    height: auto;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     white-space: normal;
@@ -1457,7 +1570,7 @@ summary.btn::-webkit-details-marker { display: none; }
     margin-right: 8px;
     vertical-align: top;
     color: var(--text-2);
-    font-size: 0.75rem;
+    font-size: var(--type-sm);
     font-weight: 600;
   }
   /* Ячейка клиента — шапка карточки (имя + IP), а не строка «метка: значение»;
@@ -1467,10 +1580,9 @@ summary.btn::-webkit-details-marker { display: none; }
     padding-bottom: 10px;
     background: var(--surface-2);
   }
-  /* IP лежит на --surface-2: #64748b даёт 4.26:1, поднимаем до --text (≈15.9:1). */
-  #mon-clients td.client-cell .client-ip { color: var(--text); }
+  /* Secondary IP text is AA on --surface-2 in both themes. */
   #mon-clients td.client-cell::before { content: none; }
-  #mon-clients .client-name { font-size: 13px; }
+  #mon-clients .client-name { font-size: var(--type-sm); }
   #mon-clients td.num { text-align: left; }
 }
 
@@ -1481,62 +1593,63 @@ summary.btn::-webkit-details-marker { display: none; }
 /* ============================================================
    Dense admin console (compression pass)
    The screens below share one 40px status language: a hairline
-   strip, one-line facts, 10–11px labels, 20px metrics. Cards are
+   strip, one-line facts, 13px labels, 24px metrics. Cards are
    only used for a distinct object (traffic, events, chart, list).
    ============================================================ */
 
 /* ---------- Dashboard: status strip + two data columns ---------- */
-.dash-stack { display: flex; flex-direction: column; gap: 14px; }
+.dash-stack { display: flex; flex-direction: column; gap: var(--space-4); }
 .dash-status-strip {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
   min-height: 40px;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 .dash-strip-item {
   display: inline-flex; align-items: baseline; gap: 5px;
-  min-width: 0; font-size: 12px; line-height: 1.3;
+  min-width: 0; font-size: var(--type-sm); line-height: 1.3;
 }
 .dash-strip-label {
-  color: var(--text-2); font-size: 11px;
+  color: var(--text-2); font-size: var(--type-sm);
   text-transform: none; letter-spacing: normal;
   white-space: nowrap;
 }
-.dash-status-strip .status { font-size: 12px; }
-.dash-status-strip .mono { font-size: 1em; }
+.dash-status-strip .status { font-size: var(--type-sm); }
 .dash-strip-value {
-  font-size: 12px; font-weight: 600;
+  font-size: var(--type-sm); font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .dash-strip-muted { color: var(--text-2); }
-.dash-strip-rates .mono { white-space: nowrap; font-size: 12px; }
-.dash-strip-when { margin-left: auto; }
-.dash-strip-when .mono {
-  font-size: 12px; font-variant-numeric: tabular-nums;
+/* Числа полосы (скорости, время счётчика) несут Inter с tabular-nums:
+   JetBrains Mono остаётся идентификаторам и диагностике (§4/§8). */
+.dash-strip-rates { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-strip-when {
+  margin-left: auto;
+  font-size: var(--type-sm); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 /* ---------- Dashboard metrics: disk line + CPU/RAM/Network cards ---------- */
-.dash-metrics { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.dash-metrics { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .dash-metrics-head {
   display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: 4px 12px; min-width: 0;
 }
 .dash-metrics-title {
-  margin: 0; color: var(--text); font-size: 12px; font-weight: 600;
+  margin: 0; color: var(--text); font-size: var(--type-sm); font-weight: 600;
   line-height: 1.3; letter-spacing: normal; text-transform: none;
 }
 .dash-disk {
   display: inline-flex; flex-wrap: wrap; align-items: center;
   gap: 2px 6px; min-width: 0; max-width: 100%;
   margin-left: auto;
-  color: var(--text); font-size: 12px; line-height: 1.3;
+  color: var(--text); font-size: var(--type-sm); line-height: 1.3;
 }
-.dash-disk-label { color: var(--text); font-size: 12px; white-space: nowrap; }
+.dash-disk-label { color: var(--text); font-size: var(--type-sm); white-space: nowrap; }
 .dash-disk-value {
-  color: var(--text); font-size: 12px; font-weight: 600;
+  color: var(--text); font-size: var(--type-sm); font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .dash-disk-meter {
@@ -1549,58 +1662,58 @@ summary.btn::-webkit-details-marker { display: none; }
 .dash-disk-meter::-webkit-progress-value { background: var(--accent); }
 .dash-disk-meter::-moz-progress-bar { background: var(--accent); }
 .dash-disk-total {
-  color: var(--text); font-size: 12px; line-height: 1.3;
+  color: var(--text); font-size: var(--type-sm); line-height: 1.3;
   font-variant-numeric: tabular-nums; min-width: 0;
   white-space: normal; overflow-wrap: anywhere;
 }
-.dash-disk-na { color: var(--text); font-size: 12px; }
+.dash-disk-na { color: var(--text); font-size: var(--type-sm); }
 .dash-metrics-grid {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px; min-width: 0;
 }
 .dash-metric-card {
   display: flex; flex-direction: column; gap: 4px;
-  min-width: 0; padding: 10px 12px 12px;
+  min-width: 0; padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md);
   container-type: inline-size;
 }
 .dash-metric-head {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: 4px 6px; min-width: 0;
+  gap: var(--space-1) var(--space-2); min-width: 0;
 }
 .dash-metric-icon { display: inline-flex; flex: none; color: var(--text-2); }
 .dash-metric-card--cpu .dash-metric-icon { color: var(--accent); }
 .dash-metric-card--ram .dash-metric-icon { color: var(--ok); }
 .dash-metric-card--network .dash-metric-icon { color: var(--accent); }
-.dash-metric-icon svg { width: 14px; height: 14px; }
+.dash-metric-icon svg { width: var(--control-icon); height: var(--control-icon); }
 .dash-metric-label {
-  margin: 0; color: var(--text-2); font-size: 12px; font-weight: 600;
+  margin: 0; color: var(--text-2); font-size: var(--type-sm); font-weight: 600;
   line-height: 1.3; letter-spacing: normal; text-transform: none;
 }
 .dash-metric-cap {
   margin-left: auto; min-width: 0;
-  color: var(--text-2); font-size: 12px; line-height: 1.3;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.3;
   font-variant-numeric: tabular-nums; text-align: right;
   white-space: normal; overflow-wrap: anywhere;
 }
 .dash-metric-value {
-  color: var(--text); font-size: 20px; font-weight: 600; line-height: 1.15;
+  color: var(--text); font-size: var(--type-metric); font-weight: 600; line-height: 1.15;
   letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.dash-metric-value-net { font-size: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
+.dash-metric-value-net { font-size: var(--type-section); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
 .dash-net-rate { white-space: nowrap; }
 .dash-net-sep { color: var(--text-2); }
 /* The 3-column layout at 1024–1199 is the narrowest metric card: the 16px
    network line would wrap; 14px keeps each direction on one line. */
 @media (min-width: 1000px) and (max-width: 1199px) {
-  .dash-metric-value-net { font-size: 14px; }
+  .dash-metric-value-net { font-size: var(--type-body); }
 }
-.dash-metric-value-state { font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.dash-metric-value-state { font-size: var(--type-sm); font-weight: 400; letter-spacing: 0; }
 .dash-metric-na { color: var(--text-2); }
 .dash-metric-avg {
-  color: var(--text-2); font-size: 12px; line-height: 1.3;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.3;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .dash-net-avg { display: flex; flex-direction: column; gap: 1px; }
@@ -1624,7 +1737,7 @@ summary.btn::-webkit-details-marker { display: none; }
   display: flex; align-items: flex-end; gap: 4px;
   flex: 1 1 0; min-height: 0; min-width: 0;
 }
-.dash-chart-dir { flex: none; color: var(--text-2); font-size: 12px; line-height: 1; }
+.dash-chart-dir { flex: none; color: var(--text-2); font-size: var(--type-sm); line-height: 1; }
 .dash-chart-bars {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 2px;
   flex: 1 1 auto; min-width: 0; height: 100%;
@@ -1642,17 +1755,17 @@ summary.btn::-webkit-details-marker { display: none; }
   .dash-metric-card--network { grid-column: auto; }
 }
 
-.dash-events { padding: 10px 12px; }
+.dash-events { padding: var(--space-3); }
 .block-head {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 8px; margin-bottom: 7px;
 }
 .block-title {
-  color: var(--text); font-size: 10px; font-weight: 600;
+  color: var(--text); font-size: var(--type-sm); font-weight: 600;
   text-transform: none; letter-spacing: normal;
 }
-.block-meta { color: var(--text-2); font-size: 10px; }
-.block-note { margin-top: 5px; color: var(--text-2); font-size: 10px; }
+.block-meta { color: var(--text-2); font-size: var(--type-sm); }
+.block-note { margin-top: 5px; color: var(--text-2); font-size: var(--type-sm); }
 .event-list {
   display: grid;
   grid-template-columns: max-content max-content minmax(0, 1fr);
@@ -1670,8 +1783,22 @@ summary.btn::-webkit-details-marker { display: none; }
   padding: 4px 0;
 }
 .event-list .event-time { width: auto; white-space: nowrap; }
-.event-list .event-sev { min-width: 0; font-size: 12px; }
+.event-list .event-sev { min-width: 0; font-size: var(--type-sm); }
 .event-list .event-msg { min-width: 0; }
+/* Действие события остаётся в потоке текста сразу после сообщения (не
+   отдельной колонкой у правого края): компактное действие в языке макета.
+   Ссылка сохраняет свою идентичность (<id>-action), вид владеет только CSS. */
+.event-msg > a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--control-sm); padding: 0 var(--space-2);
+  margin-left: var(--space-1);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--text);
+  font-size: var(--type-sm); font-weight: 500; line-height: 1;
+  text-decoration: none; white-space: nowrap; vertical-align: middle;
+}
+.event-msg > a:hover { background: var(--surface-2); }
+.event-msg > a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Narrow rows get a fixed two-line structure independent of flex wrapping:
    time + severity on the first line, the full-width message below. */
 @media (max-width: 639px) {
@@ -1682,13 +1809,17 @@ summary.btn::-webkit-details-marker { display: none; }
   .event-list .event-msg { grid-column: 1 / -1; grid-row: 2; }
 }
 .system-details { border-top: 1px solid var(--border); padding-top: 8px; }
-.system-details > summary { color: var(--text); font-size: 11px; }
-.system-details .mono { font-size: max(12px, 1em); }
-.system-facts { margin-top: 6px; gap: 3px 14px; font-size: 12px; }
+.system-details > summary { color: var(--text); font-size: var(--type-sm); }
+.system-details .mono { font-size: 1em; }
+.system-facts { margin-top: 6px; gap: 3px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 
 /* ---------- Clients: flat roster, headers carry the labels ---------- */
 .clients-panel {
-  --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 156px;
+  /* One order for header and rows:
+     selection → Client → Actions → Status → Handshake → Traffic → Quota.
+     The handshake track only exists as a column at ≥1360px (below that the
+     value moves under the status, so the status spans both tracks). */
+  --client-cols: 24px minmax(86px, 200px) 112px 160px 104px 186px minmax(124px, 1fr);
   /* Roster density follows the real content box: the toolbar and rows live
      inside this inline-size container, so a classic scrollbar or the 72/240px
      sidebar is part of the measured width instead of an assumed viewport. */
@@ -1697,19 +1828,29 @@ summary.btn::-webkit-details-marker { display: none; }
   display: flex; flex-direction: column; gap: 7px;
 }
 .clients-grid { min-width: 0; }
-.clients-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.clients-actions .create-client:not([open]) { width: auto; }
 .bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .clients-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
+.clients-toolbar .btn { flex: none; }
 .clients-toolbar .input { width: auto; }
-#clients-search { flex: 1 1 240px; min-width: 160px; }
-#clients-filter { flex: 0 1 150px; }
-#clients-sort { flex: 0 1 170px; }
+/* One line at desktop widths: the search absorbs the slack, the selects cap
+   their width (the native arrow clips the longest option label) instead of
+   forcing a wrap with their intrinsic option width, and nothing shrinks
+   below a readable target. */
+#clients-search { flex: 1 1 120px; min-width: 120px; }
+#clients-filter { flex: 0 1 140px; max-width: 140px; min-width: 0; }
+#clients-sort { flex: 0 1 260px; max-width: 260px; min-width: 0; }
+/* The one-line toolbar has slack at ≥1280px: cap the search so the
+   «Создать клиента» → search center distance stays ≤380px at 1440.
+   A 360px cap never binds there (the search is ~306px); 260px keeps a
+   6.5px margin under the threshold (373.5px measured) instead of 1.5px. */
+@media (min-width: 1280px) {
+  #clients-search { max-width: 260px; }
+}
 .clients-count {
   margin-left: auto; color: var(--text);
-  font-size: 10px; white-space: nowrap;
+  font-size: var(--type-sm); white-space: nowrap;
 }
 #export-error { margin: 0; }
 .bulk-bar {
@@ -1722,9 +1863,20 @@ summary.btn::-webkit-details-marker { display: none; }
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 24px; cursor: pointer;
 }
-.bulk-label { color: var(--text); font-size: 10px; cursor: pointer; }
-.bulk-selected { color: var(--text); font-size: 10px; }
+.bulk-label { color: var(--text); font-size: var(--type-sm); cursor: pointer; }
+.bulk-selected { color: var(--text); font-size: var(--type-sm); }
 .bulk-danger > summary { padding: 2px 7px; }
+/* No selection: the summary is an unavailable action. Same muted opacity as
+   a disabled button, no hover recolor and no pointer cursor, while the text
+   stays readable. */
+.bulk-danger > summary.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.bulk-danger > summary.is-disabled:hover {
+  background: transparent;
+  color: var(--err);
+}
 .bulk-danger > summary::after {
   content: ''; display: inline-block;
   width: 5px; height: 5px;
@@ -1756,14 +1908,22 @@ summary.btn::-webkit-details-marker { display: none; }
   padding: 5px 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  color: var(--text);
-  font-size: 10px; font-weight: 600; text-transform: none; letter-spacing: normal;
+  color: var(--text-2);
+  font-size: var(--type-sm); font-weight: 600; text-transform: none; letter-spacing: normal;
 }
+/* Explicit tracks: a visually hidden handshake header must not shift the rest. */
+.roster-head .col-check { grid-column: 1; }
+.roster-head .col-client { grid-column: 2; }
+.roster-head .col-actions { grid-column: 3; }
+.roster-head .col-status { grid-column: 4; }
+.roster-head .col-handshake { grid-column: 5; }
+.roster-head .col-traffic { grid-column: 6; }
+.roster-head .col-limits { grid-column: 7; }
 .roster { list-style: none; margin: 0; padding: 0; }
 .client-row {
   position: relative;
-  margin: 0 -8px;
-  padding: 4px 8px;
+  margin: 0;
+  padding: 0;
   border-top: 0;
   border-bottom: 1px solid var(--border);
 }
@@ -1774,58 +1934,105 @@ summary.btn::-webkit-details-marker { display: none; }
   grid-template-columns: var(--client-cols);
   gap: 0 9px;
   align-items: center;
-  min-height: 38px;
+  min-height: var(--table-row);
 }
 .row-check {
   grid-column: 1; display: flex; align-items: center; justify-content: center;
   min-width: 24px; min-height: 24px; cursor: pointer;
 }
-.row-check input { width: 14px; height: 14px; margin: 0; }
-.row-identity { grid-column: 2; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.row-check input { width: var(--control-icon); height: var(--control-icon); margin: 0; }
+.row-identity { grid-column: 2; position: relative; display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .row-name {
-  font-size: 12px; font-weight: 600; line-height: 1.3;
+  font-size: var(--type-body); font-weight: 600; line-height: 1.3;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The name itself is the link to the management panel: it works without JS
+   (#manage-ID is a plain hash target). The truncated name keeps its own
+   reveal behavior on keyboard focus. */
+.row-name-link { display: block; min-width: 0; color: var(--text); }
+.row-name-link .row-name { display: block; }
+.row-name-link:hover { text-decoration: none; }
+.row-name-link:hover .row-name { text-decoration: underline; }
+/* AWG-VIS-001: a truncated client name must be reachable on keyboard focus
+   and touch as well as hover. The overlay is aria-hidden (no duplicate
+   announcement), overlays instead of reflowing, and carries the name only:
+   the note remains a separate title on the identity cell. */
+.row-name-full { display: none; }
+.row-name-link.is-truncated:is(:focus, :active) .row-name-full {
+  display: block;
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 120px));
+  padding: 3px 6px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
+  font-size: var(--type-sm);
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 .row-ip {
-  color: var(--text); font-size: 10px; line-height: 1.3;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.3;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .row-status {
-  grid-column: 3; display: flex; flex-direction: column; align-items: flex-start;
+  grid-column: 4; display: flex; flex-direction: column; align-items: flex-start;
   justify-content: center; gap: 1px;
   justify-self: start; min-width: 0;
 }
 .row-status .status { white-space: nowrap; }
 .row-handshake {
-  grid-column: 4; font-size: 11px; line-height: 1.25;
-  white-space: nowrap;
+  grid-column: 5; min-width: 0;
+  color: var(--text-2);
+  font-size: var(--type-sm); line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.row-handshake .mono { font-size: 1em; }
 .row-traffic {
-  position: relative; grid-column: 5; font-size: 11px; line-height: 1.25;
+  position: relative; grid-column: 6; font-size: var(--type-sm); line-height: 1.25;
   white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: var(--text-2);
   min-width: 0;
 }
 .traffic-disclosure { position: relative; width: 100%; }
 .traffic-disclosure > summary {
-  position: relative; padding-right: 10px; padding-block: 4px; min-height: 24px;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  position: relative; padding-right: 6px; padding-block: 4px; min-height: 24px;
+  cursor: pointer;
   list-style: none; border-radius: var(--radius-sm);
-  white-space: nowrap;
+  /* The pair is one line of two fixed-minimum values: a value never wraps
+     inside itself, and the hidden chevron does not shift it on hover. */
+  white-space: nowrap; overflow: hidden;
 }
+.traffic-pair { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.traffic-up, .traffic-down { display: inline-block; min-width: 84px; white-space: nowrap; }
+.traffic-sep { flex: none; }
 .traffic-disclosure > summary::-webkit-details-marker { display: none; }
+/* The chevron is row noise: it appears only on hover, keyboard focus or when
+   the full values are open, at the right edge of the traffic cell. */
 .traffic-disclosure > summary::after {
-  content: ''; position: absolute; top: calc(50% - 3px); right: 3px;
+  content: ''; position: absolute; top: calc(50% - 3px); right: 1px;
   width: 5px; height: 5px;
   border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
   transform: rotate(45deg);
+  opacity: 0;
 }
+.traffic-disclosure > summary:hover::after,
+.traffic-disclosure > summary:focus-visible::after,
+.traffic-disclosure[open] > summary::after { opacity: 1; }
 .traffic-disclosure[open] > summary::after { transform: rotate(225deg); }
 .traffic-disclosure > summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .traffic-full-value {
-  display: block; font-size: 11px; line-height: 1.5;
+  display: block; font-size: var(--type-sm); line-height: 1.5;
 }
 .traffic-disclosure[open] > .traffic-full-value:first-of-type { margin-top: 4px; }
 .traffic-disclosure[open] > .traffic-full-value:last-child { padding-bottom: 4px; }
@@ -1839,36 +2046,44 @@ summary.btn::-webkit-details-marker { display: none; }
 }
 .traffic-disclosure[open] > .traffic-full-value { white-space: normal; }
 .row-limits {
-  grid-column: 6; display: flex; flex-direction: column;
-  gap: 1px; min-width: 0; font-size: 11px; line-height: 1.25;
+  grid-column: 7; display: flex; flex-direction: column;
+  gap: 1px; min-width: 0; font-size: var(--type-sm); line-height: 1.25;
 }
 .limit-rate {
-  color: var(--text); font-size: 1em; line-height: 1.25;
+  color: var(--text-2); font-size: 1em; line-height: 1.25;
   font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* One line: used / limit · percent, then the meter, then the warning reason.
+   The first track is content-sized so the percent sits next to the pair, not
+   on the far edge of the cell; the trailing fr track only lets the meter span
+   the full cell. */
 .row-quota {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center; gap: 1px 6px; min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto auto minmax(0, 1fr);
+  align-items: center; gap: 1px 4px; min-width: 0;
 }
-.quota-disclosure { position: relative; width: 100%; min-width: 0; }
+.quota-disclosure { grid-column: 1; grid-row: 1; position: relative; width: auto; min-width: 0; }
 .quota-disclosure > summary {
-  position: relative; padding-right: 10px; padding-block: 4px; min-width: 0; min-height: 24px;
+  position: relative; padding-right: 6px; padding-block: 4px; min-width: 0; min-height: 24px;
   overflow: hidden; text-overflow: ellipsis; cursor: pointer;
   list-style: none; border-radius: var(--radius-sm); white-space: nowrap;
 }
 .quota-disclosure > summary::-webkit-details-marker { display: none; }
-.quota-disclosure > summary::after {
-  content: ''; position: absolute; top: calc(50% - 3px); right: 3px;
-  width: 5px; height: 5px;
-  border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
+/* The disclosure chevron belongs to the whole quota line, not to the pair:
+   column 4 starts right after the percent track, so the reading order stays
+   pair · percent and the chevron never splits them. */
+.row-quota::after {
+  content: ''; grid-column: 4; grid-row: 1; justify-self: start; align-self: center;
+  width: 5px; height: 5px; margin-left: 2px;
+  border-right: 1px solid var(--text-2); border-bottom: 1px solid var(--text-2);
   transform: rotate(45deg);
 }
-.quota-disclosure[open] > summary::after { transform: rotate(225deg); }
+.row-quota:has(.quota-disclosure[open])::after { transform: rotate(225deg); }
 .quota-disclosure > summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-.quota-full-value { display: block; font-size: 11px; line-height: 1.5; }
+.quota-full-value { display: block; font-size: var(--type-sm); line-height: 1.5; }
 .quota-disclosure[open] > .quota-full-value:first-of-type { margin-top: 4px; }
 .quota-disclosure[open] > .quota-full-value:last-child { padding-bottom: 4px; }
 .quota-disclosure[open] {
@@ -1880,92 +2095,185 @@ summary.btn::-webkit-details-marker { display: none; }
   box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
 }
 .quota-disclosure[open] > .quota-full-value { white-space: normal; }
-.quota-percent {
+.quota-sep {
   grid-column: 2; grid-row: 1;
-  display: block; min-width: 0; color: var(--text);
-  font-size: 11px; line-height: 1.25; white-space: nowrap;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.25;
+}
+.quota-percent {
+  grid-column: 3; grid-row: 1;
+  display: block; min-width: 0; color: var(--text-2);
+  font-size: var(--type-sm); line-height: 1.25; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .quota-nums {
-  color: var(--text); font-size: 11px; line-height: 1.25;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1.25;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.quota-reason { grid-column: 1 / -1; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
-.quota-bar { grid-column: 1 / -1; width: 100%; height: 3px; margin: 1px 0 0; }
+.quota-reason { grid-column: 1 / -1; grid-row: 3; font-size: var(--type-sm); line-height: 1.25; overflow-wrap: anywhere; }
+/* One owner for the meter: the row places it, this rule supplies the native
+   progress reset and the neutral track; warn/err only recolor it. */
+.quota-bar {
+  display: block; grid-column: 1 / -1; grid-row: 2;
+  width: 100%; max-width: none; height: 3px; margin: 1px 0 0;
+  appearance: none; -webkit-appearance: none;
+  border: 0; border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.quota-bar::-webkit-progress-bar { background: var(--surface-2); }
+.quota-bar::-webkit-progress-value { background: var(--accent); }
+.quota-bar::-moz-progress-bar { background: var(--accent); }
 .quota-bar-warn::-webkit-progress-value { background: var(--warn); }
 .quota-bar-warn::-moz-progress-bar { background: var(--warn); }
 .quota-bar-err { border: 1px solid var(--err); box-sizing: border-box; }
 .quota-bar-err::-webkit-progress-value { background: var(--err); }
 .quota-bar-err::-moz-progress-bar { background: var(--err); }
 .row-delivery {
-  grid-column: 7; display: flex; align-items: center;
+  grid-column: 3; display: flex; flex-wrap: nowrap; align-items: center;
   justify-content: flex-start; gap: 4px; min-width: 0;
-  padding-right: 26px;
 }
-.row-delivery .btn { padding: 2px 4px; font-size: var(--type-xs); }
-.row-delivery .mono { font-size: max(12px, 1em); }
-.row-delivery form { display: flex; margin: 0; }
-.row-delete-disclosure {
-  position: relative; min-width: 0; max-width: 100%;
+/* Row actions: 24px targets with 16px icons; the client name stays in the
+   accessible name and tooltip of every icon-only control. */
+.row-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; min-height: 24px; padding: 0;
+  color: var(--text-2);
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none;
 }
-.row-delete-disclosure > summary { list-style: none; cursor: pointer; }
-.row-delete-disclosure > summary::-webkit-details-marker { display: none; }
-.row-delete-disclosure[open] > form {
-  position: static; width: auto; max-width: 100%;
-  padding: 4px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 16%, transparent);
+.row-action:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
+.row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-action svg {
+  width: var(--control-icon); height: var(--control-icon); flex: none;
+  stroke: currentColor; fill: none; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
 }
-.row-delete-disclosure > form .row-delete-confirm {
-  min-height: 28px; max-width: 100%;
-  white-space: normal; overflow-wrap: anywhere;
+.row-delivery form { margin: 0; }
+
+/* ⋯ menu: a native disclosure, so it opens and closes without JS. The body
+   leaves the flow: an open menu never changes the row height. */
+.row-actions-menu { position: relative; }
+.row-actions-menu > summary { list-style: none; cursor: pointer; }
+.row-actions-menu > summary::-webkit-details-marker { display: none; }
+.row-actions-menu[open] { z-index: 30; }
+.row-actions-menu[open] > summary { color: var(--text); background: var(--surface-2); }
+.row-actions-menu-body {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
+  display: flex; flex-direction: column;
+  min-width: 190px; max-width: min(260px, calc(100vw - 32px));
+  padding: 4px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 18%, transparent);
 }
+.row-actions-menu-body form { margin: 0; }
+.row-actions-item {
+  display: flex; align-items: center; width: 100%; min-height: 32px;
+  padding: 0 10px;
+  border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text);
+  font: inherit; font-size: var(--type-body); text-align: left;
+  white-space: nowrap; cursor: pointer;
+}
+.row-actions-item:hover { background: var(--surface-2); text-decoration: none; }
+.row-actions-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row-actions-danger { color: var(--err); }
+.row-actions-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .row-delete {
   min-width: 24px; min-height: 24px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.row-delete .ic { width: 14px; height: 14px; }
-.qr-thumb {
-  padding: 0; min-width: 24px; min-height: 24px;
-  display: inline-flex; align-items: center; justify-content: center;
+.row-delete .ic { width: var(--control-icon); height: var(--control-icon); }
+/* Client management panel: a right-side drawer ≥768px and an in-flow block
+   in the mobile card. Without JS it opens by :target (#manage-ID); .is-open
+   is rendered by the server when a management form re-renders with errors. */
+.manage-panel {
+  --manage-pad: 28px;
+  --manage-sidebar: var(--sidebar-w);
+  display: none;
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
 }
-.qr-thumb img { width: 22px; height: 22px; }
-.row-manage { margin: 0; border: 0; padding: 0; }
-.row-manage > summary {
-  position: absolute; top: 0; right: 8px;
-  width: 24px; height: 46px;
-  display: inline-flex; align-items: center; justify-content: center;
-  gap: 3px; padding: 0;
-  color: var(--text-2); font-size: 12px; cursor: pointer;
+.manage-panel:target,
+.manage-panel.is-open { display: flex; flex-direction: column; }
+/* Any fragment target owns the view: only the targeted panel is shown, so a
+   panel the server opened on an error re-render (is-open) does not pop back
+   after navigating to another hash. With no target it stays visible. */
+body:has(:target) .manage-panel.is-open:not(:target) { display: none; }
+.client-row:has(.manage-panel:target),
+body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var(--surface-2); }
+@media (min-width: 768px) {
+  .manage-panel {
+    position: fixed; top: 0; bottom: 0; z-index: 40;
+    /* The right edge follows the centered content column, not the viewport
+       edge on ultra-wide screens: rail + (viewport − rail − content)/2 + pad. */
+    right: calc(max(0px, (100% - var(--manage-sidebar) - var(--content-max)) / 2) + var(--manage-pad));
+    width: min(400px, calc(100% - 16px));
+    border-left: 1px solid var(--border);
+    box-shadow: -12px 0 32px color-mix(in srgb, var(--text) 18%, transparent);
+  }
 }
-.row-manage > summary::-webkit-details-marker { display: none; }
-.row-manage > summary::after { content: none; }
-.row-manage[open] > summary { color: var(--text); }
-.manage-mark {
-  width: 6px; height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+@media (min-width: 768px) and (max-width: 1023px) {
+  .manage-panel { --manage-sidebar: 72px; }
 }
-.row-manage[open] .manage-mark { transform: rotate(225deg); }
-.manage-label { display: none; }
-.manage-delete { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 8px; }
-.manage-delete .row-delete { gap: 6px; padding: 4px 8px; min-height: 28px; }
-.manage-delete .row-delete-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-@media (min-width: 1200px) {
-  .clients-panel { --client-cols: 24px minmax(86px, 1.4fr) 76px 82px 112px minmax(158px, 1fr) 214px; }
-  .row-delivery { padding-right: 98px; }
-  .row-manage > summary { width: 94px; }
-  .manage-label { display: inline; }
+@media (max-width: 1100px) {
+  .manage-panel { --manage-pad: 22px; }
 }
+@media (max-width: 767px) {
+  .manage-panel { margin-top: 6px; border-top: 1px solid var(--border); }
+}
+.manage-panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.manage-panel-title {
+  min-width: 0; margin: 0;
+  font-size: var(--type-section); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.manage-panel-close { flex: none; }
+.manage-panel-close svg {
+  width: var(--control-icon); height: var(--control-icon);
+  stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round;
+}
+
+/* Below 1360px the handshake column disappears: its one DOM cell moves to a
+   second line under the status (which spans the freed track), so the value is
+   never duplicated for AT. The header cell stays in the accessibility tree but
+   is visually hidden. */
+@media (min-width: 768px) and (max-width: 1359px) {
+  .row-summary { grid-template-rows: auto auto; }
+  .row-check, .row-identity, .row-delivery, .row-traffic, .row-limits { grid-row: 1 / span 2; }
+  .row-status {
+    grid-column: 4 / span 2; grid-row: 1;
+    flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 1px 8px;
+  }
+  .row-handshake { grid-column: 4 / span 2; grid-row: 2; }
+  .roster-head .col-status { grid-column: 4 / span 2; }
+  .roster-head .col-handshake {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
+
 .manage-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px 14px;
-  padding: 8px 0 6px;
-  border-top: 1px solid var(--border);
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .manage-block { display: flex; flex-direction: column; gap: 0; min-width: 0; }
-.manage-block + .manage-block { border-top: 0; padding-top: 0; }
+.manage-body > .manage-block + .manage-block {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
 /* P4 hierarchy (AWG-VIS-003), the same scale as Settings: the block h3 is the
    only 16px level, labels and controls are primary information (13/14px),
    hints and facts stay secondary (12px). */
@@ -1985,26 +2293,35 @@ summary.btn::-webkit-details-marker { display: none; }
 .manage-block .form + .form { margin-top: 8px; }
 .manage-block .field { gap: 4px; }
 .manage-block .input { font-size: var(--type-body); }
+/* Numeric management fields keep Inter and align digits without the mono face. */
+.input-numeric { font-variant-numeric: tabular-nums; }
 .manage-block .field-label { font-size: var(--type-sm); }
 .manage-block .field-hint { font-size: var(--type-xs); line-height: 1.4; }
 .manage-block .btn { min-height: 32px; padding: 4px 10px; font-size: var(--type-body); }
 .manage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 .manage-facts { gap: 3px 10px; font-size: var(--type-xs); }
-.manage-facts .field-hint { display: block; margin-top: 1px; }
-@media (min-width: 1024px) {
-  .manage-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .manage-facts-block { grid-column: 1 / -1; }
-}
-@media (min-width: 1440px) {
-  .manage-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .manage-facts-block { grid-column: auto; }
-}
+.manage-facts .field-hint { display: block; margin-top: 1px; font-family: var(--font-sans); }
+
+/* Danger zone: separated from the ordinary configuration sections by the
+   shared section rule; its controls are destructive and never mixed with them. */
+.delete-disclosure { min-width: 0; max-width: 100%; }
+.delete-disclosure > summary { list-style: none; cursor: pointer; }
+.delete-disclosure > summary::-webkit-details-marker { display: none; }
+.delete-disclosure[open] > summary { margin-bottom: 2px; }
+.delete-disclosure .field-hint { display: block; margin: 4px 0 8px; }
+.delete-disclosure .btn + .btn { margin-left: 4px; }
+.row-delete-confirm { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.delete-dialog h3 { overflow-wrap: anywhere; }
 
 /* ---------- Server: readiness chips, compact basic/advanced/HPK ---------- */
 .server-head {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
+.server-head > h1 { flex: none; }
+.server-head .server-chips { flex: 0 1 auto; }
 .server-chips {
   grid-column: 1; display: grid;
   grid-template-columns: repeat(4, max-content);
@@ -2016,21 +2333,32 @@ summary.btn::-webkit-details-marker { display: none; }
   min-width: 0; min-height: 24px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface);
-  font-size: 12px; line-height: 1; white-space: nowrap;
+  font-size: var(--type-sm); line-height: 1; white-space: nowrap;
 }
 .server-chip-label {
   min-width: 0;
-  color: var(--text-2); font-size: 12px; line-height: 1;
+  color: var(--text-2); font-size: var(--type-sm); line-height: 1;
   text-transform: none; letter-spacing: normal;
 }
 .server-chip .status {
-  min-width: 0; font-size: 12px; line-height: 1.1;
+  min-width: 0; font-size: var(--type-sm); line-height: 1.1;
   white-space: nowrap;
 }
 .server-chip a {
   display: inline-flex; align-items: center;
   min-height: 24px; padding-inline: 0;
-  font-size: 12px; line-height: 1;
+  font-size: var(--type-sm); line-height: 1;
+}
+/* 768–800px: the four readiness pills are the widest fixed row in the
+   narrowest tablet content box (72px rail + page gutters leave 652px at
+   768px, the worst state needs 685px). The outer gap is already 4px, and the
+   §4.1 pill format (padding, radius, border, 24px, 13px text) is fixed, so
+   the remaining non-format spacing is inside the pill: 3px between label and
+   status and 4px around the status dot keep the strip on one 24px line
+   without hiding text or changing the format. */
+@media (min-width: 768px) and (max-width: 800px) {
+  .server-chip { gap: 3px; }
+  .server-chip .status { gap: 4px; }
 }
 .server-basic { padding: 10px 12px; }
 .server-basic .form { gap: 9px; }
@@ -2038,8 +2366,33 @@ summary.btn::-webkit-details-marker { display: none; }
 .server-basic .group-legend { margin: 4px 0; }
 .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); gap: 7px 12px; }
 .server-basic .field-wide { grid-column: 1 / -1; }
+/* Label-left row: ~220px caption column plus a field column capped at 360px
+   (contract §6.3). Below 768px the row stacks; 720–767px keeps the legacy
+   two-field grid. The Apply button repeats the field column, so it sits under
+   the fields rather than under the captions. */
+@media (min-width: 768px) {
+  .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .server-basic .field {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 360px);
+    gap: 6px 16px;
+    align-items: start;
+  }
+  .server-basic .field > .field-label { padding-top: 7px; }
+  .server-basic .field-control { max-width: 360px; }
+  .server-apply {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 360px);
+    gap: 0 16px;
+  }
+  .server-apply .btn { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 767px) {
+  .server-apply { display: flex; }
+  .server-basic .field-control { max-width: 360px; }
+}
 .group-legend {
-  font-size: 10px; font-weight: 600;
+  font-size: var(--type-sm); font-weight: 600;
   text-transform: none; letter-spacing: normal;
   color: var(--text-2);
 }
@@ -2051,26 +2404,36 @@ summary.btn::-webkit-details-marker { display: none; }
   border: 0; border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
-.ack-block .callout { font-size: 10px; }
-.ack-row { min-height: 24px; padding-block: 2px; font-size: 11px; gap: 6px; }
-.adv-details { padding: 10px 12px; }
-.adv-details > .adv-summary { min-height: 24px; padding-block: 3px; font-size: 13px; }
-.adv-details > .adv-summary::after {
-  content: ''; width: 7px; height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-  margin-left: auto; flex: none;
+.ack-block .callout { font-size: var(--type-sm); }
+/* The UDP publication consequence is decision-critical: it stays visible
+   (never in an InfoHint) and reads as a warning line, not routine help. */
+#hint-basic-listen_port {
+  color: var(--text);
+  border-left: 2px solid var(--warn);
+  padding-left: var(--space-2);
 }
-.adv-details[open] > .adv-summary::after { transform: rotate(225deg); }
+.ack-row { min-height: 24px; padding-block: 2px; font-size: var(--type-sm); gap: 6px; }
+.adv-details { padding: 10px 12px; }
+.adv-details > .adv-summary { min-height: 24px;
+  margin: -10px -12px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  font-size: var(--type-section);
+}
+.adv-details > .adv-summary:hover { background: var(--surface-2); }
+.adv-details[open] > .adv-summary { margin-bottom: 4px; }
 .adv-details .hint { margin-top: 4px; }
 .adv-group { margin: 0 0 10px; }
-.adv-group legend { font-size: 11px; }
+.adv-group legend { font-size: var(--type-sm); }
 .adv-grid {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 6px 10px;
 }
-.hpk-section { border-top: 1px solid var(--border); padding-top: 8px; }
+.hpk-section {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
 .hpk-disclosure > summary { min-height: 32px; cursor: pointer; }
 .hpk-disclosure[open] > summary { margin-bottom: 8px; }
 .hpk-row {
@@ -2083,48 +2446,95 @@ summary.btn::-webkit-details-marker { display: none; }
 .hpk-title { margin: 0; font-size: var(--type-section); font-weight: 600; }
 .hpk-risk { margin-top: 4px; }
 .hpk-risk > summary {
+  display: flex; align-items: center; gap: 8px;
   min-height: 24px; padding-block: 4px;
-  color: var(--text); font-size: 10px; cursor: pointer;
+  color: var(--text); font-size: var(--type-sm); cursor: pointer;
+  list-style: none;
 }
+.hpk-risk > summary::-webkit-details-marker { display: none; }
+/* Same custom right-edge chevron as the other disclosures, instead of the
+   native marker. */
+.hpk-risk > summary::after {
+  content: ''; width: 7px; height: 7px; margin-left: auto; flex: none;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--transition);
+}
+.hpk-risk[open] > summary::after { transform: rotate(225deg); }
 .hpk-risk .field-hint { margin-top: 3px; }
 .hpk-action { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .hpk-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .hpk-form .ack-row { flex: 1 1 260px; }
 .hpk-form .btn { flex: none; }
 .diag-details { padding: 8px 12px; }
-.diag-details > summary { font-size: 11px; }
+.diag-details > summary { font-size: var(--type-sm); }
 
 /* ---------- Monitoring: one top strip, compact chart and table ---------- */
-.mon-head { align-items: center; }
+/* The heading row keeps its refresh control next to the title and the
+   generated-at clock (never pinned to the right edge), matching the mockup's
+   left-aligned page header. */
+.mon-head {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.mon-head > h1 { flex: none; }
+.mon-head-meta {
+  display: inline-flex; align-items: center; flex-wrap: wrap;
+  gap: var(--space-2); min-width: 0;
+}
+.mon-updated {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  min-width: 0; color: var(--text-2); font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+.mon-updated-clock {
+  color: var(--text); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* ≥768px: label above the clock keeps the header in one row
+   (h1 → time → refresh) and the h1→refresh center distance ≤300px
+   (329px with the label inline). 1.15 line-height keeps the header
+   at its 30px height. */
+@media (min-width: 768px) {
+  .mon-updated {
+    flex-direction: column; align-items: flex-start;
+    gap: 0; line-height: 1.15;
+  }
+}
 .mon-strip {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: 4px 18px;
+  gap: var(--space-1) var(--space-3);
   min-height: 40px;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 .mon-strip-item {
   display: inline-flex; align-items: baseline; gap: 5px;
-  min-width: 0; font-size: 11px;
+  min-width: 0; font-size: var(--type-sm); line-height: 1.3;
 }
 .mon-strip-label {
-  color: var(--text-2); font-size: 10.5px;
+  color: var(--text-2); font-size: var(--type-sm);
   text-transform: none; letter-spacing: normal;
   white-space: nowrap;
 }
-.mon-strip-sub { color: var(--text-2); font-size: 10.5px; }
-.mon-strip-value { font-size: 13px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.mon-strip .status .mono,
-.mon-strip-total .mono,
-.freshness .mono { font-size: max(12px, 1em); }
-.mon-strip-rates .mono { font-size: 12px; white-space: nowrap; }
-.mon-strip-total { color: var(--text-2); font-size: 10px; font-variant-numeric: tabular-nums; }
+.mon-strip-sub { color: var(--text-2); font-size: var(--type-sm); }
+.mon-strip-value { font-size: var(--type-sm); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.mon-strip .status .mono { font-size: 1em; }
+/* Числа полосы (скорости) несут Inter с tabular-nums: JetBrains Mono
+   остаётся идентификаторам (имя интерфейса, порт, IP). */
+.mon-rate {
+  font-size: var(--type-sm); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mon-strip-total { color: var(--text-2); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .mon-strip-fresh { margin-left: auto; }
 .mon-strip-note {
   flex-basis: 100%; margin: 0; line-height: 1.2;
-  color: var(--text-2); font-size: 10px;
+  color: var(--text-2); font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
 }
 @media (min-width: 768px) {
   .mon-strip:has(.mon-strip-note:not([hidden])) {
@@ -2137,27 +2547,37 @@ summary.btn::-webkit-details-marker { display: none; }
   padding: 2px 8px; border: 1px solid var(--border);
   border-radius: 999px; background: var(--surface); max-width: 100%;
 }
-.freshness .status { font-size: 10px; }
-.freshness-age { color: var(--text-2); }
+.freshness .status { font-size: var(--type-sm); }
+.freshness-age { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.freshness-age::before { content: '·'; margin-right: 4px; }
 .freshness.is-stale { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .freshness.is-offline { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
 
 .chart-panel { padding: 10px 12px; }
-.chart-panel .block-head { margin-bottom: 5px; }
+.chart-panel .block-head { margin-bottom: 5px; flex-wrap: wrap; }
 .chart { min-height: 160px; }
 .chart svg { height: 180px; }
-.chart-legend { margin-top: 3px; gap: 10px; font-size: 10px; }
-.chart-summary { margin-top: 3px; gap: 4px 14px; font-size: 10px; }
-.chart-meta { margin-top: 3px; font-size: 10px; }
+.chart-legend { margin-top: 3px; gap: 10px; font-size: var(--type-sm); }
+.chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+.chart-summary .mon-num { color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-meta { margin-top: 3px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+#mon-range { font-variant-numeric: tabular-nums; }
 .mon-clients-panel { padding: 10px 12px; }
 .mon-clients-panel .block-head { margin-bottom: 5px; }
 .mon-table th { padding: 5px 8px; }
-.mon-table td { padding: 5px 8px; font-size: 11px; }
+.mon-table td { padding: 5px 8px; font-size: var(--type-sm); }
 .mon-table .client-cell { min-width: 140px; }
-.mon-table .client-name { font-size: 12px; }
-.mon-table .client-ip { font-size: 10px; }
+.mon-table .client-name { font-size: var(--type-sm); }
+.mon-table .client-ip { font-size: var(--type-sm); }
 .mon-table .client-status { min-width: 90px; }
 .mon-line { display: block; white-space: nowrap; line-height: 1.25; }
+/* Traffic, speed and handshake are numbers/times: Inter with tabular-nums in
+   the secondary text token (the client IP above stays JetBrains Mono). */
+.mon-table .mon-line,
+.mon-table .mon-value {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---------- Responsive compression ---------- */
 @media (max-width: 1100px) {
@@ -2167,6 +2587,34 @@ summary.btn::-webkit-details-marker { display: none; }
 @media (min-width: 720px) {
   .server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* 768px and up is the label-left row: one field per row, so the 720px
+   two-field grid is a 720–767px tablet state only. */
+@media (min-width: 768px) {
+  .server-basic .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* ---------- Mobile touch targets (≤767px or coarse pointer) ----------
+   UIC-02: ordinary form/page controls take the 40px large control on touch;
+   dense inline actions keep their ≥24px size, and the mandatory mobile
+   export/delete actions keep the 44px floor. The InfoHint icon stays 16px
+   visually while its hit area grows to 32px. This block precedes the big
+   767px layout block so the latter stays the last @media (max-width: 767px)
+   occurrence (its own delete targets below keep 44px). */
+@media (max-width: 767px), (pointer: coarse) {
+  .input, select.input, textarea.input { min-height: var(--control-lg); }
+  .btn, .btn-sm, .seg-btn,
+  .settings-section .btn, .settings-section .seg-btn,
+  .manage-block .btn { min-height: var(--control-lg); }
+  .app-foot .btn { min-width: var(--control-lg); min-height: var(--control-lg); }
+  .event-msg > a { min-height: var(--control-lg); }
+  .info-hint { width: 32px; height: 32px; margin-left: 0; }
+  .clients-toolbar a[data-export='zip'],
+  .bulk-danger > summary,
+  .bulk-danger-body .btn-destructive,
+  .manage-zone .row-delete,
+  .manage-zone .delete-dialog-open,
+  .delete-disclosure .row-delete-confirm,
+  .delete-dialog .btn { min-height: 44px; }
+}
 @media (max-width: 767px) {
   .page-container { padding: 16px 14px 36px; gap: 12px; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
@@ -2175,67 +2623,150 @@ summary.btn::-webkit-details-marker { display: none; }
   /* 2×2 wrap band below 768px: the one-line readiness strip is a ≥768px
      requirement (tablet density decision); 640–767 must wrap, not overflow. */
   .server-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .server-chips { width: 100%; }
+  /* Wrapped chips are exempt from the 40px strip target: let a long localized
+     label wrap inside its half-width cell instead of forcing page overflow. */
+  .server-chip { flex-wrap: wrap; white-space: normal; }
+  .server-chip .status, .server-chip a { white-space: normal; }
   .dash-status-strip { gap: 3px 10px; }
   .dash-strip-when { margin-left: 0; }
-  .create-client .form { width: 100%; }
   .hpk-row { grid-template-columns: minmax(0, 1fr); }
   .mon-strip { gap: 3px 12px; }
   .mon-strip-fresh { margin-left: 0; }
-  /* Clients: stacked card row below 768px — only "no horizontal page
-     overflow" is required there (user decision keeps the compact row down
-     to 768px). */
+  /* Clients: stacked card row below 768px. One grid owner for the card:
+     checkbox / identity / status on the first line, the 44px action row,
+     traffic and limits below; 12px between columns, 8px between blocks, and
+     16px block padding so nothing touches the row separator. */
   .clients-panel { --client-cols: 24px minmax(0, 1fr) auto; }
   .roster-head { display: none; }
   .row-summary {
     grid-template-columns: 24px minmax(0, 1fr) auto;
     grid-template-areas:
       'check identity status'
-      '. handshake traffic'
-      '. limits limits'
-      '. actions actions';
-    gap: 3px 8px;
+      '. actions handshake'
+      '. traffic traffic'
+      '. limits limits';
+    column-gap: 12px;
+    row-gap: 8px;
+    padding: 16px 0;
     align-items: start;
   }
-  .row-check { grid-area: check; padding-top: 2px; }
-  .row-identity { grid-area: identity; }
-  .row-status { grid-area: status; align-self: center; }
-  .row-handshake { grid-area: handshake; }
-  /* Keep the compact summary bounded; an open disclosure stays in card flow. */
-  .row-traffic { grid-area: traffic; justify-self: start; max-width: 112px; }
+  .row-check {
+    grid-area: check; align-self: start; justify-self: start;
+    justify-content: flex-start; min-height: 0; height: 20px; padding: 0;
+  }
+  .row-identity { grid-area: identity; gap: 2px; }
+  .row-status {
+    grid-area: status; align-self: start; justify-self: end;
+    align-items: flex-end; text-align: right; gap: 2px;
+  }
+  .row-handshake { grid-area: handshake; align-self: center; justify-self: end; text-align: right; }
+  /* Four 44x44 targets stay on one line at 320. The -14px offset puts the
+     first 16px glyph on the identity column instead of the target box. */
+  .row-delivery {
+    grid-area: actions; flex-wrap: nowrap; position: relative;
+    align-self: center; gap: 0; margin-left: -14px;
+  }
+  .row-delivery .row-action { min-width: 44px; min-height: 44px; }
+  /* The traffic cell owns the whole card line: the chevron sits at the
+     card's right edge instead of right after the values. */
+  .row-traffic { grid-area: traffic; justify-self: stretch; max-width: 100%; }
+  .traffic-disclosure > summary { padding-right: 14px; }
+  .traffic-disclosure > summary::after { opacity: 1; }
   .traffic-disclosure[open] {
     max-width: none;
   }
+  /* Limits and quota are one stack, not two columns: pair · percent, meter,
+     then the reason; the meter clears the card edge. Three explicit columns
+     (pair / separator / percent): the pair keeps the flexible first track and
+     hugs the separator, the percent closes the line at the card edge, and the
+     meter and reason span all three. No child is placed outside them. */
   .row-limits {
-    grid-area: limits; flex-direction: row; flex-wrap: wrap;
-    align-items: flex-start; gap: 2px 10px;
+    grid-area: limits; display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: 6px; padding: 0;
   }
-  .row-quota { flex: 1 1 140px; }
-  .row-delivery { grid-area: actions; padding-right: 0; flex-wrap: wrap; }
-  .row-delivery .btn {
-    min-width: 44px; min-height: 44px;
-    padding: 4px 6px;
+  .limit-rate { white-space: normal; }
+  .row-quota {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px; align-items: center; width: 100%;
   }
-  .qr-thumb {
-    min-width: 44px; min-height: 44px;
-    display: inline-flex; align-items: center; justify-content: center;
+  .quota-disclosure { width: auto; justify-self: end; max-width: 100%; }
+  /* On the card the chevron belongs to the quota pair: the row-level chevron
+     of the desktop line would add a grid track after the percent, pushing it
+     off the card's right edge. */
+  .row-quota::after { content: none; }
+  .quota-disclosure > summary { position: relative; padding-right: 14px; }
+  .quota-disclosure > summary::after {
+    content: ''; position: absolute; top: calc(50% - 3px); right: 2px;
+    width: 5px; height: 5px;
+    border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
+    transform: rotate(45deg);
   }
-  .row-delete-disclosure > form .row-delete-confirm { min-height: 44px; }
-  .manage-delete .row-delete { min-width: 44px; min-height: 44px; }
+  .quota-disclosure[open] > summary::after { transform: rotate(225deg); }
+  .quota-reason { margin: 0; }
+  .quota-bar { max-width: none; height: 4px; margin: 2px 0 0; }
+  .bulk-danger:has(button[value='delete']:disabled) > summary { opacity: 0.55; }
+  /* The ⋯ popover is anchored to the actions cell, not to its icon: in a
+     wrapped card row the icon can sit at the left edge, where a 190px popover
+     would leave the viewport. Right-aligned to the cell it stays inside the
+     viewport from 320px up, and the body is clamped to the viewport minus the
+     page gutters. */
+  .row-actions-menu { position: static; }
+  .row-actions-menu-body {
+    left: auto; right: 0; top: calc(100% + 4px);
+    min-width: 0; width: max-content;
+    max-width: min(260px, calc(100vw - 32px));
+  }
+  .row-actions-item { min-height: 44px; }
+  .manage-zone .row-delete { min-width: 44px; min-height: 44px; }
+  /* Touch targets: the toolbar export, the bulk-delete disclosure and the
+     dialog opener reach 44×44 on phones; their text stays centered. */
+  .clients-toolbar a[data-export='zip'],
+  .bulk-danger > summary,
+  .manage-zone .delete-dialog-open { min-width: 44px; min-height: 44px; }
+  .delete-disclosure .row-delete-confirm,
+  .delete-dialog .btn { min-height: 44px; }
   #clients-search { flex: 1 0 100%; min-width: 0; }
   #clients-filter { flex: 1 1 130px; min-width: 0; }
   /* The longest sort label («Дата создания: новые → старые», 195px) needs
      ~230px with the select padding and arrow: a 280px basis keeps it readable
      and, when the row cannot fit it, flex-wrap gives the sort its own line. */
   #clients-sort { flex: 1 1 280px; min-width: 0; }
-  .qr-thumb img { width: 24px; height: 24px; }
-  .row-manage > summary {
-    position: static; width: auto; height: auto;
-    min-height: 24px;
-    padding: 5px 0 1px; justify-content: flex-start;
-    font-size: 12px;
+
+  /* Section captions are section-level headings, not 13px secondary text. */
+  .server-basic .group-legend,
+  .adv-group legend {
+    color: var(--text);
+    font-size: var(--type-section);
+    font-weight: 600;
+    line-height: 1.35;
   }
-  .manage-label { display: inline; }
-  .manage-body { grid-template-columns: minmax(0, 1fr); }
+  /* The shared type-role list at the end of the file also names
+     .adv-group legend at 13px; this more specific rule keeps the mobile
+     section scale without changing the desktop size. */
+  .adv-details .adv-group legend {
+    color: var(--text);
+    font-size: var(--type-section);
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  /* Interface starts a new section: keep it clear of the DNS hint above. */
+  .server-basic .form-group + .form-group { margin-top: var(--space-2); }
+  /* Advanced carries the same right-edge chevron as the other Server
+     disclosures and no longer a larger, bolder title of its own. */
+  .adv-details > .adv-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .adv-details > .adv-summary { font-size: var(--type-body); }
+  .adv-details > .adv-summary::before { content: none; }
+  .adv-details > .adv-summary::after {
+    content: ''; width: 7px; height: 7px; flex: none;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform var(--transition);
+  }
+  .adv-details[open] > .adv-summary::after { transform: rotate(225deg); }
+  /* Units clear the phone edge instead of sitting on it. */
+  .input-unit { padding-right: var(--space-2); }
 }
 /* Clients: the compact single-row roster now extends down to 768px (user
    decision: density over touch-target comfort in the 768–860 band). The 860
@@ -2245,116 +2776,86 @@ summary.btn::-webkit-details-marker { display: none; }
   .page-head { grid-template-columns: minmax(0, 1fr); }
   .page-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
   .server-chips { grid-column: 1; grid-row: auto; justify-content: flex-start; gap: 4px; }
-  .clients-toolbar { gap: 6px; }
+  .clients-toolbar { gap: 4px; }
   #clients-search { flex-basis: 100%; }
   #clients-filter { flex: 1 1 130px; }
   #clients-sort { flex: 1 1 280px; }
+  #clients-filter, #clients-sort { max-width: none; }
   .clients-count { margin-left: 0; }
 }
 /* 768–860px: the ≥861 compact row with tighter columns inside the 72px
    icon-rail content box. Fixed tracks carry what must not truncate (checkbox,
-   status badges incl. dot, the 12px "HANDSHAKE" header, action buttons);
-   numeric cells keep ellipsis + the existing traffic/quota disclosures and the
-   manage body for full values. 3px column gap: min tracks sum to 637px, the
-   content box at 768px even with a classic scrollbar. */
+   action targets, status dot and text, the handshake value); the traffic track
+   keeps the two fixed-minimum ↑/↓ values on one line (a value never wraps
+   inside itself) and the quota track carries the full pair · percent line.
+   1px column gap: tracks sum to 643px (the quota track is 122px so the pair
+   fits even at 100%), 649px with the gaps, inside the 652px content box at
+   768px. A classic 15px scrollbar leaves 637px; the exact remainder there is
+   12px. */
 @media (min-width: 768px) and (max-width: 860px) {
-  .clients-panel { --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px; }
-  .roster-head { gap: 0 3px; }
-  .row-summary { gap: 0 3px; }
+  .clients-panel { --client-cols: 24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr); }
+  .roster-head { gap: 0 1px; }
+  .row-summary { gap: 0 1px; }
   .row-delivery { gap: 3px; }
   .row-handshake { overflow: hidden; text-overflow: ellipsis; }
-  .traffic-disclosure > summary { padding-right: 8px; }
+  .traffic-disclosure > summary { padding-right: 0; }
 }
-/* Above 860px the roomy tracks need 748px (24+86+76+82+112+158+156 + 6×9).
+/* Above 860px the roomy tracks need 850px (24+86+112+160+104+186+124 + 6×9).
    The content box is only 745px at 861 (72px rail) and 740px at 1024 (240px
-   sidebar), so the last track stuck out by 3/8px even though the page itself
-   did not scroll. Reuse the 768–860 track budget whenever the measured
-   container is narrower than the roomy minimum; the fr tracks absorb the
-   rest. The 9px gap stays: 619+54=673px still fits a classic scrollbar. */
+   sidebar), so the measured container stays the authority: reuse the 768–860
+   track budget whenever it is narrower than the roomy minimum so the fr
+   tracks absorb the rest. */
 @media (min-width: 768px) {
-  @container roster (max-width: 747px) {
+  @container roster (max-width: 849px) {
     .roster-head, .row-summary {
-      --client-cols: 24px minmax(58px, 1fr) 76px 81px 102px minmax(126px, 1.2fr) 152px;
+      --client-cols: 24px minmax(52px, 200px) 108px 76px 81px 180px minmax(122px, 1.2fr);
+      gap: 0 1px;
     }
+    .traffic-disclosure > summary { padding-right: 0; }
   }
 }
 @media (max-width: 639px) {
   .monitoring-actions { justify-content: flex-start; }
 }
 
-/* Compact labels seated on --bg / --surface-2 use --text:
-   #64748b there is 4.44:1 / 4.26:1, below 4.5:1. White-surface
-   hints keep --text-2 where they pass and the hierarchy needs it. */
+/* Primary labels stay primary; everything else is secondary text.
+   The secondary token is AA on every surface in both themes, so the
+   former --text fallbacks for contrast are gone. */
 .btn-ghost { color: var(--text); }
 .nav-item { color: var(--text); }
-.who { color: var(--text); }
-.sub, .page-lede { color: var(--text); }
-.state-note { color: var(--text); }
-.hint, .stub-note { color: var(--text); }
-.system-hint { color: var(--text); }
-.system-facts dt, .manage-facts dt { color: var(--text); }
-.clients-panel .row-manage > summary { color: var(--text); }
 
-/* Shared type scale for the operational pages. Keep the compact layout and
-   information hierarchy while avoiding sub-12px interface copy. */
-:root {
-  --type-xs: 12px;
-  --type-sm: 13px;
-  --type-body: 14px;
-  --type-section: 16px;
-  --type-page: 20px;
-  --type-metric: 24px;
-}
-body { font-size: var(--type-sm); }
+/* Shared type roles (scale 24 / 16 / 14 / 13). */
+body { font-size: var(--type-body); }
 h1 { font-size: var(--type-page); }
-h2, .section-title, .card-title, .block-title { font-size: var(--type-section); }
+h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: var(--type-section); }
 .metric-value, .error-code { font-size: var(--type-metric); }
-.nav-item, .btn:not(.btn-sm), .input-unit-tag, .fact-value,
-.metric-sub, .system-hint, .fact-sub, .stat-label, .stat-sub,
-.restore-consequence {
+.nav-item, .btn:not(.btn-sm), .input, .seg-btn, .fact-value,
+.restore-consequence, .event-msg, .row-name, .table, .data-table {
   font-size: var(--type-body);
 }
 .sub, .page-lede, .section-desc, .hint, .empty, .state-note,
 .field-label, .field-hint, .field-error, .form-error, .callout,
 .status, .badge, .event, .event-time, .event-sev,
-.table, .data-table, .table th, .data-table th,
-.btn-sm, .input, .seg-btn, .row-name, .row-ip, .row-handshake,
-.row-traffic, .row-limits, .quota-percent, .quota-nums,
-.traffic-full-value, .quota-full-value, .system-facts,
-.dash-strip-label, .dash-strip-item, .dash-strip-value,
+.table th, .data-table th,
+.btn-sm, .row-ip, .row-handshake, .row-traffic, .row-limits,
+.quota-percent, .quota-nums, .traffic-full-value, .quota-full-value,
+.system-facts, .dash-strip-label, .dash-strip-item, .dash-strip-value,
 .mon-strip-item, .mon-strip-label, .mon-strip-sub, .mon-strip-total, .mon-strip-note,
 .freshness .status, .chart-legend, .chart-summary, .chart-meta,
 .mon-table td, .mon-table .client-ip,
 .server-chip, .server-chip-label, .server-chip .status,
 .server-chip a, .group-legend, .ack-row, .adv-group legend,
-.hpk-risk > summary, .diag-details > summary {
-  font-size: var(--type-xs);
-}
+.hpk-risk > summary, .diag-details > summary,
 .block-meta, .block-note, .system-details > summary, .clients-count,
-.bulk-label, .bulk-selected, .roster-head, .group-legend,
-.ack-row, .adv-group legend, .hpk-risk > summary,
-.diag-details > summary {
-  font-size: var(--type-xs);
-}
-.event-list .event-time, .system-edit, .fact-label,
-.system-details .system-facts, .row-fact-label, .server-chip-label {
-  font-size: var(--type-xs);
-}
+.bulk-label, .bulk-selected, .roster-head,
+.event-list .event-time, .system-edit, .fact-label, .row-fact-label,
 .flash, .auth-foot, .vpn-status, .empty-state,
-#mon-clients td[data-label]::before { font-size: var(--type-xs); }
+.who, .brand-name, .input-unit-tag, .metric-sub, .system-hint,
+.fact-sub, .stat-label, .stat-sub, #mon-clients td[data-label]::before {
+  font-size: var(--type-sm);
+}
 .server-chip { min-height: 24px; }
-.who, .brand-name { font-size: 12px; }
-.clients-panel .field-hint { color: var(--text); }
-.ack-block .callout { font-size: var(--type-xs); }
-.ack-block .field-hint { color: var(--text); }
-.hpk-risk .field-hint { color: var(--text); }
-.settings-restore .field-hint { color: var(--text); }
-/* Settings is flat on --bg: secondary text there needs --text to keep AA. */
-.settings-page .field-hint,
-.settings-page .section-desc,
-.settings-page .input-unit-tag,
-.settings-page .group-legend,
-.settings-about .kv dt { color: var(--text); }
+.ack-block .callout { font-size: var(--type-sm); }
 
 /* ---------- Framed text: единый формат рамки и единственная рамка ----------
    Правила пользователя 2026-12-08 по итогам live-тестирования (docs §4.1):
@@ -2362,7 +2863,7 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
    владелец формата для всего framed text (.server-chip, .badge, .freshness):
    граница 1px solid (нейтрально — --border; статусные варианты несут свой
    семантический цвет границы), радиус 999px, отступ 2px 8px, min-height 24px,
-   текст — --type-xs (12px). Решение владельца (вариант «Д»): единый отступ
+   текст — --type-xs (13px). Решение владельца (вариант «Д»): единый отступ
    2px 8px действует и у чипов — без отступления; бюджет полосы готовности
    держат сокращённые подписи чипов (i18n; замеры — docs §4.1).
    2) «рамка внутри рамки» недопустима: у текста в рамке ровно одна рамка,
@@ -2385,7 +2886,7 @@ h2, .section-title, .card-title, .block-title { font-size: var(--type-section); 
    контейнеры вне списка рамку не теряют. */
 .mon-strip, .auth-card, .modal.hpk-dialog, dialog.modal.qr-dialog,
 .diag-details, .server-basic, .adv-details,
-.create-client[open], .danger-zone,
+.danger-zone,
 .settings-page .settings-restore {
   border: 0;
 }
