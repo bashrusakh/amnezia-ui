@@ -15,8 +15,7 @@ old=1111111111111111111111111111111111111111
 new=2222222222222222222222222222222222222222
 old8=${old:0:8}
 new8=${new:0:8}
-digest_old=$(printf 'a%.0s' {1..64})
-digest_new=$(printf 'b%.0s' {1..64})
+base_digest=$(printf 'c%.0s' {1..64})
 
 repo=$tmp/repo
 raw=$tmp/raw
@@ -30,8 +29,6 @@ write_upstream() { # <dir> <label>
   printf '%s configure\n' "$label" > "$dir/configure_container.sh"
   printf '%s template\n' "$label" > "$dir/template.conf"
   printf '#!/bin/bash\necho "%s startup"\ntail -f /dev/null\n' "$label" > "$dir/start.sh"
-  printf '%s dockerfile\n' "$label" > "$dir/Dockerfile"
-  printf '%s run container\n' "$label" > "$dir/run_container.sh"
 }
 write_upstream "$old_up" old
 write_upstream "$new_up" new
@@ -43,28 +40,20 @@ cp "$old_up/template.conf" "$repo/upstream/awg/template.conf"
 cp "$old_up/template.conf" "$repo/internal/awg/template.conf"
 awk -v idle='tail -f /dev/null' -v adapted='exec /opt/amnezia/bin/awg-panel' \
   '$0 == idle { print adapted; next } { print }' "$old_up/start.sh" > "$repo/upstream/awg/start.sh"
-printf '# upstream @ %s\nFROM amneziavpn/amneziawg-go:latest@sha256:%s\n' "$old" "$digest_old" > "$repo/Dockerfile"
+printf '%s\n' "$old" > "$repo/upstream/PIN"
+printf 'FROM amneziavpn/amneziawg-go:latest@sha256:%s\n' "$base_digest" > "$repo/Dockerfile"
 
 conf_prefix=$(prefix "$repo/upstream/awg/configure_container.sh")
 tmpl_prefix=$(prefix "$repo/upstream/awg/template.conf")
 cat > "$repo/docs/integration-decisions.md" <<'EOF'
 # Decisions
 
-**Upstream source:** `amnezia-vpn/amnezia-client`, branch `dev`, SHA `@OLD@`. All references target this SHA.
-
-| Base | `amneziavpn/amneziawg-go:latest@sha256:@DIGEST@` |
+Upstream source: `amnezia-vpn/amnezia-client`, branch `dev`, pinned in `upstream/PIN`.
 
 configure sha256 `@CONF@…`, template sha256 `@TMPL@…`.
 EOF
-sed -i -e "s/@OLD@/$old/" -e "s/@DIGEST@/$digest_old/" -e "s/@CONF@/$conf_prefix/" -e "s/@TMPL@/$tmpl_prefix/" \
+sed -i -e "s/@CONF@/$conf_prefix/" -e "s/@TMPL@/$tmpl_prefix/" \
   "$repo/docs/integration-decisions.md"
-cat > "$repo/THIRD_PARTY_NOTICES.md" <<'EOF'
-# Notices
-
-- Commit: https://github.com/amnezia-vpn/amnezia-client/tree/@OLD@
-- Base image: `amneziavpn/amneziawg-go:latest@sha256:@DIGEST@`
-EOF
-sed -i -e "s/@OLD@/$old/" -e "s/@DIGEST@/$digest_old/" "$repo/THIRD_PARTY_NOTICES.md"
 
 # A longer digest that starts with the short commit prefix and one that starts
 # with a documented sha256 prefix: both must survive word-boundary replacement.
@@ -97,23 +86,29 @@ run() {
 real_root=$(cd "$(dirname "$0")/../.." && pwd)
 real_sha=$(unset REPO_ROOT; bash "$script" pinned-sha)
 [[ $real_sha =~ ^[0-9a-f]{40}$ ]] || fail "real pinned-sha returned '$real_sha'"
-grep -q -F -- "$real_sha" "$real_root/docs/integration-decisions.md" || fail 'real pinned-sha is absent from the pin doc'
+grep -q -F -- "$real_sha" "$real_root/upstream/PIN" || fail 'real pinned-sha is absent from upstream/PIN'
 
-expect_eq "$(run pinned-sha)" "$old" 'pinned-sha reads the pin from the docs'
+expect_eq "$(run pinned-sha)" "$old" 'pinned-sha reads the pin from upstream/PIN'
 expect_eq "$(run remote-sha)" "$remote_head" 'remote-sha reads the upstream branch'
 run check 2> /dev/null
 
+# --- pin parsing failures ----------------------------------------------------
+mv "$repo/upstream/PIN" "$tmp/PIN.saved"
+if output=$(run pinned-sha 2>&1); then fail 'pinned-sha accepted a missing pin file'; fi
+[[ $output == *'missing pin file'* ]] || fail "unexpected missing-pin error: $output"
+mv "$tmp/PIN.saved" "$repo/upstream/PIN"
+
+printf '%s\n%s\n' "$old" "$new" > "$repo/upstream/PIN"
+if output=$(run pinned-sha 2>&1); then fail 'pinned-sha accepted two pin lines'; fi
+[[ $output == *'exactly one line'* ]] || fail "unexpected two-line error: $output"
+
+printf 'not-a-sha\n' > "$repo/upstream/PIN"
+if output=$(run pinned-sha 2>&1); then fail 'pinned-sha accepted an invalid pin value'; fi
+[[ $output == *'expected a 40-character lowercase commit SHA'* ]] || fail "unexpected invalid-pin error: $output"
+
+printf '%s\n' "$old" > "$repo/upstream/PIN"
+
 # --- consistency checks ------------------------------------------------------
-printf '\n- stale: https://github.com/amnezia-vpn/amnezia-client/tree/%s\n' "$new" >> "$repo/THIRD_PARTY_NOTICES.md"
-if output=$(run pinned-sha 2>&1); then fail 'pinned-sha accepted a disagreeing commit reference'; fi
-[[ $output == *"references commit $new"* ]] || fail "unexpected pin conflict error: $output"
-git -C "$repo" checkout -- THIRD_PARTY_NOTICES.md
-
-sed -i "s/$digest_old/$digest_new/" "$repo/docs/integration-decisions.md"
-if output=$(run check 2>&1); then fail 'check accepted a stale base-image digest'; fi
-[[ $output == *'quotes base-image digest'* ]] || fail "unexpected digest error: $output"
-git -C "$repo" checkout -- docs/integration-decisions.md
-
 sed -i -E 's/sha256 `[0-9a-f]{8}/sha256 `deadbeef/' "$repo/docs/integration-decisions.md"
 if output=$(run check 2>&1); then fail 'check accepted an unknown sha256 prefix'; fi
 [[ $output == *'documented sha256 prefix deadbeef'* ]] || fail "unexpected sha256 error: $output"
@@ -138,11 +133,10 @@ cp "$tmp/new-start.sh" "$new_up/start.sh"
 # --- sync --------------------------------------------------------------------
 run sync "$new" > "$tmp/changed" 2> /dev/null
 expected_changed=$(printf '%s\n' \
-  Dockerfile \
-  THIRD_PARTY_NOTICES.md \
   docs/integration-decisions.md \
   internal/awg/template.conf \
   scripts/run-container.sh \
+  upstream/PIN \
   upstream/awg/configure_container.sh \
   upstream/awg/start.sh \
   upstream/awg/template.conf | sort)
@@ -155,10 +149,8 @@ awk -v idle='tail -f /dev/null' -v adapted='exec /opt/amnezia/bin/awg-panel' \
   '$0 == idle { print adapted; next } { print }' "$new_up/start.sh" > "$tmp/expected-start.sh"
 cmp -s "$tmp/expected-start.sh" "$repo/upstream/awg/start.sh" || fail 'start.sh adaptation not applied'
 
-grep -q -F -- "$new" "$repo/Dockerfile" || fail 'Dockerfile pin not updated'
-grep -q -F -- "$new" "$repo/THIRD_PARTY_NOTICES.md" || fail 'THIRD_PARTY_NOTICES pin not updated'
-grep -q -F -- "$new" "$repo/docs/integration-decisions.md" || fail 'docs pin not updated'
-! grep -q -F -- "$old" "$repo/Dockerfile" || fail 'old pin left in Dockerfile'
+expect_eq "$(cat "$repo/upstream/PIN")" "$new" 'upstream/PIN not updated'
+grep -q -F -- "$base_digest" "$repo/Dockerfile" || fail 'Dockerfile digest was rewritten'
 grep -q -F -- "$new8" "$repo/scripts/run-container.sh" || fail 'short commit prefix not updated'
 grep -q -F -- "$unrelated_commit" "$repo/scripts/run-container.sh" || fail 'unrelated digest was rewritten'
 grep -q -F -- "$unrelated_sha" "$repo/scripts/run-container.sh" || fail 'sha256 prefix inside a digest was rewritten'
@@ -173,26 +165,10 @@ run check 2> /dev/null
 git -C "$repo" add -A
 expect_eq "$(run sync "$new" 2> /dev/null)" '' 'second sync changes nothing'
 
-# --- digest propagation from Dockerfile into docs (Renovate owns the pin) ----
-sed -i "s/$digest_old/$digest_new/" "$repo/Dockerfile"
-run sync "$new" > "$tmp/digest-changed" 2> /dev/null
-grep -qx THIRD_PARTY_NOTICES.md "$tmp/digest-changed" || fail 'digest sync missed THIRD_PARTY_NOTICES.md'
-grep -qx docs/integration-decisions.md "$tmp/digest-changed" || fail 'digest sync missed docs/integration-decisions.md'
-grep -q -F -- "$digest_new" "$repo/THIRD_PARTY_NOTICES.md" || fail 'THIRD_PARTY digest not propagated'
-grep -q -F -- "$digest_new" "$repo/docs/integration-decisions.md" || fail 'docs digest not propagated'
-grep -q -F -- "$digest_new" "$repo/Dockerfile" || fail 'Dockerfile digest fixture was not preserved'
-run check 2> /dev/null
-git -C "$repo" add -A
-
 # --- check detects a diverged embedded template -------------------------------
 printf 'drift\n' >> "$repo/internal/awg/template.conf"
 if run check 2> /dev/null; then fail 'check accepted a diverged embedded template'; fi
 git -C "$repo" checkout -- internal/awg/template.conf
-
-# --- upstream diff for the PR body -------------------------------------------
-diff_out=$(run upstream-diff "$old" "$new" Dockerfile)
-[[ $diff_out == *'-old dockerfile'* && $diff_out == *'+new dockerfile'* ]] || fail "unexpected upstream diff: $diff_out"
-expect_eq "$(run upstream-diff "$old" "$old" Dockerfile)" '' 'identical revisions produce no diff'
 
 # --- branch ownership guard --------------------------------------------------
 origin=$tmp/origin.git

@@ -6,17 +6,12 @@
 #   upstream-sync.sh remote-sha
 #   upstream-sync.sh check
 #   upstream-sync.sh sync [<sha>]
-#   upstream-sync.sh upstream-diff <old-sha> <new-sha> <file>
 #   upstream-sync.sh branch-ownership <branch>
 #
-# The pinned commit has one source: the "Upstream source" line in
-# docs/integration-decisions.md. This script keeps no copy of its own; it
-# rewrites the other references (Dockerfile comment, THIRD_PARTY_NOTICES links,
-# short commit prefixes, documented sha256 prefixes) relative to that pin and
-# the vendored files.
-#
-# The base-image digest is read from Dockerfile and copied into the documents
-# that quote it. The Dockerfile itself stays owned by Renovate.
+# The pinned commit has one source: the single 40-hex line in upstream/PIN.
+# This script keeps no copy of its own; it rewrites the remaining references
+# (short commit prefixes, documented sha256 prefixes) relative to that pin and
+# the vendored files. The base-image digest is owned by Renovate in Dockerfile.
 #
 # Upstream content is treated as data: it is only written to files, never
 # evaluated, and every path is quoted.
@@ -33,13 +28,14 @@ UPSTREAM_GIT_URL=${UPSTREAM_GIT_URL:-https://github.com/amnezia-vpn/amnezia-clie
 UPSTREAM_BRANCH=${UPSTREAM_BRANCH:-dev}
 UPSTREAM_RAW_BASE=${UPSTREAM_RAW_BASE:-https://raw.githubusercontent.com/amnezia-vpn/amnezia-client}
 
-PIN_DOC=docs/integration-decisions.md
+PIN_FILE=upstream/PIN
+INTEGRATION_DOC=docs/integration-decisions.md
 UPSTREAM_DIR=upstream/awg
 EMBEDDED_TEMPLATE=internal/awg/template.conf
 ADAPTED_START_LINE='exec /opt/amnezia/bin/awg-panel'
 UPSTREAM_IDLE_LINE='tail -f /dev/null'
 SYNC_BOT_IDENTITY='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
-UPSTREAM_FILES=(configure_container.sh start.sh template.conf Dockerfile run_container.sh)
+UPSTREAM_FILES=(configure_container.sh start.sh template.conf)
 # Files copied verbatim from upstream (start.sh is adapted separately).
 VENDORED_FILES=(configure_container.sh template.conf)
 
@@ -56,28 +52,22 @@ die() { printf 'upstream-sync: %s\n' "$*" >&2; exit 1; }
 note() { printf 'upstream-sync: %s\n' "$*" >&2; }
 
 usage() {
-  printf 'Usage: %s pinned-sha|remote-sha|check|sync [<sha>]|upstream-diff <old> <new> <file>|branch-ownership <branch>\n' "${0##*/}" >&2
+  printf 'Usage: %s pinned-sha|remote-sha|check|sync [<sha>]|branch-ownership <branch>\n' "${0##*/}" >&2
 }
 
 require_commit() {
   [[ ${1:-} =~ ^[0-9a-f]{40}$ ]] || die "expected a 40-character lowercase commit SHA, got '${1:-}'"
 }
 
-# The pin is the "Upstream source" line. Every 40-hex reference in the files
-# that carry it must agree, so a half-applied manual edit cannot survive a sync.
+# Read the one pin line; a second line must not hide behind the first.
 pinned_sha() {
-  local -a matches
-  local file other sha
-  mapfile -t matches < <(sed -n 's/.*\*\*Upstream source:\*\*.*SHA `\([0-9a-f]\{40\}\)`.*/\1/p' "$REPO_ROOT/$PIN_DOC")
-  [[ ${#matches[@]} -eq 1 ]] || die "expected exactly one pinned upstream SHA in $PIN_DOC, found ${#matches[@]}"
-  sha=${matches[0]}
+  local -a lines
+  local sha
+  [[ -f $REPO_ROOT/$PIN_FILE ]] || die "missing pin file: $PIN_FILE"
+  mapfile -t lines < "$REPO_ROOT/$PIN_FILE"
+  [[ ${#lines[@]} -eq 1 ]] || die "$PIN_FILE must contain exactly one line, found ${#lines[@]}"
+  sha=${lines[0]}
   require_commit "$sha"
-  for file in Dockerfile THIRD_PARTY_NOTICES.md "$PIN_DOC"; do
-    while IFS= read -r other; do
-      [[ $other == "$sha" ]] || die "$file references commit $other, but $PIN_DOC pins $sha"
-    done < <(grep -oE '\b[0-9a-f]{40}\b' "$REPO_ROOT/$file" || true)
-    grep -q -F -- "$sha" "$REPO_ROOT/$file" || die "$file does not reference the pinned upstream commit $sha"
-  done
   printf '%s\n' "$sha"
 }
 
@@ -189,35 +179,6 @@ replace_word_in_tracked() {
   done < <(git -C "$REPO_ROOT" grep -l -F -- "$old" -- . || true)
 }
 
-base_image_digest() {
-  local -a matches
-  mapfile -t matches < <(sed -n 's|^FROM amneziavpn/amneziawg-go:latest@sha256:\([0-9a-f]\{64\}\)$|\1|p' "$REPO_ROOT/Dockerfile")
-  [[ ${#matches[@]} -eq 1 ]] || die "expected exactly one amneziawg-go digest pin in Dockerfile, found ${#matches[@]}"
-  printf '%s\n' "${matches[0]}"
-}
-
-# The Dockerfile digest is owned by Renovate; copy its value into the documents
-# that quote it.
-sync_base_image_docs() {
-  local digest file
-  digest=$(base_image_digest)
-  while IFS= read -r file; do
-    [[ $file == Dockerfile ]] && continue
-    sed -i -E "s|(amneziawg-go:latest@sha256:)[0-9a-f]{64}|\1$digest|g" "$REPO_ROOT/$file"
-  done < <(git -C "$REPO_ROOT" grep -l -F -- 'amneziawg-go:latest@sha256:' -- . || true)
-}
-
-verify_base_image_docs() {
-  local digest file other
-  digest=$(base_image_digest)
-  while IFS= read -r file; do
-    [[ $file == Dockerfile ]] && continue
-    while IFS= read -r other; do
-      [[ $other == "$digest" ]] || die "$file quotes base-image digest $other, but Dockerfile pins $digest"
-    done < <(grep -oE 'amneziawg-go:latest@sha256:[0-9a-f]{64}' "$REPO_ROOT/$file" | sed 's/.*sha256://' || true)
-  done < <(git -C "$REPO_ROOT" grep -l -F -- 'amneziawg-go:latest@sha256:' -- . || true)
-}
-
 # Every documented "sha256 `<prefix>...`" must still name a vendored file.
 verify_documented_sha256() {
   local -a prefixes=()
@@ -228,7 +189,7 @@ verify_documented_sha256() {
   while IFS= read -r prefix; do
     [[ " ${prefixes[*]} " == *" $prefix "* ]] ||
       die "documented sha256 prefix $prefix matches no vendored file; run upstream-sync.sh sync"
-  done < <(grep -oE 'sha256 `[0-9a-f]{8}' "$REPO_ROOT/$PIN_DOC" | sed 's/.*`//' || true)
+  done < <(grep -oE 'sha256 `[0-9a-f]{8}' "$REPO_ROOT/$INTEGRATION_DOC" | sed 's/.*`//' || true)
 }
 
 check() {
@@ -239,7 +200,6 @@ check() {
   fetch_upstream "$sha" "$dir"
   verify_vendored "$sha" "$dir"
   verify_documented_sha256
-  verify_base_image_docs
   note "check passed for upstream $sha"
 }
 
@@ -268,7 +228,7 @@ sync() {
     line_old=$(grep -n -x -F -- "$UPSTREAM_IDLE_LINE" "$dir_old/start.sh" | cut -d: -f1)
     line_new=$(grep -n -x -F -- "$UPSTREAM_IDLE_LINE" "$dir_new/start.sh" | cut -d: -f1)
     if [[ $line_old != "$line_new" ]]; then
-      note "warning: the start.sh adaptation moved from line $line_old to line $line_new; update line references in $PIN_DOC by hand"
+      note "warning: the start.sh adaptation moved from line $line_old to line $line_new; update line references in $INTEGRATION_DOC by hand"
     fi
     cp "$dir_new/configure_container.sh" "$REPO_ROOT/$UPSTREAM_DIR/configure_container.sh"
     cp "$adapted" "$REPO_ROOT/$UPSTREAM_DIR/start.sh"
@@ -280,7 +240,6 @@ sync() {
     replace_word_in_tracked "$(sha256_prefix "$dir_old/template.conf")" "$(sha256_prefix "$dir_new/template.conf")"
     verify_vendored "$new" "$dir_new"
   fi
-  sync_base_image_docs
   # Report only paths this run changed; an already-dirty tree keeps its old list.
   after=$(mktemp)
   TMP_PATHS+=("$after")
@@ -288,33 +247,11 @@ sync() {
   comm -13 <(sort "$before") <(sort "$after")
 }
 
-upstream_diff() {
-  local old=${1:-} new=${2:-} name=${3:-} dir_old dir_new status=0
-  require_commit "$old"
-  require_commit "$new"
-  case "$name" in
-    configure_container.sh|start.sh|template.conf|Dockerfile|run_container.sh) ;;
-    *) die "unknown upstream file: '${name}'" ;;
-  esac
-  dir_old=$(mktemp -d)
-  TMP_PATHS+=("$dir_old")
-  dir_new=$(mktemp -d)
-  TMP_PATHS+=("$dir_new")
-  fetch_file "$old" "$name" "$dir_old/$name"
-  fetch_file "$new" "$name" "$dir_new/$name"
-  diff -u \
-    --label "client/server_scripts/awg/$name @ $old" \
-    --label "client/server_scripts/awg/$name @ $new" \
-    "$dir_old/$name" "$dir_new/$name" || status=$?
-  [[ $status -le 1 ]] || die "diff failed for $name"
-}
-
 case "${1:-}" in
   pinned-sha) pinned_sha ;;
   remote-sha) remote_sha ;;
   check) check ;;
   sync) shift; sync "${1:-}" ;;
-  upstream-diff) shift; upstream_diff "${1:-}" "${2:-}" "${3:-}" ;;
   branch-ownership) shift; branch_ownership "${1:-}" ;;
   *) usage; exit 2 ;;
 esac

@@ -79,7 +79,6 @@ jobs:
       - name: Commit sync result
         if: ${{ steps.sync.outputs.changed == 'true' }}
         env:
-          OLD_SHA: ${{ steps.upstream.outputs.old }}
           NEW_SHA: ${{ steps.upstream.outputs.new }}
         run: |
           set -euo pipefail
@@ -87,12 +86,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$SYNC_BRANCH"
           git add -A
-          if [ "$OLD_SHA" = "$NEW_SHA" ]; then
-            message='ci: refresh stale base-image digest references'
-          else
-            message="ci: sync vendored upstream files to $NEW_SHA"
-          fi
-          git commit -m "$message"
+          git commit -m "ci: sync vendored upstream files to $NEW_SHA"
 
       - name: Push sync branch
         id: push
@@ -120,13 +114,9 @@ jobs:
           {
             echo '## Upstream sync'
             echo
-            if [ "$OLD_SHA" != "$NEW_SHA" ]; then
-              echo "amnezia-vpn/amnezia-client \`dev\`: \`$OLD_SHA\` -> \`$NEW_SHA\`"
-              echo
-              echo "[Upstream compare](https://github.com/amnezia-vpn/amnezia-client/compare/$OLD_SHA...$NEW_SHA)"
-            else
-              echo 'The pinned upstream commit did not change; only stale base-image digest references in documentation were refreshed.'
-            fi
+            echo "amnezia-vpn/amnezia-client \`dev\`: \`$OLD_SHA\` -> \`$NEW_SHA\`"
+            echo
+            echo "[Upstream compare](https://github.com/amnezia-vpn/amnezia-client/compare/$OLD_SHA...$NEW_SHA)"
             echo
             echo '### Changed files'
             echo
@@ -134,28 +124,9 @@ jobs:
             git diff --name-only HEAD^ HEAD
             echo '```'
             echo
-            echo '### Upstream `Dockerfile` diff (old -> new)'
-            echo
-            echo 'The upstream-marked block in the root `Dockerfile` is adapted by hand; reconcile it from this diff.'
-            echo
-            echo '````diff'
-            dockerfile_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" Dockerfile)
-            if [ -n "$dockerfile_diff" ]; then printf '%s\n' "$dockerfile_diff"; else echo '# no upstream changes'; fi
-            echo '````'
-            echo
-            echo '### Upstream `run_container.sh` diff (old -> new)'
-            echo
-            echo '`scripts/run-container.sh` is adapted; update it by hand if the upstream flags or comments changed.'
-            echo
-            echo '````diff'
-            run_container_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" run_container.sh)
-            if [ -n "$run_container_diff" ]; then printf '%s\n' "$run_container_diff"; else echo '# no upstream changes'; fi
-            echo '````'
-            echo
             echo '### Checklist'
             echo
-            echo '- [ ] Review the upstream diffs above; the adapted files are not updated automatically.'
-            echo '- [ ] Reconcile the `Dockerfile` upstream-marked block and `scripts/run-container.sh` when needed.'
+            echo '- [ ] Reconcile the `Dockerfile` upstream-marked block and `scripts/run-container.sh` with the upstream files at the new pin (fetch them from `amnezia-vpn/amnezia-client`); they are not updated automatically.'
             echo '- [ ] Confirm the upstream line numbers quoted in `docs/integration-decisions.md`.'
             echo
             echo '### CI and merge readiness'
@@ -193,9 +164,9 @@ jobs:
           if [ "$SYNC_OUTCOME" != success ]; then
             echo 'Upstream sync failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$CHECK_OUTCOME" != success ]; then
-            echo 'The upstream consistency check failed; see its output (it verifies vendored files, documented sha256 prefixes and digest copies).' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The upstream consistency check failed; see its output (it verifies vendored files and documented sha256 prefixes).' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$CHANGED" != true ]; then
-            echo 'No upstream changes; vendored files match the pinned upstream.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'No upstream changes; vendored files and documented sha256 prefixes match the pinned upstream.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$PUSH_OUTCOME" != success ] || [ "$PR_OUTCOME" != success ]; then
             echo 'Changes were found, but updating the sync branch or pull request failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$DISPATCHED" != true ]; then
