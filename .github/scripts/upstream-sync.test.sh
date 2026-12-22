@@ -93,9 +93,31 @@ run() {
 }
 
 # --- pin resolution ----------------------------------------------------------
+# Production parsers against this checkout (default REPO_ROOT, no network).
+real_root=$(cd "$(dirname "$0")/../.." && pwd)
+real_sha=$(unset REPO_ROOT; bash "$script" pinned-sha)
+[[ $real_sha =~ ^[0-9a-f]{40}$ ]] || fail "real pinned-sha returned '$real_sha'"
+grep -q -F -- "$real_sha" "$real_root/docs/integration-decisions.md" || fail 'real pinned-sha is absent from the pin doc'
+
 expect_eq "$(run pinned-sha)" "$old" 'pinned-sha reads the pin from the docs'
 expect_eq "$(run remote-sha)" "$remote_head" 'remote-sha reads the upstream branch'
 run check 2> /dev/null
+
+# --- consistency checks ------------------------------------------------------
+printf '\n- stale: https://github.com/amnezia-vpn/amnezia-client/tree/%s\n' "$new" >> "$repo/THIRD_PARTY_NOTICES.md"
+if output=$(run pinned-sha 2>&1); then fail 'pinned-sha accepted a disagreeing commit reference'; fi
+[[ $output == *"references commit $new"* ]] || fail "unexpected pin conflict error: $output"
+git -C "$repo" checkout -- THIRD_PARTY_NOTICES.md
+
+sed -i "s/$digest_old/$digest_new/" "$repo/docs/integration-decisions.md"
+if output=$(run check 2>&1); then fail 'check accepted a stale base-image digest'; fi
+[[ $output == *'quotes base-image digest'* ]] || fail "unexpected digest error: $output"
+git -C "$repo" checkout -- docs/integration-decisions.md
+
+sed -i -E 's/sha256 `[0-9a-f]{8}/sha256 `deadbeef/' "$repo/docs/integration-decisions.md"
+if output=$(run check 2>&1); then fail 'check accepted an unknown sha256 prefix'; fi
+[[ $output == *'documented sha256 prefix deadbeef'* ]] || fail "unexpected sha256 error: $output"
+git -C "$repo" checkout -- docs/integration-decisions.md
 
 # --- safety: manual drift and lost adaptation are refused ---------------------
 printf '# drift\n' >> "$repo/upstream/awg/configure_container.sh"
@@ -158,7 +180,7 @@ grep -qx THIRD_PARTY_NOTICES.md "$tmp/digest-changed" || fail 'digest sync misse
 grep -qx docs/integration-decisions.md "$tmp/digest-changed" || fail 'digest sync missed docs/integration-decisions.md'
 grep -q -F -- "$digest_new" "$repo/THIRD_PARTY_NOTICES.md" || fail 'THIRD_PARTY digest not propagated'
 grep -q -F -- "$digest_new" "$repo/docs/integration-decisions.md" || fail 'docs digest not propagated'
-grep -q -F -- "$digest_new" "$repo/Dockerfile" || fail 'Dockerfile digest changed unexpectedly'
+grep -q -F -- "$digest_new" "$repo/Dockerfile" || fail 'Dockerfile digest fixture was not preserved'
 run check 2> /dev/null
 git -C "$repo" add -A
 

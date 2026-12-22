@@ -56,6 +56,12 @@ jobs:
             echo 'Upstream is already in sync; nothing to do.'
           fi
 
+      # Runs even when the pin did not move: a failure is the drift signal.
+      # Must follow the sync so the Dockerfile digest is already propagated.
+      - name: Verify vendored files against the pinned upstream
+        id: verify
+        run: bash .github/scripts/upstream-sync.sh check
+
       - uses: actions/setup-go@v7
         if: ${{ steps.sync.outputs.changed == 'true' }}
         with:
@@ -73,6 +79,7 @@ jobs:
       - name: Commit sync result
         if: ${{ steps.sync.outputs.changed == 'true' }}
         env:
+          OLD_SHA: ${{ steps.upstream.outputs.old }}
           NEW_SHA: ${{ steps.upstream.outputs.new }}
         run: |
           set -euo pipefail
@@ -80,15 +87,33 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$SYNC_BRANCH"
           git add -A
-          git commit -m "ci: sync vendored upstream files to $NEW_SHA"
+          if [ "$OLD_SHA" = "$NEW_SHA" ]; then
+            message='ci: refresh stale base-image digest references'
+          else
+            message="ci: sync vendored upstream files to $NEW_SHA"
+          fi
+          git commit -m "$message"
 
       - name: Push sync branch
         if: ${{ steps.sync.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           gh auth setup-git
-          # The branch is dedicated to this bot PR; force-updating it while the
-          # PR is open is intended.
+          # The branch belongs to this bot PR. Force-updating it is intended,
+          # but never discard commits another author pushed there.
+          remote_branch=$(git ls-remote --heads origin "refs/heads/$SYNC_BRANCH") ||
+            { echo "Could not query origin/$SYNC_BRANCH" >&2; exit 1; }
+          if [ -n "$remote_branch" ]; then
+            git fetch --no-tags origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH"
+            foreign=$(git log --format='%H %an <%ae>' "refs/remotes/origin/$SYNC_BRANCH" --not HEAD |
+              grep -v -F 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' || true)
+            if [ -n "$foreign" ]; then
+              echo "Refusing to overwrite $SYNC_BRANCH: it contains commits not authored by the sync bot:" >&2
+              printf '%s\n' "$foreign" >&2
+              echo 'Move those commits to another branch first; this branch is force-updated by the next run.' >&2
+              exit 1
+            fi
+          fi
           git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
 
       - name: Open or update pull request
@@ -144,7 +169,7 @@ jobs:
             echo
             echo '### CI and merge readiness'
             echo
-            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer interaction: push to the branch, close/reopen the PR, or re-run the workflow manually.'
+            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer-triggered event: close and reopen the PR, or re-run the merge-readiness workflow manually. Do not push to this branch: it is bot-owned and the next sync refuses to overwrite commits by other authors. Re-running the sync workflow when nothing changed dispatches no CI, so it does not trigger merge-readiness either.'
           } > "$body"
           pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
@@ -161,9 +186,18 @@ jobs:
           fi
 
       - name: Summarize
+        if: ${{ always() }}
+        env:
+          CHANGED: ${{ steps.sync.outputs.changed }}
+          SYNC_OUTCOME: ${{ steps.sync.outcome }}
+          CHECK_OUTCOME: ${{ steps.verify.outcome }}
         run: |
-          if [ "${{ steps.sync.outputs.changed }}" = true ]; then
+          if [ "$SYNC_OUTCOME" != success ]; then
+            echo 'Upstream sync failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHECK_OUTCOME" != success ]; then
+            echo 'Vendored files drifted from the pinned upstream; the sync check failed.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHANGED" = true ]; then
             printf 'Updated `%s`: %s -> %s\n' "$SYNC_BRANCH" "${{ steps.upstream.outputs.old }}" "${{ steps.upstream.outputs.new }}" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'No upstream changes.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'No upstream changes; vendored files match the pinned upstream.' >> "$GITHUB_STEP_SUMMARY"
           fi
