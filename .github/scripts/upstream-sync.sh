@@ -7,6 +7,7 @@
 #   upstream-sync.sh check
 #   upstream-sync.sh sync [<sha>]
 #   upstream-sync.sh upstream-diff <old-sha> <new-sha> <file>
+#   upstream-sync.sh branch-ownership <branch>
 #
 # The pinned commit has one source: the "Upstream source" line in
 # docs/integration-decisions.md. This script keeps no copy of its own; it
@@ -37,6 +38,7 @@ UPSTREAM_DIR=upstream/awg
 EMBEDDED_TEMPLATE=internal/awg/template.conf
 ADAPTED_START_LINE='exec /opt/amnezia/bin/awg-panel'
 UPSTREAM_IDLE_LINE='tail -f /dev/null'
+SYNC_BOT_IDENTITY='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
 UPSTREAM_FILES=(configure_container.sh start.sh template.conf Dockerfile run_container.sh)
 # Files copied verbatim from upstream (start.sh is adapted separately).
 VENDORED_FILES=(configure_container.sh template.conf)
@@ -54,7 +56,7 @@ die() { printf 'upstream-sync: %s\n' "$*" >&2; exit 1; }
 note() { printf 'upstream-sync: %s\n' "$*" >&2; }
 
 usage() {
-  printf 'Usage: %s pinned-sha|remote-sha|check|sync [<sha>]|upstream-diff <old> <new> <file>\n' "${0##*/}" >&2
+  printf 'Usage: %s pinned-sha|remote-sha|check|sync [<sha>]|upstream-diff <old> <new> <file>|branch-ownership <branch>\n' "${0##*/}" >&2
 }
 
 require_commit() {
@@ -88,6 +90,35 @@ remote_sha() {
   [[ $(printf '%s\n' "$output" | wc -l) -eq 1 ]] || die "ambiguous ls-remote output for $UPSTREAM_BRANCH"
   sha=${output%%[[:space:]]*}
   require_commit "$sha"
+  printf '%s\n' "$sha"
+}
+
+# Refuse to overwrite a sync branch that carries commits from other people.
+# Prints the fetched origin/<branch> tip (empty when the branch is absent) so
+# the caller can bind its force push with --force-with-lease.
+branch_ownership() {
+  local branch=${1:-} remote_ref remote_branch sha commit author committer foreign=''
+  [[ -n $branch ]] || die 'branch-ownership requires a branch name'
+  remote_ref="refs/remotes/origin/$branch"
+  remote_branch=$(git -C "$REPO_ROOT" ls-remote --heads origin "refs/heads/$branch") ||
+    die "could not query origin for refs/heads/$branch"
+  if [[ -z $remote_branch ]]; then
+    printf '\n'
+    return 0
+  fi
+  git -C "$REPO_ROOT" fetch --quiet --no-tags origin "+refs/heads/$branch:$remote_ref" ||
+    die "could not fetch origin/$branch"
+  sha=$(git -C "$REPO_ROOT" rev-parse --verify "$remote_ref^{commit}")
+  while IFS=$'\t' read -r commit author committer; do
+    [[ -n $commit ]] || continue
+    if [[ $author != "$SYNC_BOT_IDENTITY" || $committer != "$SYNC_BOT_IDENTITY" ]]; then
+      foreign+="$commit author=$author committer=$committer"$'\n'
+    fi
+  done < <(git -C "$REPO_ROOT" log --format='%H%x09%an <%ae>%x09%cn <%ce>' "$remote_ref" --not HEAD)
+  if [[ -n $foreign ]]; then
+    printf 'upstream-sync: refusing to overwrite %s: it contains commits not authored or committed by the sync bot:\n%sMove those commits to another branch first; this branch is force-updated by the next run.\n' "$branch" "$foreign" >&2
+    exit 1
+  fi
   printf '%s\n' "$sha"
 }
 
@@ -284,5 +315,6 @@ case "${1:-}" in
   check) check ;;
   sync) shift; sync "${1:-}" ;;
   upstream-diff) shift; upstream_diff "${1:-}" "${2:-}" "${3:-}" ;;
+  branch-ownership) shift; branch_ownership "${1:-}" ;;
   *) usage; exit 2 ;;
 esac

@@ -95,28 +95,19 @@ jobs:
           git commit -m "$message"
 
       - name: Push sync branch
+        id: push
         if: ${{ steps.sync.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           gh auth setup-git
-          # The branch belongs to this bot PR. Force-updating it is intended,
-          # but never discard commits another author pushed there.
-          remote_branch=$(git ls-remote --heads origin "refs/heads/$SYNC_BRANCH") ||
-            { echo "Could not query origin/$SYNC_BRANCH" >&2; exit 1; }
-          if [ -n "$remote_branch" ]; then
-            git fetch --no-tags origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH"
-            foreign=$(git log --format='%H %an <%ae>' "refs/remotes/origin/$SYNC_BRANCH" --not HEAD |
-              grep -v -F 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' || true)
-            if [ -n "$foreign" ]; then
-              echo "Refusing to overwrite $SYNC_BRANCH: it contains commits not authored by the sync bot:" >&2
-              printf '%s\n' "$foreign" >&2
-              echo 'Move those commits to another branch first; this branch is force-updated by the next run.' >&2
-              exit 1
-            fi
-          fi
-          git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+          # The branch belongs to this bot PR. The helper refuses to overwrite
+          # commits from other authors and returns the fetched tip (empty when
+          # the branch is absent) so the lease closes the fetch/push race.
+          expected=$(bash .github/scripts/upstream-sync.sh branch-ownership "$SYNC_BRANCH")
+          git push --force-with-lease="refs/heads/$SYNC_BRANCH:$expected" origin "HEAD:refs/heads/$SYNC_BRANCH"
 
       - name: Open or update pull request
+        id: pr
         if: ${{ steps.sync.outputs.changed == 'true' }}
         env:
           OLD_SHA: ${{ steps.upstream.outputs.old }}
@@ -169,7 +160,7 @@ jobs:
             echo
             echo '### CI and merge readiness'
             echo
-            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer-triggered event: close and reopen the PR, or re-run the merge-readiness workflow manually. Do not push to this branch: it is bot-owned and the next sync refuses to overwrite commits by other authors. Re-running the sync workflow when nothing changed dispatches no CI, so it does not trigger merge-readiness either.'
+            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer-triggered event: close and reopen the PR, or submit a review. Do not push to this branch: it is bot-owned and the next sync refuses to overwrite commits by other authors. Re-running the sync workflow when nothing changed dispatches no CI, so it is not a trigger either.'
           } > "$body"
           pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
@@ -179,9 +170,13 @@ jobs:
           fi
 
       - name: Dispatch CI on the sync branch
+        id: dispatch
         if: ${{ steps.sync.outputs.changed == 'true' }}
         run: |
-          if ! gh workflow run ci.yml --ref "$SYNC_BRANCH"; then
+          if gh workflow run ci.yml --ref "$SYNC_BRANCH"; then
+            echo dispatched=true >> "$GITHUB_OUTPUT"
+          else
+            echo dispatched=false >> "$GITHUB_OUTPUT"
             echo "::warning::Could not dispatch CI on $SYNC_BRANCH; run it manually."
           fi
 
@@ -191,13 +186,20 @@ jobs:
           CHANGED: ${{ steps.sync.outputs.changed }}
           SYNC_OUTCOME: ${{ steps.sync.outcome }}
           CHECK_OUTCOME: ${{ steps.verify.outcome }}
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
+          DISPATCHED: ${{ steps.dispatch.outputs.dispatched }}
         run: |
           if [ "$SYNC_OUTCOME" != success ]; then
             echo 'Upstream sync failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$CHECK_OUTCOME" != success ]; then
-            echo 'Vendored files drifted from the pinned upstream; the sync check failed.' >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$CHANGED" = true ]; then
-            printf 'Updated `%s`: %s -> %s\n' "$SYNC_BRANCH" "${{ steps.upstream.outputs.old }}" "${{ steps.upstream.outputs.new }}" >> "$GITHUB_STEP_SUMMARY"
-          else
+            echo 'The upstream consistency check failed; see its output (it verifies vendored files, documented sha256 prefixes and digest copies).' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHANGED" != true ]; then
             echo 'No upstream changes; vendored files match the pinned upstream.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$PUSH_OUTCOME" != success ] || [ "$PR_OUTCOME" != success ]; then
+            echo 'Changes were found, but updating the sync branch or pull request failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DISPATCHED" != true ]; then
+            echo 'The sync pull request was updated, but CI dispatch failed; run CI manually on the branch.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Updated `%s`: %s -> %s\n' "$SYNC_BRANCH" "${{ steps.upstream.outputs.old }}" "${{ steps.upstream.outputs.new }}" >> "$GITHUB_STEP_SUMMARY"
           fi

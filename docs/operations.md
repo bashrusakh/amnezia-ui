@@ -38,7 +38,7 @@ Export embeds the **VPN server** address into client configurations (UDP port `A
 - **Updated automatically:** `upstream/awg/{configure_container.sh,start.sh,template.conf}`, `internal/awg/template.conf`, and the base-image digest copies in `THIRD_PARTY_NOTICES.md` and `docs/integration-decisions.md` (taken from `Dockerfile`; Renovate still owns the `Dockerfile` digest).
 - **Requires human reconciliation:** the upstream-marked `Dockerfile` block and the `scripts/run-container.sh` adaptation. The pull request body includes the upstream-to-upstream diff of `Dockerfile` and `run_container.sh`.
 - **Refuses to overwrite:** if a local vendored file no longer matches the old pinned upstream, or the `start.sh` adaptation line is missing or ambiguous, the workflow fails with a message instead of guessing.
-- **Bot-owned branch:** the workflow force-updates `ci/upstream-sync-auto`, but first refuses with an error if the remote branch contains commits not authored by `github-actions[bot]`. Do not push fixes there; open a separate change instead.
+- **Bot-owned branch:** the workflow force-updates `ci/upstream-sync-auto` with a lease bound to the fetched tip, but first refuses with an error if the remote branch contains commits not authored or committed by `github-actions[bot]`. Do not push fixes there; open a separate change instead.
 
 Check locally (network required):
 
@@ -48,7 +48,7 @@ bash .github/scripts/upstream-sync.sh check
 
 Scheduled workflows run only from the default branch, so the schedule starts after this workflow is merged to `master`.
 
-The pull request is created with the default `GITHUB_TOKEN`. GitHub does not start `pull_request` or merge-readiness workflows for such a pull request; the sync workflow dispatches `CI` on the branch. Merge-readiness labels need a maintainer-triggered event: close and reopen the pull request, or re-run the merge-readiness workflow manually. Re-running the sync workflow itself is not a trigger: when nothing changed it dispatches no CI.
+The pull request is created with the default `GITHUB_TOKEN`. GitHub does not start `pull_request` or merge-readiness workflows for such a pull request; the sync workflow dispatches `CI` on the branch. Merge-readiness labels need a maintainer-triggered event: close and reopen the pull request, or submit a review. Re-running the sync workflow itself is not a trigger: when nothing changed it dispatches no CI.
 
 ## Quick check
 

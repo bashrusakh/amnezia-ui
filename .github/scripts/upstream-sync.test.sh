@@ -194,4 +194,57 @@ diff_out=$(run upstream-diff "$old" "$new" Dockerfile)
 [[ $diff_out == *'-old dockerfile'* && $diff_out == *'+new dockerfile'* ]] || fail "unexpected upstream diff: $diff_out"
 expect_eq "$(run upstream-diff "$old" "$old" Dockerfile)" '' 'identical revisions produce no diff'
 
+# --- branch ownership guard --------------------------------------------------
+origin=$tmp/origin.git
+work=$tmp/ownership
+bot_name='github-actions[bot]'
+bot_email='41898282+github-actions[bot]@users.noreply.github.com'
+git init -q --bare "$origin"
+git init -q -b master "$work"
+git -C "$work" remote add origin "$origin"
+printf 'base\n' > "$work/base.txt"
+git -C "$work" add base.txt
+git -C "$work" -c user.name=test -c user.email=test@example.com commit -q -m base
+git -C "$work" push -q origin master
+
+ownership() { REPO_ROOT=$work bash "$script" branch-ownership "$1"; }
+
+# No remote branch: empty lease, so the push must create the ref.
+expect_eq "$(ownership ci/absent)" '' 'absent branch yields an empty lease'
+
+# Bot-only branch: the fetched tip is returned for the lease.
+git -C "$work" switch -q -c ci/bot-only
+printf 'bot\n' > "$work/bot.txt"
+git -C "$work" add bot.txt
+git -C "$work" -c user.name="$bot_name" -c user.email="$bot_email" commit -q -m bot
+git -C "$work" push -q origin ci/bot-only
+git -C "$work" switch -q master
+expect_eq "$(ownership ci/bot-only)" "$(git -C "$origin" rev-parse ci/bot-only)" 'bot branch yields its tip'
+
+# Human commit on top of a bot commit: refused.
+git -C "$work" switch -q -c ci/human
+printf 'bot\n' > "$work/bot.txt"
+git -C "$work" add bot.txt
+git -C "$work" -c user.name="$bot_name" -c user.email="$bot_email" commit -q -m bot
+printf 'human\n' > "$work/human.txt"
+git -C "$work" add human.txt
+git -C "$work" -c user.name=Human -c user.email=human@example.com commit -q -m human
+git -C "$work" push -q origin ci/human
+git -C "$work" switch -q master
+if output=$(ownership ci/human 2>&1); then fail 'branch-ownership accepted a human commit'; fi
+[[ $output == *'not authored or committed by the sync bot'* ]] || fail "unexpected ownership error: $output"
+[[ $output == *'Human <human@example.com>'* ]] || fail "ownership error omits the human identity: $output"
+
+# Amended bot commit (bot author, human committer): refused.
+git -C "$work" switch -q -c ci/amended
+printf 'bot\n' > "$work/bot.txt"
+git -C "$work" add bot.txt
+git -C "$work" -c user.name="$bot_name" -c user.email="$bot_email" commit -q -m bot
+GIT_COMMITTER_NAME=Human GIT_COMMITTER_EMAIL=human@example.com \
+  git -C "$work" commit -q --amend --no-edit
+git -C "$work" push -q origin ci/amended
+git -C "$work" switch -q master
+if output=$(ownership ci/amended 2>&1); then fail 'branch-ownership accepted an amended bot commit'; fi
+[[ $output == *'committer=Human <human@example.com>'* ]] || fail "ownership error omits the foreign committer: $output"
+
 echo 'Upstream sync helper tests passed'
