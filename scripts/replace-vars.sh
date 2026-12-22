@@ -2,7 +2,7 @@
 # replace-vars <template> <values-file>
 #
 # Эквивалент SshSession::replaceVars официального Amnezia Client
-# (client/core/utils/selfhosted/sshSession.cpp:231 @ 4f0fa344): литеральная
+# (client/core/utils/selfhosted/sshSession.cpp:231 @ e99f13bf): литеральная
 # (нерегулярная) замена каждого "$KEY", найденного в шаблоне, на значение из
 # values-файла. Ключи, отсутствующие в values-файле, не трогаются — ровно как у
 # официального клиента, который подставляет только vars из genBaseVars/genAwgVars.

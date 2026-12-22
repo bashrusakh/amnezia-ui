@@ -4,7 +4,7 @@
 # Выполняет официальный configure_container.sh БЕЗ изменений (upstream/awg/…),
 # но с текстовой подстановкой переменных тем же способом, как официальный клиент:
 # replaceVars + передача текста в bash внутри контейнера
-# (client/core/controllers/selfhosted/installController.cpp:706-709 @ 4f0fa344).
+# (client/core/controllers/selfhosted/installController.cpp:706-709 @ e99f13bf).
 #
 # Запуск только когда awg0.conf ещё нет (первичная инициализация); при наличии
 # конфига выход без действий. После инициализации контейнер перезапускается,

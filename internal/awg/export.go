@@ -104,7 +104,7 @@ func RenderClientConf(in ClientConfInput) (string, error) {
 }
 
 // templateValues — карта значений $KEY для шаблона (см. genAwgVars +
-// genBaseVars официального клиента @ 4f0fa344).
+// genBaseVars официального клиента @ e99f13bf).
 func templateValues(in ClientConfInput) map[string]string {
 	p := in.ServerParams
 	dns1, dns2 := in.DNS1, in.DNS2

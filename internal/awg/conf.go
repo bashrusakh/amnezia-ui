@@ -37,7 +37,7 @@ type PeerSection struct {
 func (p PeerSection) Raw() string { return p.raw }
 
 // NewPeerSection строит секцию в точности так, как её дописывает официальный
-// клиент при добавлении peer (wireguardConfigurator.cpp:186-191 @ 4f0fa344):
+// клиент при добавлении peer (wireguardConfigurator.cpp:186-191 @ e99f13bf):
 // "[Peer]\nPublicKey = …\nPresharedKey = …\nAllowedIPs = <ip>/32\n\n".
 func NewPeerSection(publicKey, presharedKey, allowedIPs string) PeerSection {
 	var b strings.Builder

@@ -22,9 +22,9 @@ licenses.
 ## Amnezia client (upstream)
 
 - **Project:** [amnezia-vpn/amnezia-client](https://github.com/amnezia-vpn/amnezia-client)
-- **Commit:** [`4f0fa34449439428619aeb89d6d8622671dffbbb`](https://github.com/amnezia-vpn/amnezia-client/tree/4f0fa34449439428619aeb89d6d8622671dffbbb)
+- **Commit:** [`e99f13bfb700ea48387062a3aa4cab3e998a83a9`](https://github.com/amnezia-vpn/amnezia-client/tree/e99f13bfb700ea48387062a3aa4cab3e998a83a9)
 - **License:** GPL-3.0-only (GNU General Public License version 3 only)
-- **Upstream license text:** [client LICENSE at the pinned commit](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/LICENSE)
+- **Upstream license text:** [client LICENSE at the pinned commit](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/LICENSE)
 
 The following repository files — including both copies of `template.conf` — and
 the Dockerfile block are derived from the Amnezia client at that commit and are
@@ -32,12 +32,12 @@ licensed under GPL-3.0-only:
 
 | Repository path | Upstream source | Status |
 |---|---|---|
-| `upstream/awg/configure_container.sh` | [`client/server_scripts/awg/configure_container.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/configure_container.sh) | Byte-identical copy; no modifications |
-| `upstream/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/template.conf) | Byte-identical copy; no modifications |
-| `internal/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/template.conf) | Byte-identical go:embed copy of upstream/awg/template.conf; equality enforced by TestEmbeddedTemplateMatchesUpstream |
-| `upstream/awg/start.sh` | [`client/server_scripts/awg/start.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/start.sh) | Derivative work; one-line change (see below) |
-| `scripts/run-container.sh` | [`client/server_scripts/awg/run_container.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/run_container.sh) | Derivative work; adapted docker run flags/comments; deviations documented in `docs/integration-decisions.md` §2 |
-| `Dockerfile` — upstream-marked block | [`client/server_scripts/awg/Dockerfile`](https://github.com/amnezia-vpn/amnezia-client/blob/4f0fa34449439428619aeb89d6d8622671dffbbb/client/server_scripts/awg/Dockerfile) | Derived block (see below) |
+| `upstream/awg/configure_container.sh` | [`client/server_scripts/awg/configure_container.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/configure_container.sh) | Byte-identical copy; no modifications |
+| `upstream/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/template.conf) | Byte-identical copy; no modifications |
+| `internal/awg/template.conf` | [`client/server_scripts/awg/template.conf`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/template.conf) | Byte-identical go:embed copy of upstream/awg/template.conf; equality enforced by TestEmbeddedTemplateMatchesUpstream |
+| `upstream/awg/start.sh` | [`client/server_scripts/awg/start.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/start.sh) | Derivative work; one-line change (see below) |
+| `scripts/run-container.sh` | [`client/server_scripts/awg/run_container.sh`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/run_container.sh) | Derivative work; adapted docker run flags/comments; deviations documented in `docs/integration-decisions.md` §2 |
+| `Dockerfile` — upstream-marked block | [`client/server_scripts/awg/Dockerfile`](https://github.com/amnezia-vpn/amnezia-client/blob/e99f13bfb700ea48387062a3aa4cab3e998a83a9/client/server_scripts/awg/Dockerfile) | Derived block (see below) |
 
 ### Modifications
 
@@ -49,7 +49,7 @@ licensed under GPL-3.0-only:
   `FROM`, `LABEL`, package installation, `/opt/amnezia` stub, sysctl/limits,
   `ENTRYPOINT`, and `CMD` commands. Project changes are the base-image digest
   pin on the `FROM` line
-  (`amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd`),
+  (`amneziavpn/amneziawg-go:latest@sha256:aaefcfbc0f730dfa06b38117034ed751a4ac8f0703fc840a2af7821729f5862d`),
   project comments, the OCI license label and license/notice copies added for
   distribution, and project additions outside the upstream block that override
   the upstream `start.sh` stub and add the panel binary. The upstream commands
