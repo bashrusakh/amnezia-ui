@@ -2,13 +2,13 @@
 
 **Scope:** upstream integration and deployment constraints. Historical prototype verification is evidence for its original revision, not the current release.
 
-**Upstream source:** `amnezia-vpn/amnezia-client`, branch `dev`, SHA `4f0fa34449439428619aeb89d6d8622671dffbbb`. All `file:line` references target this SHA.
+**Upstream source:** `amnezia-vpn/amnezia-client`, branch `dev`. The pinned commit is in `upstream/PIN`; all `file:line` references target it.
 
 **Images:**
 
 | Image | Identifier |
 |---|---|
-| Base (upstream) | `amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd` (created 2026-11-16) |
+| Base (upstream) | `amneziavpn/amneziawg-go:latest` (digest pinned in `Dockerfile`, updated by Renovate) |
 | Builder | `golang:1.26.0-alpine` (go1.26.0, technical specification §2.1) |
 
 ## 1. Decision table

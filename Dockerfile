@@ -3,7 +3,7 @@
 #
 # Блок с пометками "UPSTREAM" воспроизводит содержимое официального Dockerfile
 #   amnezia-client/client/server_scripts/awg/Dockerfile
-#   @ 4f0fa34449439428619aeb89d6d8622671dffbbb (ветка dev)
+#   @ upstream/PIN (ветка dev)
 # дословно; комментарий "# UPSTREAM: строка N" указывает строку источника.
 # Собственные добавления проекта помечены "# PROJECT:".
 # Единственное требуемое изменение UPSTREAM-строки — фиксация digest базы (§3.1).

@@ -39,11 +39,12 @@ Export embeds the **VPN server** address into client configurations (UDP port `A
 
 ## Vendored AmneziaWG upstream sync
 
-`.github/workflows/upstream-sync.yml` runs weekly (Monday 03:17 UTC) and on manual dispatch. It resolves the current `amnezia-vpn/amnezia-client` `dev` head and opens or updates the `ci/upstream-sync-auto` pull request when the pinned commit changed **or** when the base-image digest copies in the documentation are stale (a digest-only refresh uses its own commit message).
+`.github/workflows/upstream-sync.yml` runs weekly (Monday 03:17 UTC) and on manual dispatch. It resolves the current `amnezia-vpn/amnezia-client` `dev` head and opens or updates the `ci/upstream-sync-auto` pull request when the pinned commit changed.
 
-- **Pinned commit:** one source, the `**Upstream source:**` line in `docs/integration-decisions.md`. `.github/scripts/upstream-sync.sh` reads it and rewrites the other references: the `Dockerfile` comment, `THIRD_PARTY_NOTICES.md` links, short commit prefixes and documented sha256 prefixes.
-- **Updated automatically:** `upstream/awg/{configure_container.sh,start.sh,template.conf}`, `internal/awg/template.conf`, and the base-image digest copies in `THIRD_PARTY_NOTICES.md` and `docs/integration-decisions.md` (taken from `Dockerfile`; Renovate still owns the `Dockerfile` digest).
-- **Requires human reconciliation:** the upstream-marked `Dockerfile` block and the `scripts/run-container.sh` adaptation. The pull request body includes the upstream-to-upstream diff of `Dockerfile` and `run_container.sh`.
+- **Pinned commit:** one source, `upstream/PIN` (a single 40-hex line). `.github/scripts/upstream-sync.sh` reads it and rewrites the remaining references: short commit prefixes and documented sha256 prefixes.
+- **Updated automatically:** `upstream/awg/{configure_container.sh,start.sh,template.conf}`, `internal/awg/template.conf` and `upstream/PIN`.
+- **Base-image digest:** pinned only in `Dockerfile`; Renovate updates it, and no documentation copies it.
+- **Requires human reconciliation:** the upstream-marked `Dockerfile` block and the `scripts/run-container.sh` adaptation. The pull request body does not include upstream diffs; fetch the upstream files at the commit in `upstream/PIN` and compare them with the adapted block and script.
 - **Refuses to overwrite:** if a local vendored file no longer matches the old pinned upstream, or the `start.sh` adaptation line is missing or ambiguous, the workflow fails with a message instead of guessing.
 - **Bot-owned branch:** the workflow force-updates `ci/upstream-sync-auto` with a lease bound to the fetched tip, but first refuses with an error if the remote branch contains commits not authored or committed by `github-actions[bot]`. Do not push fixes there; open a separate change instead.
 
