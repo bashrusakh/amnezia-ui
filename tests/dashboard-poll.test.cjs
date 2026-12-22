@@ -111,9 +111,17 @@ test('Dashboard focus follows the same event identity, never the row at the old 
 test('Dashboard keeps a stale notice until a structurally valid response is swapped', () => {
   const handlers = {};
   const root = {classList: {contains: () => true}, querySelector: () => ({})};
-  const notice = {hidden: true}, target = {id: 'dash-status', querySelectorAll: () => []};
+  const notice = {hidden: true, textContent: 'Dashboard data may be out of date; refresh failed.'};
+  const announcements = [];
+  const live = {_text: ''};
+  Object.defineProperty(live, 'textContent', {
+    get() { return this._text; },
+    set(value) { announcements.push(value); this._text = value; },
+  });
+  const target = {id: 'dash-status', querySelectorAll: () => []};
   let now = 0, tick;
-  const document = {getElementById: () => target, querySelector: () => notice,
+  const document = {getElementById: (id) => id === 'live-status' ? live : target,
+    querySelector: () => notice,
     addEventListener(type, fn) { (handlers[type] ||= []).push(fn); }};
   class DOMParser {parseFromString(text) {
     return {body: {children: text === 'valid' ? [root] : [], firstElementChild: text === 'valid' ? root : null}};
@@ -128,12 +136,17 @@ test('Dashboard keeps a stale notice until a structurally valid response is swap
   }
   now = 20000; tick();
   assert.equal(notice.hidden, false);
+  assert.equal(live.textContent, notice.textContent, 'stale notice is announced once');
+  assert.deepEqual(announcements, ['', notice.textContent], 'announcer resets before the message');
   assert.equal(dispatch('htmx:after:request', ctx('bad')).defaultPrevented, true);
   assert.equal(notice.hidden, false);
   assert.equal(dispatch('htmx:after:request', ctx('valid')).defaultPrevented, false);
   assert.equal(notice.hidden, false);
+  assert.equal(announcements.length, 2, 'a still-stale notice is not re-announced');
   dispatch('htmx:after:swap', ctx('valid'));
   assert.equal(notice.hidden, true);
+  assert.equal(live.textContent, '', 'recovering clears the announcer');
   now = 39999; tick(); assert.equal(notice.hidden, true);
   now = 40000; tick(); assert.equal(notice.hidden, false);
+  assert.equal(live.textContent, notice.textContent, 'a new stale transition is announced again');
 });

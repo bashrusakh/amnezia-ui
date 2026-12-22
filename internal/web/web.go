@@ -119,7 +119,6 @@ func funcs(lang string) template.FuncMap {
 		"fieldError":    fieldError,
 		"gbnum":         quotaGBValue,
 		"quotaPair":     quotaPair,
-		"clientMB":      clientMB,
 		"clientIP":      clientIP,
 		"onlineCount":   onlineCountRows,
 		"coarseBuckets": coarseBuckets,
@@ -238,18 +237,6 @@ func humanSpeed(bps uint64) string {
 		return "<0.01 Mbps"
 	}
 	return decimal2(mbps) + " Mbps"
-}
-
-// clientMB — traffic column display in decimal MB, with the unit carried once
-// by the header: "0", "<0.01" for nonzero below 0.01 MB, otherwise <=2 decimals.
-func clientMB(n uint64) string {
-	if n == 0 {
-		return "0"
-	}
-	if n < 10_000 {
-		return "<0.01"
-	}
-	return decimal2(float64(n) / 1e6)
 }
 
 // clientIP strips the peer port from an observed AWG endpoint for display.

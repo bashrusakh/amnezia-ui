@@ -14,7 +14,7 @@
 {{end}}    </span>
     <span class="dash-strip-item dash-strip-rates">
       <span class="sr-only">{{t "dash.speed"}}: </span>
-{{if .Traffic.RateAvailable}}      <span title="{{t "traffic.upload"}} / {{t "traffic.download"}}">↑ {{speed .Traffic.RxBps}} · ↓ {{speed .Traffic.TxBps}}</span>
+{{if .Traffic.RateAvailable}}      <span title="{{t "traffic.upload"}} / {{t "traffic.download"}}"><span class="sr-only">{{t "traffic.upload"}}: </span><span aria-hidden="true">↑</span> {{speed .Traffic.RxBps}} · <span class="sr-only">{{t "traffic.download"}}: </span><span aria-hidden="true">↓</span> {{speed .Traffic.TxBps}}</span>
 {{else if and (not .Traffic.CountersOK) (not .Traffic.At.IsZero)}}      <span class="status status-stale" title="{{t "dash.traffic_last_sample" (clock .Traffic.At)}}"
         data-clock-title-at="{{.Traffic.At.Format "2006-01-02T15:04:05Z07:00"}}"
         data-clock-title-template="{{t "dash.traffic_last_sample" "%s"}}">{{t "dash.traffic_stale"}}</span>

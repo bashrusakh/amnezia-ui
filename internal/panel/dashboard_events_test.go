@@ -366,7 +366,7 @@ func TestEventAnchorIDDeterministicAndFieldScoped(t *testing.T) {
 	if base != eventAnchorID(ev) {
 		t.Fatal("eventAnchorID is not deterministic")
 	}
-	if !regexp.MustCompile(`^event-[0-9a-f]+$`).MatchString(base) {
+	if !regexp.MustCompile(`^event-[0-9a-f]{1,16}$`).MatchString(base) {
 		t.Errorf("id %q is not a safe HTML id of the form event-<hex>", base)
 	}
 	for name, changed := range map[string]store.Event{
@@ -387,7 +387,7 @@ func TestEventAnchorIDDeterministicAndFieldScoped(t *testing.T) {
 // соседа не отдаёт его id другому, все id уникальны и HTML-безопасны.
 func TestDashboardEventAnchorIDsStableAcrossPolls(t *testing.T) {
 	e := newEnv(t)
-	valid := regexp.MustCompile(`^event-[0-9a-f]+(-[0-9]+)?$`)
+	valid := regexp.MustCompile(`^event-[0-9a-f]{1,16}(-[0-9]+)?$`)
 	markers := []string{"marker-a", "marker-b", "marker-c", "marker-d"}
 	base := time.Now().Add(-time.Hour)
 	markerEvent := func(marker string) store.Event {

@@ -933,7 +933,7 @@ func TestDashboardDirectionFrame(t *testing.T) {
 	mustContain(t, "dashboard/strip-rates", html, []string{
 		`class="dash-status-strip"`,
 		`title="Отправка (RX) / Получение (TX)"`,
-		"↑ 1.24 Mbps · ↓ 0.76 Mbps",
+		`<span class="sr-only">` + i18n.T(i18n.LangRU, "traffic.upload") + `: </span><span aria-hidden="true">↑</span> 1.24 Mbps · <span class="sr-only">` + i18n.T(i18n.LangRU, "traffic.download") + `: </span><span aria-hidden="true">↓</span> 0.76 Mbps`,
 	})
 	for _, gone := range []string{`class="dash-traffic"`, `class="dash-rates"`, "Общая отправка (RX)", "Общее получение (TX)", `class="dash-grid"`, "dash.traffic_now", "Трафик сейчас"} {
 		if strings.Contains(html, gone) {
@@ -1509,9 +1509,14 @@ func TestClientsPageStates(t *testing.T) {
 			`id="create"`,
 			`id="clients-count" data-count-tpl=`,
 			`id="clients-selected" aria-live="polite"`,
+			`id="live-status" role="status" aria-live="polite"`,
 			`data-count-tpl="`,
 			`<noscript>`, i18n.T(i18n.LangRU, "clients.no_js"),
 		})
+		if strings.Contains(html, `id="export-status" role="status"`) ||
+			strings.Contains(html, `id="qr-loading" role="status"`) {
+			t.Error("visual export notes must not be live regions; #live-status announces")
+		}
 		for _, table := range []string{"<table", "colspan=", `<td class="`, "data-sort=", "row-menu"} {
 			if strings.Contains(html, table) {
 				t.Errorf("clients/filled: table-era markup still present: %q", table)
@@ -1578,9 +1583,14 @@ func TestClientsPageStates(t *testing.T) {
 			`<button class="btn btn-sm btn-destructive row-delete-confirm" type="submit" form="delete-form-0123456789abcdef">`,
 			`<dialog class="modal delete-dialog" id="delete-0123456789abcdef"`,
 			`<button class="btn btn-destructive" type="submit" form="delete-form-0123456789abcdef">`,
-			`aria-label="Удалить alice"`,
-			`title="Удалить alice"`,
+			`aria-label="` + i18n.T(i18n.LangRU, "clients.delete_options", "alice") + `"`,
+			`title="` + i18n.T(i18n.LangRU, "clients.delete_options", "alice") + `"`,
 		})
+		// The disclosure summary is renamed for its options; the no-JS submit
+		// and the dialog confirm keep the plain delete name.
+		if n := strings.Count(html, ">Удалить alice</button>"); n < 2 {
+			t.Errorf("delete confirm names = %d, want the no-JS and dialog buttons", n)
+		}
 		// Delete lives in management, outside
 		// массовой формы (нельзя вкладывать формы, а bulk не должен её содержать).
 		rowDeleteForm := `<form class="row-delete-form" method="post" action="/clients/0123456789abcdef/delete"`
@@ -2720,7 +2730,7 @@ func TestMonitoringPeerMissingPollingLabel(t *testing.T) {
 			data.Clients[0].PeerPresent = false
 			page := renderMonitoringPage(t, data)
 			rows := extractIDBlock(t, page, "mon-rows", "</tbody>")
-			want := `class="status status-degraded">` + tc.want + `</span>`
+			want := `class="status status-degraded">` + i18n.T(tc.lang, "clients.status.enabled") + " · " + tc.want + `</span>`
 			if !strings.Contains(rows, want) {
 				t.Fatalf("initial row missing %q", want)
 			}
@@ -2741,10 +2751,11 @@ func TestMonitoringServerIndependentStatusFacts(t *testing.T) {
 				{ID: "disabled-online", Name: "off", Enabled: false, PeerPresent: true, Online: true},
 				{ID: "enabled-missing", Name: "missing", Enabled: true, PeerPresent: false},
 				{ID: "enabled-offline", Name: "quiet", Enabled: true, PeerPresent: true},
+				{ID: "enabled-online", Name: "live", Enabled: true, PeerPresent: true, Online: true},
 			}
 			html := renderMonitoringPage(t, data)
 			rows := extractIDBlock(t, html, "mon-rows", "</tbody>")
-			check := func(id string, want, absent []string) {
+			check := func(id, class string, want, absent []string) {
 				t.Helper()
 				start := strings.Index(rows, `data-id="`+id+`"`)
 				if start < 0 {
@@ -2755,6 +2766,14 @@ func TestMonitoringServerIndependentStatusFacts(t *testing.T) {
 					t.Fatalf("row %q missing", id)
 				}
 				row := rows[start : start+end]
+				// One badge per row: the dot is .status::before, so a second
+				// .status would add a second, ambiguous dot.
+				if got := strings.Count(row, `class="status `); got != 1 {
+					t.Errorf("%s row %s: status badges = %d, want 1 (one dot per row)", lang, id, got)
+				}
+				if badge := `class="status ` + class + `"`; !strings.Contains(row, badge) {
+					t.Errorf("%s row %s missing badge %q", lang, id, badge)
+				}
 				for _, text := range want {
 					if !strings.Contains(row, text) {
 						t.Errorf("%s row %s missing %q", lang, id, text)
@@ -2766,35 +2785,42 @@ func TestMonitoringServerIndependentStatusFacts(t *testing.T) {
 					}
 				}
 			}
-			check("disabled-online", []string{
+			check("disabled-online", "status-disabled", []string{
 				i18n.T(lang, "clients.status.disabled"),
 				i18n.T(lang, "clients.status.online_short"),
 			}, []string{
 				i18n.T(lang, "clients.status.offline_short"),
 				i18n.T(lang, "clients.status.peer_missing_short"),
 			})
-			check("enabled-missing", []string{
+			check("enabled-missing", "status-degraded", []string{
 				i18n.T(lang, "clients.status.enabled"),
 				i18n.T(lang, "clients.status.peer_missing_short"),
 			}, []string{i18n.T(lang, "clients.status.offline_short")})
-			check("enabled-offline", []string{
+			check("enabled-offline", "status-offline", []string{
 				i18n.T(lang, "clients.status.enabled"),
 				i18n.T(lang, "clients.status.offline_short"),
 			}, []string{i18n.T(lang, "clients.status.peer_missing_short")})
+			check("enabled-online", "status-ok", []string{
+				i18n.T(lang, "clients.status.enabled"),
+				i18n.T(lang, "clients.status.online_short"),
+			}, []string{
+				i18n.T(lang, "clients.status.offline_short"),
+				i18n.T(lang, "clients.status.peer_missing_short"),
+			})
 
 			data.RuntimeOK = false
 			data.Clients = data.Clients[:2]
 			data.Clients[0].Online = true // cached fact is not trusted without RuntimeOK.
 			html = renderMonitoringPage(t, data)
 			rows = extractIDBlock(t, html, "mon-rows", "</tbody>")
-			if !strings.Contains(rows, i18n.T(lang, "clients.status.disabled")) ||
-				!strings.Contains(rows, i18n.T(lang, "clients.status.enabled")) ||
-				!strings.Contains(rows, i18n.T(lang, "monitoring.no_poll")) {
+			if !strings.Contains(rows, `class="status status-disabled">`+i18n.T(lang, "clients.status.disabled")) ||
+				!strings.Contains(rows, `class="status status-unknown">`+i18n.T(lang, "clients.status.enabled")+" · "+i18n.T(lang, "monitoring.no_poll")) {
 				t.Errorf("%s server render lost stored enabled/runtime-unknown facts", lang)
 			}
-			if strings.Contains(rows, ">"+i18n.T(lang, "clients.status.online_short")+"</span>") ||
-				strings.Contains(rows, ">"+i18n.T(lang, "clients.status.offline_short")+"</span>") {
-				t.Errorf("%s server render inferred runtime state while polling was unavailable:\n%s", lang, rows)
+			for _, fabricated := range []string{"status-ok", "status-offline"} {
+				if strings.Contains(rows, `class="status `+fabricated+`"`) {
+					t.Errorf("%s server render inferred runtime state %q while polling was unavailable:\n%s", lang, fabricated, rows)
+				}
 			}
 		})
 	}
@@ -3164,7 +3190,7 @@ func TestMonitoringPageStates(t *testing.T) {
 				if !strings.Contains(rows, `class="status status-disabled">`+
 					i18n.T(lang, "clients.status.disabled")) ||
 					!strings.Contains(rows, `class="status status-unknown">`+
-						i18n.T(lang, "monitoring.no_poll")) {
+						i18n.T(lang, "clients.status.enabled")+" · "+i18n.T(lang, "monitoring.no_poll")) {
 					t.Errorf("initial runtime-off rows lost known/unknown distinction: %s", lang)
 				}
 				if !strings.Contains(html, `id="mon-runtime-warning"`) ||
@@ -3186,7 +3212,8 @@ func TestMonitoringPageStates(t *testing.T) {
 		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 			html := renderMonitoringPage(t, sampleMonitoring(lang))
 			mustContain(t, "monitoring/refresh-in-progress/"+lang, html, []string{
-				`id="mon-refresh-status" role="status" hidden data-in-progress="` +
+				`id="live-status" role="status" aria-live="polite"`,
+				`id="mon-refresh-status" hidden data-in-progress="` +
 					i18n.T(lang, "monitoring.refresh_in_progress") + `"`,
 			})
 		}
@@ -3455,7 +3482,7 @@ func TestSettingsBackupRestore(t *testing.T) {
 			`<form class="form" method="post" action="/settings/restore" ` +
 				`enctype="multipart/form-data" data-submit-pending="` + i18n.T(i18n.LangRU, "action.pending") + `">`,
 			`type="file" name="file"`,
-			`name="confirm" value="restore"`,
+			`type="checkbox" name="confirm" value="restore" required`,
 			`class="btn btn-destructive" type="submit"`,
 			// P4: явное последствие в danger zone + детали без дублирования.
 			i18n.T(i18n.LangRU, "settings.restore_consequence"),
@@ -3493,7 +3520,7 @@ func TestSettingsBackupRestore(t *testing.T) {
 		mustContain(t, "settings/backup-form-error", form, []string{
 			`role="alert"`,
 			i18n.T(i18n.LangRU, "err.restore_invalid"),
-			`name="confirm" value="restore">`, // require fresh acknowledgement
+			`name="confirm" value="restore" required>`, // require fresh acknowledgement
 		})
 	})
 }
@@ -4203,36 +4230,6 @@ func TestHumanSpeedMbpsOnly(t *testing.T) {
 	}
 }
 
-// TestClientMB — traffic cell unitless decimal MB values, max 2 decimals,
-// "<0.01" for nonzero below 0.01 MB and "0" for zero.
-func TestClientMB(t *testing.T) {
-	cases := map[uint64]string{
-		0:                 "0",
-		1:                 "<0.01",
-		1536:              "<0.01",
-		9_999:             "<0.01",
-		10_000:            "0.01",
-		1_048_576:         "1.05",
-		1_240_000:         "1.24",
-		950_000_000:       "950",
-		5_000_000_000:     "5000",
-		1_000_000_000_000: "1000000",
-	}
-	threeDecimals := regexp.MustCompile(`\.\d{3,}`)
-	for n, want := range cases {
-		got := clientMB(n)
-		if got != want {
-			t.Errorf("clientMB(%d) = %q, want %q", n, got, want)
-		}
-		if threeDecimals.MatchString(got) {
-			t.Errorf("clientMB(%d) = %q, more than two decimals", n, got)
-		}
-		if n > 0 && got == "0" {
-			t.Errorf("clientMB(%d) collapsed to a false zero", n)
-		}
-	}
-}
-
 // TestClientIP — display the observed peer IP without its port; raw values
 // without a port stay unchanged, including bare and bracketed IPv6.
 func TestClientIP(t *testing.T) {
@@ -4379,7 +4376,6 @@ func TestDisplayQuantitiesMaxTwoDecimals(t *testing.T) {
 	values := []string{
 		humanBytes(0), humanBytes(1536), humanBytes(1_048_576),
 		humanBytes(950_000_000), humanBytes(5_000_000_000),
-		clientMB(1536), clientMB(10_485_760), clientMB(5_000_000_000),
 		humanSpeed(760), humanSpeed(1_200_000), humanSpeed(12_350_000),
 		quotaPair(2_236_704, 1_000_000), quotaPair(4_200_000_000, 5_000_000_000),
 		decimal2(2.236704), decimal2(5), decimal2(0),
@@ -5200,6 +5196,13 @@ func TestServerErrorsAndHPK(t *testing.T) {
 		if strings.Contains(html, `<input type="hidden" name="confirm"`) {
 			t.Error("HPK confirm must be a visible required checkbox, not a hidden input")
 		}
+		// UIC-09: the committing destructive action comes first, Cancel after.
+		dialog := extractIDBlock(t, html, "hpk-dialog", "</dialog>")
+		commit := strings.Index(dialog, `form="hpk-form"`)
+		cancel := strings.Index(dialog, `<form method="dialog">`)
+		if commit < 0 || cancel < 0 || commit > cancel {
+			t.Errorf("HPK dialog action order: destructive submit at %d must precede Cancel at %d", commit, cancel)
+		}
 		// Предупреждение видно и до отправки (у кнопки), и в диалоге.
 		if n := strings.Count(html, warning); n < 2 {
 			t.Errorf("HPK warning rendered %d times, want ≥2 (button + dialog)", n)
@@ -5467,9 +5470,18 @@ func TestServerReadinessCompactLocalizedLabels(t *testing.T) {
 				i18n.T(lang, "server.ready.iface_ok"),
 				i18n.T(lang, "server.ready.export"),
 				i18n.T(lang, "server.ready.export_endpoint_missing"),
-				`<a href="#endpoint-field" aria-label="` + i18n.T(lang, "server.ready.export_fix_aria") + `">` + i18n.T(lang, "server.ready.export_fix") + `</a>`,
+				`<a class="btn btn-ghost btn-sm" href="#endpoint-field" aria-label="` + i18n.T(lang, "server.ready.export_fix_aria") + `">` + i18n.T(lang, "server.ready.export_fix") + `</a>`,
 				i18n.T(lang, "server.ready.restart_not_required"),
 			})
+			// The endpoint action is a header action beside the readiness
+			// chips, not part of the export chip's status text.
+			header := extractTagBlock(t, html, `class="page-head server-head"`, "</header>")
+			if chips := extractTagBlock(t, header, `class="server-chips"`, "</div>"); strings.Contains(chips, `href="#endpoint-field"`) {
+				t.Error("endpoint action must not sit inside the readiness chip")
+			}
+			if !strings.Contains(header, `href="#endpoint-field"`) {
+				t.Error("endpoint action must stay in the page header")
+			}
 			foundPair := `<span class="server-chip-label">` + i18n.T(lang, "server.ready.config") + `</span> <span class="status status-ok">` + i18n.T(lang, "server.ready.config_found") + `</span>`
 			if !strings.Contains(strings.Join(strings.Fields(html), " "), foundPair) {
 				t.Errorf("configuration label/status are not a visible localized pair: %q", foundPair)
@@ -6126,6 +6138,64 @@ func TestPanelCSSResponsiveNavAndCards(t *testing.T) {
 	}
 }
 
+// TestPanelCSSShellColumnAlignment pins contract §3 shell geometry: the
+// authenticated content column starts at the main area's left edge under the
+// 1240px cap, while the minimal auth/error shell keeps centering its form.
+func TestPanelCSSShellColumnAlignment(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	// rule slices the declaration block of the first selector after offset.
+	rule := func(from int, selector string) string {
+		t.Helper()
+		i := strings.Index(css[from:], selector+" {")
+		if i < 0 {
+			t.Fatalf("panel.css lacks the %s rule after offset %d", selector, from)
+		}
+		block := css[from+i+len(selector)+2:]
+		if j := strings.Index(block, "}"); j >= 0 {
+			return block[:j]
+		}
+		t.Fatalf("the %s rule is unterminated", selector)
+		return ""
+	}
+
+	column := rule(0, ".page-container")
+	if !strings.Contains(column, "max-width: var(--content-max);") {
+		t.Errorf(".page-container must keep the 1240px cap, got: %s", column)
+	}
+	if !strings.Contains(column, "margin: 0;") {
+		t.Errorf(".page-container must start at the main area's left edge, got: %s", column)
+	}
+	for _, m := range regexp.MustCompile(`margin(?:-[a-z]+)?:\s*([^;]+);`).FindAllStringSubmatch(column, -1) {
+		if strings.Contains(m[1], "auto") {
+			t.Errorf(".page-container must not center the authenticated column (margin: %s)", m[1])
+		}
+	}
+
+	// The minimal shell has no sidebar: .app-main centers the 420px form.
+	minimalMain := rule(0, "body.is-minimal .app-main")
+	for _, want := range []string{"display: flex;", "justify-content: center;"} {
+		if !strings.Contains(minimalMain, want) {
+			t.Errorf("minimal shell must keep centering its form, lacks %q", want)
+		}
+	}
+	if minimalColumn := rule(0, "body.is-minimal .page-container"); !strings.Contains(minimalColumn, "max-width: 420px;") {
+		t.Errorf("minimal shell must keep the 420px form cap, got: %s", minimalColumn)
+	}
+
+	// The client management drawer follows the content column's right edge:
+	// viewport - (rail + content-max - padding), clamped to the padding.
+	drawer := rule(strings.Index(css, "@media (min-width: 768px) {"), ".manage-panel")
+	want := "right: calc(var(--manage-pad) + max(0px, 100% - var(--manage-sidebar) - var(--content-max)));"
+	if !strings.Contains(drawer, want) {
+		t.Errorf("manage drawer must align with the left-aligned content column, want %q in: %s", want, drawer)
+	}
+}
+
 // TestClientsQRDialogCacheBust — opening the QR dialog always requests a fresh
 // image, so a changed server endpoint is not masked by the previous QR image;
 // QR/VPN/export fetch paths opt out of the HTTP cache.
@@ -6446,9 +6516,10 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"position: relative; z-index: auto;\n  width: 100%; max-width: 100%; box-sizing: border-box;",
 		".traffic-disclosure[open] > .traffic-full-value { white-space: normal; }",
 		".traffic-disclosure > summary:focus-visible {",
-		// Saved enabled is not the inactive grey default: it has its own dot,
-		// while the runtime state keeps its separate label/dot (§5).
-		".status-enabled::before { background: var(--ok); }",
+		// One composite badge per row (§5): a confirmed online dot is green,
+		// while a saved-but-offline record keeps the neutral dot.
+		".status-ok::before { background: var(--ok); }",
+		".status-offline::before { background: var(--text-2); }",
 		// Native traffic/quota disclosures are controls: a 24px target with
 		// the text vertically centered (4px block padding).
 		"position: relative; padding-right: 6px; padding-block: 4px; min-height: 24px;",
@@ -6488,6 +6559,11 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 	}
 	if strings.Contains(css, ".clients-table") || strings.Contains(css, ".sort-btn") {
 		t.Error("table-era clients rules must be gone with the 12-column table")
+	}
+	// The saved state is composed with the runtime fact in one badge; a
+	// saved-only class must not paint an online-colored dot again.
+	if strings.Contains(css, ".status-enabled") {
+		t.Error("saved-state status dot must not override the composite runtime color")
 	}
 
 	// The compact ↑/↓ pair is one line of two fixed-minimum values: each value
@@ -6589,10 +6665,22 @@ func TestPanelCSSClientsRoster(t *testing.T) {
 		"left: auto; right: 0; top: calc(100% + 4px);",
 		"max-width: min(260px, calc(100vw - 32px));",
 		".delete-dialog .btn { min-height: 44px; }",
+		// The card has no column header: the existing sr-only labels become
+		// visible text, so no ::before may duplicate them.
+		".row-handshake > .sr-only:first-child,\n  .row-traffic > .sr-only:first-child,\n  .row-limits > .sr-only:first-child {\n    position: static; width: auto; height: auto; margin: 0; padding: 0;\n    overflow: visible; clip: auto; white-space: normal;\n    color: var(--text-2); font-size: var(--type-xs);\n  }",
+		// The 16px input keeps its size; the label target is at least 24×24.
+		".row-check {\n    grid-area: check; align-self: start; justify-self: start;\n    justify-content: flex-start; min-width: 24px; min-height: 24px;\n    height: 24px; padding: 0;\n  }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("767px clients block lacks %q", want)
 		}
+	}
+	if strings.Contains(block, "attr(data-label)") {
+		t.Error("card labels must reuse the sr-only spans, not duplicate them with generated content")
+	}
+	// The enlarged card target must not enlarge the checkbox glyph itself.
+	if !strings.Contains(css, ".row-check input { width: var(--control-icon); height: var(--control-icon); margin: 0; }") {
+		t.Error("row checkbox input must keep its 16px glyph")
 	}
 	for _, foreign := range []string{"#mon-clients", ".nav-item", ".health-band"} {
 		if strings.Contains(block, foreign) {
@@ -7170,7 +7258,7 @@ func TestCompactTypographyAndStrip(t *testing.T) {
 		".dash-strip-rates { white-space: nowrap; font-variant-numeric: tabular-nums; }",
 		".dash-strip-when {\n  margin-left: auto;\n  font-size: var(--type-sm); font-variant-numeric: tabular-nums;",
 		".mon-strip-label {\n  color: var(--text-2); font-size: var(--type-sm);",
-		".mon-rate {\n  font-size: var(--type-sm); white-space: nowrap;\n  font-variant-numeric: tabular-nums;",
+		".mon-rate {\n  color: var(--text-2);\n  font-size: var(--type-sm); white-space: nowrap;\n  font-variant-numeric: tabular-nums;",
 		".chart-summary { margin-top: 3px; gap: 4px 14px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }",
 		".mon-table .mon-line,\n.mon-table .mon-value {\n  color: var(--text-2);\n  font-variant-numeric: tabular-nums;",
 		"@media (min-width: 768px) {\n  .mon-strip:has(.mon-strip-note:not([hidden])) {\n    row-gap: 1px;\n    padding-block: 2px;",
@@ -7883,10 +7971,14 @@ func TestAccessibilityFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		mustContain(t, "dash/polling-contract", pb.String(), []string{
+			`id="live-status" role="status" aria-live="polite"`,
 			`id="dash-status"`, `hx-get="/dashboard/status"`,
 			`hx-trigger="every 10s"`, `hx-swap="innerHTML"`,
-			`data-dash-refresh-error`, `role="status"`, i18n.T(i18n.LangRU, "dash.refresh_error"),
+			`data-dash-refresh-error`, i18n.T(i18n.LangRU, "dash.refresh_error"),
 		})
+		if strings.Contains(pb.String(), `data-dash-refresh-error role="status"`) {
+			t.Error("the visual refresh notice must not be a second live region")
+		}
 		if strings.Index(pb.String(), `data-dash-refresh-error`) > strings.Index(pb.String(), `id="dash-status"`) {
 			t.Error("refresh failure notice must be outside the HTMX innerHTML target")
 		}

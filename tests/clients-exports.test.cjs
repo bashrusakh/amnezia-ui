@@ -69,7 +69,17 @@ function harness() {
 
   const roster = new El({ 'data-runtime': '1' });
   nodes['clients-roster'] = roster;
+  // The persistent announcer records every assignment, so a reset-then-set
+  // (and therefore a repeated identical message) is observable.
+  const announcements = [];
+  const live = { _text: '' };
+  Object.defineProperty(live, 'textContent', {
+    get() { return this._text; },
+    set(value) { announcements.push(value); this._text = value; },
+  });
+  nodes['live-status'] = live;
   nodes['export-status'] = new El(); nodes['export-status'].hidden = true;
+  nodes['export-status'].textContent = 'Preparing configuration…';
   nodes['export-error'] = new El({ 'data-fallback': 'Export failed' }); nodes['export-error'].hidden = true;
 
   const imgParent = {
@@ -82,6 +92,7 @@ function harness() {
   nodes['qr-dialog-img'] = qrImg;
   nodes['qr-dialog'] = new El();
   nodes['qr-loading'] = new El(); nodes['qr-loading'].hidden = true;
+  nodes['qr-loading'].textContent = 'Preparing configuration…';
   nodes['qr-error'] = new El({ 'data-fallback': 'QR failed' }); nodes['qr-error'].hidden = true;
   nodes['qr-retry'] = new El(); nodes['qr-retry'].hidden = true;
   nodes['qr-client-name'] = new El();
@@ -158,7 +169,7 @@ function harness() {
     blob: () => Promise.resolve(blob),
   });
   return {
-    nodes, requests, createdAnchors, createdUrls, revokedUrls, clipboardWrites,
+    nodes, announcements, live, requests, createdAnchors, createdUrls, revokedUrls, clipboardWrites,
     anchor, click, flush, response, fireTimers, timers,
     timerCount: (ms) => [...timers.values()].filter((t) => t.ms === ms).length,
   };
@@ -174,9 +185,14 @@ test('CONF/ZIP: same-link duplicate clicks suppressed; pending clears on success
   assert.equal(h.requests.length, 1, 'same-link duplicate clicks must not refetch');
   assert.equal(conf.getAttribute('aria-busy'), 'true');
   assert.equal(status.hidden, false);
+  assert.equal(h.live.textContent, 'Preparing configuration…', 'export start is announced');
+  assert.deepEqual(h.announcements, ['', 'Preparing configuration…'],
+    'the announcer is reset before the message is set');
 
   h.click(zip);
   assert.equal(h.requests.length, 2, 'a different link is not suppressed by the pending one');
+  assert.deepEqual(h.announcements.slice(-2), ['', 'Preparing configuration…'],
+    'an identical repeated message is announced again');
 
   h.requests[0].resolve(h.response({ blob: { kind: 'conf' } }));
   await h.flush();
@@ -201,6 +217,7 @@ test('CONF/ZIP: same-link duplicate clicks suppressed; pending clears on success
   assert.equal(error.textContent, 'No endpoint set');
   assert.equal(zip.getAttribute('aria-busy'), null);
   assert.equal(status.hidden, true, 'status hides when the last export drains');
+  assert.equal(h.live.textContent, '', 'a role=alert error is not echoed by the announcer');
 
   // Timeout-abort clears pending: the 30s timer aborts, then a retry works.
   h.click(zip);
@@ -211,6 +228,7 @@ test('CONF/ZIP: same-link duplicate clicks suppressed; pending clears on success
   assert.equal(zip.getAttribute('aria-busy'), null, 'timeout-abort must clear pending');
   assert.equal(error.textContent, 'Export failed');
   assert.equal(status.hidden, true);
+  assert.equal(h.live.textContent, '', 'a timed-out export only clears the announcer');
 
   h.click(zip);
   assert.equal(h.requests.length, 5, 'retry after timeout-abort must start a new request');
@@ -218,6 +236,7 @@ test('CONF/ZIP: same-link duplicate clicks suppressed; pending clears on success
   await h.flush();
   assert.equal(h.createdAnchors.at(-1).download, 'amnezia-clients.zip');
   assert.equal(zip.getAttribute('aria-busy'), null);
+  assert.equal(h.live.textContent, '', 'a successful drain clears the announcer');
 });
 
 test('QR dialog: loading -> error -> retry re-run, timeout -> retry, name via textContent (empty degrades)', async () => {
@@ -230,6 +249,7 @@ test('QR dialog: loading -> error -> retry re-run, timeout -> retry, name via te
   assert.equal(ev.defaultPrevented, true);
   assert.equal(dialog.open, true);
   assert.equal(loading.hidden, false, 'loading visible after open');
+  assert.equal(h.live.textContent, 'Preparing configuration…', 'QR open is announced');
   assert.equal(retry.hidden, true);
   assert.equal(name.textContent, ' — alice');
   assert.equal(h.requests.length, 0, 'image load itself drives the QR request');
@@ -248,12 +268,15 @@ test('QR dialog: loading -> error -> retry re-run, timeout -> retry, name via te
   assert.equal(h.requests.length, 1);
   assert.equal(h.requests[0].url, failedSrc);
   assert.equal(loading.hidden, false, 'loading stays during the diagnostic fetch');
+  const announcedBeforeError = h.announcements.length;
   h.requests[0].resolve(h.response({ ok: false, status: 404, text: 'QR boom' }));
   await h.flush();
   assert.equal(loading.hidden, true, 'error clears loading');
   assert.equal(retry.hidden, false, 'error offers retry');
   assert.equal(error.hidden, false);
   assert.equal(error.textContent, 'QR boom');
+  assert.equal(h.announcements.length, announcedBeforeError,
+    'the role=alert QR error is not echoed by the announcer');
   assert.equal(h.nodes['qr-dialog-img'].hidden, true);
 
   // Retry re-runs the whole opening.
@@ -262,13 +285,17 @@ test('QR dialog: loading -> error -> retry re-run, timeout -> retry, name via te
   assert.equal(retry.hidden, true, 'retry hides itself while loading');
   assert.equal(error.hidden, true);
   assert.equal(error.textContent, '');
+  assert.equal(h.live.textContent, 'Preparing configuration…', 'retry announces loading again');
   assert.equal(name.textContent, ' — alice');
 
   // Timeout (no load/error within 30s) -> fallback error + retry.
+  const announcedBeforeTimeout = h.announcements.length;
   h.fireTimers(30000);
   assert.equal(loading.hidden, true, 'timeout clears loading');
   assert.equal(retry.hidden, false, 'timeout offers retry');
   assert.equal(error.textContent, 'QR failed');
+  assert.equal(h.announcements.length, announcedBeforeTimeout,
+    'the role=alert timeout error is not echoed by the announcer');
 
   // Retry after timeout recovers; a load settles it.
   retry.dispatch('click');

@@ -15,14 +15,15 @@
       <span class="server-chip-label">{{t "server.ready.export"}}</span>
 {{if not .ConfigOK}}      <span class="status status-absent">{{t "server.ready.export_config_missing"}}</span>
 {{else if .ExportEndpointSet}}      <span class="status status-ok">{{t "server.ready.export_endpoint_set"}}</span>
-{{else}}      <span class="status status-unconfigured">{{t "server.ready.export_endpoint_missing"}}</span><a href="#endpoint-field" aria-label="{{t "server.ready.export_fix_aria"}}">{{t "server.ready.export_fix"}}</a>
+{{else}}      <span class="status status-unconfigured">{{t "server.ready.export_endpoint_missing"}}</span>
 {{end}}    </span>
     <span class="server-chip" role="listitem">
       <span class="server-chip-label">{{t "server.ready.restart"}}</span>
       <span class="status {{if .RestartRequired}}status-degraded{{else if .RestartKnown}}status-ok{{else}}status-unknown{{end}}">{{if .RestartRequired}}{{t "server.ready.restart_required"}}{{else if .RestartKnown}}{{t "server.ready.restart_not_required"}}{{else}}{{t "server.ready.restart_unknown"}}{{end}}</span>
     </span>
   </div>
-</header>
+{{if and .ConfigOK (not .ExportEndpointSet)}}  <a class="btn btn-ghost btn-sm" href="#endpoint-field" aria-label="{{t "server.ready.export_fix_aria"}}">{{t "server.ready.export_fix"}}</a>
+{{end}}</header>
 
 {{if or (not .ConfigOK) .Init.Errors}}
 <section class="card server-init" id="server-init" aria-labelledby="server-init-title">
@@ -349,8 +350,8 @@
   <h2 class="card-title" id="hpk-dialog-title">{{t "server.hpk.dialog_title"}}</h2>
   <p class="callout">{{t "server.hpk.warning"}}</p>
   <div class="dialog-actions">
-    <form method="dialog"><button class="btn" type="submit">{{t "action.cancel"}}</button></form>
     <button class="btn btn-destructive" type="submit" form="hpk-form">{{t "server.hpk.confirm"}}</button>
+    <form method="dialog"><button class="btn" type="submit">{{t "action.cancel"}}</button></form>
   </div>
 </dialog>
 
