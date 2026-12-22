@@ -61,7 +61,7 @@ FROM scratch AS go-cache-export
 COPY --from=go-cache-collect /export/ /
 
 # UPSTREAM: строка 1 + фиксация digest базового образа на момент сборки (ТЗ §3.1)
-FROM amneziavpn/amneziawg-go:latest@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd
+FROM amneziavpn/amneziawg-go:latest@sha256:aaefcfbc0f730dfa06b38117034ed751a4ac8f0703fc840a2af7821729f5862d
 
 # UPSTREAM: строка 3
 LABEL maintainer="AmneziaVPN"
