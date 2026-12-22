@@ -69,6 +69,9 @@ type env struct {
 	fakeAWG  *awgtest.FakeRunner
 	dataRoot string
 	probe    *awg.Status
+	// defaultsPath — тестовый baked-файл дефолтов первичной инициализации
+	// (зеркало deploy/awg-defaults.env), передаётся в server.Options.
+	defaultsPath string
 }
 
 func newEnv(t *testing.T, extra ...map[string]string) *env {
@@ -160,6 +163,10 @@ func newEnvWithRunner(t *testing.T, wrap func(store.Store) store.Store, runnerWr
 	if err != nil {
 		t.Fatalf("traffic.New: %v", err)
 	}
+	defaultsPath := filepath.Join(dir, "awg-defaults.env")
+	if err := os.WriteFile(defaultsPath, []byte(serverDefaultsEnv()), 0o600); err != nil {
+		t.Fatalf("write defaults: %v", err)
+	}
 	srv, err := server.New(server.Options{
 		Store:           st,
 		Runtime:         runtime,
@@ -167,6 +174,7 @@ func newEnvWithRunner(t *testing.T, wrap func(store.Store) store.Store, runnerWr
 		EndpointDefault: cfg.ServerEndpoint,
 		ConfLock:        confLock,
 		AfterRestart:    trafficSvc.RestoreAfterRestart,
+		DefaultsPath:    defaultsPath,
 	})
 	if err != nil {
 		t.Fatalf("server.New: %v", err)
@@ -195,6 +203,7 @@ func newEnvWithRunner(t *testing.T, wrap func(store.Store) store.Store, runnerWr
 		logs: logs, tokenPath: tokenPath, cfg: cfg,
 		svc: svc, srv: srv, traffic: trafficSvc,
 		fakeAWG: fake, dataRoot: dataRoot, probe: probe,
+		defaultsPath: defaultsPath,
 	}
 }
 

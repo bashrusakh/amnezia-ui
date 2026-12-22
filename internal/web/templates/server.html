@@ -24,6 +24,28 @@
   </div>
 </header>
 
+{{if or (not .ConfigOK) .Init.Errors}}
+<section class="card server-init" id="server-init" aria-labelledby="server-init-title">
+  <h2 class="card-title" id="server-init-title">{{t "server.init.title"}}</h2>
+  <form class="form" method="post" action="/server/init" data-submit-pending="{{t "action.pending"}}">
+    {{with fieldError .Init.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+    <p class="hint" id="hint-init-listen_port">{{t "server.init.hint"}}</p>
+    <div class="form-grid">
+      <div class="field">
+        <span class="field-label">{{t "server.init.listen_port"}}</span>
+        <label class="field-control">
+          <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Init.ListenPort}}" autocomplete="off" required aria-label="{{t "server.init.listen_port"}}" aria-describedby="hint-init-listen_port{{if fieldError .Init.Errors "listen_port"}} err-init-listen_port{{end}}"{{if fieldError .Init.Errors "listen_port"}} aria-invalid="true"{{end}}>
+          {{with fieldError .Init.Errors "listen_port"}}<span class="field-error" id="err-init-listen_port">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">{{t "server.init.submit"}}</button>
+    </div>
+  </form>
+</section>
+{{end}}
+
 <section class="card server-basic" id="server-basic" aria-labelledby="server-basic-title">
   <h2 class="sr-only" id="server-basic-title">{{t "server.basic"}}</h2>
   <form class="form" method="post" action="/server/basic" data-submit-pending="{{t "action.pending"}}">

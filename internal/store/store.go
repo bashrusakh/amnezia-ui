@@ -91,6 +91,9 @@ const (
 	EventHPKRegeneratedCountUnknown = "hpk_regenerated_count_unknown"
 	EventInterfaceRestarted         = "interface_restarted" // контролируемый перезапуск awg0 (Detail — параметры перезапуска)
 	EventServerApplyFailed          = "server_apply_failed" // сбой применения настроек (Detail — операция)
+	// EventServerInitialized — первичная инициализация сервера кнопкой в UI
+	// завершена поднятием интерфейса (Detail — ListenPort конфига).
+	EventServerInitialized = "server_initialized"
 
 	// Этап 6 (пакет 6.1c): восстановление из резервной копии (ТЗ §11).
 	// EventBackupRestored — Restore завершён успешно (Detail — языко-нейтральный
@@ -142,6 +145,7 @@ var AllEventTypes = []string{
 	EventHPKRegeneratedCountUnknown,
 	EventInterfaceRestarted,
 	EventServerApplyFailed,
+	EventServerInitialized,
 	EventBackupRestored,
 	EventBackupApplyFailed,
 }

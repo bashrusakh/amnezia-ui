@@ -225,6 +225,7 @@ web.ServerData{ Base;
                 Basic    web.ServerBasicForm;    // main parameters form
                 Advanced web.ServerAdvancedForm; // Advanced AWG 3.x form
                 HPK      web.ServerHPKForm;      // key regeneration form
+                Init     web.ServerInitForm;     // initial server setup form
                 RestartRequired, RestartKnown, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
                 AWGVersion string;               // `awg --version`, empty → "—"
                 Config string }                  // read-only [Interface] view
@@ -239,6 +240,7 @@ web.ServerAdvancedForm{ Jc, Jmin, Jmax, S1, S2, S3, S4,
                          RandomTrailers, DisableCookies string;
                          Errors map[string]string }
 web.ServerHPKForm{ Confirm string; Errors map[string]string }
+web.ServerInitForm{ ListenPort string; Errors map[string]string }
 ```
 
 - Each form has its **own** `Errors` map (contract §5): validation of one form does not overwrite another. Field keys match the form field names (§12.2), `"_form"` — a message above the form.
@@ -246,7 +248,7 @@ web.ServerHPKForm{ Confirm string; Errors map[string]string }
 - `ExportEndpointSet` reflects only the presence of an effective non-empty Endpoint (store, otherwise `SERVER_ENDPOINT`); it is calculated independently of the echo of entered but unsaved values. In the export configuration chip this fact is shown only when `ConfigOK`; otherwise the status of the missing config is visible without an Endpoint link. This is not a guarantee that export will succeed: the operation additionally checks the config, endpoint/port, keys and client data.
 - `HeaderProtectionKey` is absent from the form: input is forbidden, the key can only be regenerated (§12.5). `HPKSet=true` — the key is present in the config (for the "S1–S4 ≥ 12" warning).
 - `Config` — the `[Interface]` section as raw bytes, but with `PrivateKey = (hidden)` and `HeaderProtectionKey = (hidden)` lines (the same mask as `awg show`); `[Peer]` sections are not included in the view.
-- `ConfigOK=false` — `awg0.conf` has not been created yet: the page is still rendered (200), the cause is in `Basic.Errors["_form"] = err.no_config`; field values are empty.
+- `ConfigOK=false` — `awg0.conf` has not been created yet: the page is still rendered (200) and the initial-setup section (`Init`, rendered exactly when `!ConfigOK` or `Init.Errors` is non-empty) is the sole surface explaining it — the readiness chips, the init hint and the empty diagnostics state. `Basic` field values are empty and GET does **not** inject `err.no_config` into `Basic.Errors["_form"]`; that message appears in `Basic` only after a failed `POST /server/basic` (`ErrNoConfig` class, §12.2). `Init.ListenPort` is prefilled from the baked defaults (`AWG_SERVER_PORT` in `/opt/amnezia/awg-defaults.env`) only when `!ConfigOK`; `Basic` stays empty in that state.
 - **`RestartRequired`** — a confirmed mismatch of `Address`/`MTU` with the live interface or a pending edit of these fields. A pending edit is shown regardless of the runtime probe; confirmed drift requires a successful probe and at least one actual mismatch.
 - **`RestartKnown`** — the absence of drift can be confirmed only when a config exists, the probe succeeded, and the expected and actual `Address` and `MTU` are non-empty. If this basis is absent and the pending edit does not require a restart, the UI shows an unknown state, not "Not needed". An empty MTU in the config remains unknown: its awg-quick default is not inferred here.
 - Domain: `internal/server.Service` — validation BEFORE application, then protocol A7: atomic write of `awg0.conf` → apply (`awg syncconf` or `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **as one transaction for the whole batch** (A7 invariant: partial settings writes never happen); a step failure → roll back the file and compensate the runtime + event `server_apply_failed`. Config writes are serialized by a shared `sync.Locker` with the clients domain (read-modify-write of one file, §3.4).
@@ -256,6 +258,7 @@ web.ServerHPKForm{ Confirm string; Errors map[string]string }
 | Method | Path | Form fields | Success | Error |
 |---|---|---|---|---|
 | GET | `/server` | — | 200 `ServerData` | store/read failure → 500 |
+| POST | `/server/init` | `listen_port` | **303 → `/server`** + `flash.server_initialized`; a valid config with the interface already up → no-op `flash.server_initialized_already` (nothing is regenerated or rewritten); a valid config with the interface down → interface brought up only, `flash.server_initialized_interface_up` | validation → 200 `ServerData` with `Init.Errors` (echo of the entered port preserved); `ErrInitInconsistent` → 200 `Init.Errors["_form"] = err.init_inconsistent`; environment classes → 200 `_form` with their OWN translated message (`err.keygen`, `err.conf_format`, …); other known operational → `Init.Errors["_form"] = err.init_failed`; unexpected → 500 |
 | POST | `/server/basic` | `listen_port`, `address`, `mtu`, `dns`, `endpoint`, `restart_ack` (`1`) | **303 → `/server`** + `flash.server_applied`; if a restart occurred — `flash.server_restarted` (level `success`) | validation → 200 `ServerData` with `Basic.Errors` (echo preserved); `ErrNoConfig` → 200 `_form` = `err.no_config`; `ErrMutationFailed` → 200 `_form` = `err.apply_failed`; unexpected → 500 |
 | POST | `/server/advanced` | `Jc`, `Jmin`, `Jmax`, `S1`…`S4`, `H1`…`H4`, `I1`…`I5`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies` | 303 + `flash.server_applied` | errors → `Advanced.Errors` (`_form` for operational), otherwise 500 |
 | POST | `/server/hpk` | `confirm` = `regenerate` | 303 + `flash.hpk_regenerated` (level `warning`) | missing/wrong `confirm` → 200 `HPK.Errors["_form"] = err.hpk_confirm`; pre-validation refusal `S1–S4 ≥ 12` → 200 `HPK.Errors["_form"] = err.server.s_min` (the HPK form has no S1–S4 fields — the message goes to `_form`, §5); operational → `_form = err.apply_failed`; otherwise 500 |
@@ -267,6 +270,7 @@ Rules/clarifications:
 - Unknown form fields are ignored. `protocol_version` and a separate "CPS" parameter **do not exist** as AWG config parameters (`protocol_version` is `vpn://` export metadata, §11.3; "CPS" is the value format of `I1`–`I5`): a POST with them changes nothing.
 - Mutation order: validation → config write → application → store commit. A repeated POST without changes is a no-op (303, no application events).
 - **Port:** changing `ListenPort` is applied to the live interface, but does NOT change docker's `-p` publication — the new port must be published when the container starts (`AWG_SERVER_PORT=… scripts/run-container.sh`, deviation #10 in §2 of integration-decisions). The UI does not offer "restart the container" — this is an environment condition.
+- **Initial setup (one channel):** `POST /server/init` is the main clean-install initialization path — it creates the server keys and `awg0.conf` from the baked image defaults (the `configure_container.sh` semantics mirrored in the panel, integration-decisions §1/§2) and brings `awg0` up in place, without a container restart. The entered `listen_port` must equal the published Docker UDP mapping (the same environment condition as deviation #10). `scripts/init-container.sh` on the host remains the fallback channel; a fresh install uses exactly one channel to create the state — never the host script and the button concurrently. Once a valid config exists (by either channel), `POST /server/init` never regenerates anything: already-up → no-op, down → interface-up only. Key files without a config, and a malformed config, are refused without overwrite. Migration scenario: `tests/e2e-stage7.sh`.
 
 ### 12.3 Parameter classification and application (as built, 24.11.2026)
 
@@ -315,7 +319,7 @@ Boundary sources (primary sources): `amneziawg-tools src/config.c` (config parsi
 
 ### 12.5 HeaderProtectionKey (§5.1, §16.9)
 
-- **Initialization:** the key is generated by the official `awg genkey` during initial setup (`scripts/init-container.sh`) and lives in `[Interface]` of `awg0.conf`; it enters client `.conf`/QR/`vpn://` during export (§11.3) — both sides are synchronized by a shared source.
+- **Initialization:** the key is generated by the official `awg genkey` during initial setup — either channel (the panel button `POST /server/init`, §12.2, or the fallback `scripts/init-container.sh`) — and lives in `[Interface]` of `awg0.conf`; it enters client `.conf`/QR/`vpn://` during export (§11.3) — both sides are synchronized by a shared source.
 - **Regeneration** — only `POST /server/hpk` with confirmation `confirm=regenerate` (without confirmation — `ErrHPKConfirm`, the config is not changed): **pre-validation** of the effective state with `hpkPresent=true` (the same rules as §12.4 for the Advanced form: `S1–S4 ≥ 12`; refusal — validation class, error `err.server.s_min` on the `_form` field of the HPK form, nothing is generated or written) → `awg genkey` → write `[Interface]` → `syncconf` (applied live) → event `hpk_regenerated` (Detail — the number of clients needing reissue) + `flash.hpk_regenerated` (level `warning`). If counting clients is unavailable (store read failure), the key is still regenerated, and the event `hpk_regenerated_count_unknown` is written (Detail `—`, no numeric fact, §3.4) — "no data" ≠ "0".
 - **UI-layer warning (mandatory):** HPK must match on both sides — after regeneration **all previously issued client configurations, QR codes and `vpn://` links become obsolete**; clients must fetch their configuration again. The regeneration form renders this warning next to the button; the key is not substituted into the warning text.
 - There is no automatic "runtime ≠ store" synchronization for HPK: the source of truth is the config's `[Interface]`.
@@ -337,10 +341,11 @@ New types (registry `store.AllEventTypes`; the linkage "type ↔ `event.<Type>` 
 | `hpk_regenerated_count_unknown` | warning | `—`: the key was regenerated but client counting is unavailable (no numeric fact, §3.4) |
 | `interface_restarted` | warning | parameters that required a restart (`Address,MTU`) |
 | `server_apply_failed` | error | operation name (`settings`, `advanced`, `hpk_apply`, `after_restart_hook`, …) |
+| `server_initialized` | info | `listen_port` of the created config, or of the existing config for the interface-up-only path |
 
 ### 12.8 Deployment boundaries
 
-The panel does not recreate the Docker container or change its published port. Shaping restoration is described in §13.3. See integration decisions for the subnet and firewall constraints.
+The panel does not recreate the Docker container or change its published port. Initial setup (§12.2) likewise creates state in place in the data volume; the entered port must already match the publication. Shaping restoration is described in §13.3. See integration decisions for the subnet and firewall constraints.
 
 ## 13. Limits/Quota (Stage 5, package 5.1)
 

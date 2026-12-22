@@ -66,6 +66,11 @@ type Options struct {
 	// интерфейса (ТЗ §16.7, Этап 5: tc-правила). Сейчас пустая точка:
 	// nil → ничего; Этап 5 регистрирует восстановление shaping-правил.
 	AfterRestart func(ctx context.Context) error
+	// DefaultsPath — путь к baked-значениям подстановки deploy/awg-defaults.env
+	// (в образе /opt/amnezia/awg-defaults.env, Dockerfile). Пусто →
+	// DefaultDefaultsPath. Значения не дублируются константами и не embed-ятся:
+	// единственный источник — этот файл в образе.
+	DefaultsPath string
 }
 
 // Service — владелец применения настроек сервера (протокол A7, расширение
@@ -81,6 +86,7 @@ type Service struct {
 	endpointDefault  string
 	confMu           sync.Locker
 	afterRestartHook func(ctx context.Context) error
+	defaultsPath     string
 }
 
 // New собирает сервис. Ошибка — конфигурация невалидна, старт не поднимать.
@@ -97,6 +103,10 @@ func New(o Options) (*Service, error) {
 		endpointDefault:  o.EndpointDefault,
 		confMu:           o.ConfLock,
 		afterRestartHook: o.AfterRestart,
+		defaultsPath:     o.DefaultsPath,
+	}
+	if s.defaultsPath == "" {
+		s.defaultsPath = DefaultDefaultsPath
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -117,6 +127,10 @@ type View struct {
 	// ConfigOK — awg0.conf прочитан; false → первичная инициализация не
 	// выполнена (ErrNoConfig сообщается вызывающему через поле формы).
 	ConfigOK bool
+	// InitListenPort — предзаполнение UDP-порта формы первичной инициализации
+	// из baked-дефолтов (AWG_SERVER_PORT). Заполняется ТОЛЬКО при
+	// !ConfigOK; Basic при этом остаётся пустым.
+	InitListenPort string
 	// Config — секция [Interface] с масками "(hidden)" у PrivateKey и
 	// HeaderProtectionKey (ТЗ §5 «просмотр актуальной конфигурации», §13).
 	Config string
@@ -147,7 +161,19 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	conf, params, err := s.loadConf()
 	if err != nil {
 		if errors.Is(err, ErrNoConfig) {
-			return View{ConfigOK: false}, nil
+			// Предзаполнение порта инициализации — отдельным полем; Basic
+			// остаётся пустым. Сбой чтения baked-дефолтов не превращает
+			// страницу в 500: поле остаётся пустым, а сама инициализация
+			// откажет типизированно при попытке.
+			v := View{ConfigOK: false}
+			if port, derr := s.defaultListenPort(); derr != nil {
+				s.log.Warn("init defaults unavailable for listen port prefill",
+					"component", "server", "operation", "view", "result", "warn",
+					"error", derr.Error())
+			} else {
+				v.InitListenPort = port
+			}
+			return v, nil
 		}
 		return View{}, err
 	}

@@ -23,6 +23,7 @@ const (
 	formBasic serverForm = iota
 	formAdvanced
 	formHPK
+	formInit
 )
 
 // serverPending — введённые, но не сохранённые значения форм после неудачного
@@ -31,6 +32,9 @@ const (
 type serverPending struct {
 	Basic    *server.Basic
 	Advanced *server.Advanced
+	// InitListenPort — введённый порт формы инициализации (echo после
+	// неудачного POST); nil — форма не участвовала.
+	InitListenPort *string
 }
 
 // handleServer — GET /server: настройки, read-only просмотр [Interface] и
@@ -54,6 +58,15 @@ func (a *App) serverData(
 	basicErrs, advErrs, hpkErrs map[string]string,
 	pending *server.Basic,
 ) (web.ServerData, error) {
+	return a.serverDataWithInit(r, basicErrs, advErrs, hpkErrs, nil, pending)
+}
+
+// serverDataWithInit — serverData с картой ошибок формы инициализации.
+func (a *App) serverDataWithInit(
+	r *http.Request,
+	basicErrs, advErrs, hpkErrs, initErrs map[string]string,
+	pending *server.Basic,
+) (web.ServerData, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), probeBudget)
 	defer cancel()
 
@@ -61,8 +74,8 @@ func (a *App) serverData(
 	if err != nil {
 		return web.ServerData{}, err
 	}
-	return buildServerData(a.baseFor(r, web.PageServer), a.lang(r), a.awgVersion, view,
-		basicErrs, advErrs, hpkErrs, pending), nil
+	return buildServerDataWithInit(a.baseFor(r, web.PageServer), a.lang(r), a.awgVersion, view,
+		basicErrs, advErrs, hpkErrs, initErrs, pending), nil
 }
 
 // buildServerData — маппинг домена (server.View) на модель страницы
@@ -73,6 +86,21 @@ func buildServerData(
 	awgVersion string,
 	view server.View,
 	basicErrs, advErrs, hpkErrs map[string]string,
+	pending *server.Basic,
+) web.ServerData {
+	return buildServerDataWithInit(base, lang, awgVersion, view,
+		basicErrs, advErrs, hpkErrs, nil, pending)
+}
+
+// buildServerDataWithInit — buildServerData с формой инициализации:
+// предзаполнение порта берётся из View.InitListenPort (только при
+// !ConfigOK), Basic при этом остаётся пустым.
+func buildServerDataWithInit(
+	base web.Base,
+	lang string,
+	awgVersion string,
+	view server.View,
+	basicErrs, advErrs, hpkErrs, initErrs map[string]string,
 	pending *server.Basic,
 ) web.ServerData {
 	b := view.Basic
@@ -104,6 +132,7 @@ func buildServerData(
 			Errors:                 advErrs,
 		},
 		HPK:       web.ServerHPKForm{Errors: hpkErrs},
+		Init:      web.ServerInitForm{ListenPort: view.InitListenPort, Errors: initErrs},
 		RuntimeOK: view.RuntimeOK,
 		ConfigOK:  view.ConfigOK,
 		// Вычисляется по снимку действующих настроек, до echo pending-значений
@@ -121,15 +150,6 @@ func buildServerData(
 			data.RestartKnown = true
 		}
 	}
-	if !view.ConfigOK {
-		// Страница отдаётся (GET → 200), причина — в _form основной формы.
-		if data.Basic.Errors == nil {
-			data.Basic.Errors = map[string]string{}
-		}
-		if _, ok := data.Basic.Errors["_form"]; !ok {
-			data.Basic.Errors["_form"] = tText(lang, "err.no_config")
-		}
-	}
 	return data
 }
 
@@ -140,7 +160,17 @@ func (a *App) renderServer(
 	basicErrs, advErrs, hpkErrs map[string]string,
 	pending serverPending,
 ) {
-	data, err := a.serverData(r, basicErrs, advErrs, hpkErrs, pending.Basic)
+	a.renderServerWithInit(w, r, basicErrs, advErrs, hpkErrs, nil, pending)
+}
+
+// renderServerWithInit — renderServer с картой ошибок формы инициализации
+// и echo введённого порта этой формы.
+func (a *App) renderServerWithInit(
+	w http.ResponseWriter, r *http.Request,
+	basicErrs, advErrs, hpkErrs, initErrs map[string]string,
+	pending serverPending,
+) {
+	data, err := a.serverDataWithInit(r, basicErrs, advErrs, hpkErrs, initErrs, pending.Basic)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -155,6 +185,9 @@ func (a *App) renderServer(
 	}
 	if p := pending.Advanced; p != nil {
 		echoAdvanced(&data.Advanced, *p)
+	}
+	if p := pending.InitListenPort; p != nil {
+		data.Init.ListenPort = *p
 	}
 	if err := a.site.RenderPage(w, http.StatusOK, web.PageServer, a.lang(r), data); err != nil {
 		a.internalError(w, r, err)
@@ -189,6 +222,32 @@ func echoAdvanced(dst *web.ServerAdvancedForm, in server.Advanced) {
 	dst.MaxHandshakeAttempts = in.MaxHandshakeAttempts
 	dst.RandomTrailers = in.RandomTrailers
 	dst.DisableCookies = in.DisableCookies
+}
+
+// handleServerInit — POST /server/init: первичная инициализация сервера
+// кнопкой в UI (создание awg0.conf и ключей из baked-дефолтов для чистой
+// Docker-установки образом). CSRF — глобальный CrossOriginProtection;
+// per-form токен не используется. Успех/no-op → flash + 303; ошибки —
+// 200 с Init.Errors (классы §11.2, см. serverInitErrorMap).
+func (a *App) handleServerInit(w http.ResponseWriter, r *http.Request) {
+	lang := a.lang(r)
+	_ = r.ParseForm()
+	port := r.PostForm.Get("listen_port")
+
+	res, err := a.server.Initialize(r.Context(), port)
+	if err != nil {
+		a.serverMutationError(w, r, formInit, err, serverPending{InitListenPort: &port})
+		return
+	}
+	msg := "flash.server_initialized"
+	switch res {
+	case server.InitAlreadyInitialized:
+		msg = "flash.server_initialized_already"
+	case server.InitInterfaceUp:
+		msg = "flash.server_initialized_interface_up"
+	}
+	a.setFlash(r, "success", tText(lang, msg))
+	http.Redirect(w, r, "/server", http.StatusSeeOther)
 }
 
 // handleServerBasic — POST /server/basic: UDP-порт, subnet, MTU, DNS, endpoint.
@@ -294,6 +353,16 @@ func (a *App) serverMutationError(
 ) {
 	lang := a.lang(r)
 
+	if form == formInit {
+		errs, ok := serverInitErrorMap(lang, err)
+		if !ok {
+			a.internalError(w, r, err)
+			return
+		}
+		a.renderServerWithInit(w, r, nil, nil, nil, errs, pending)
+		return
+	}
+
 	var verrs server.ValidationErrors
 	switch {
 	case errors.As(err, &verrs):
@@ -325,6 +394,39 @@ func (a *App) serverMutationError(
 			hpk = msg
 		}
 		a.renderServer(w, r, basic, adv, hpk, pending)
+	}
+}
+
+// serverInitErrorMap — маппинг ошибок первичной инициализации в карту
+// Init.Errors (классы §11.2): валидационные → по полям init-формы;
+// ErrInitInconsistent → _form err.init_inconsistent; environment-классы
+// (err.keygen/err.conf_format/…) → _form своим сообщением; прочие
+// операционные сбои инициализации → _form err.init_failed. Второй
+// результат false — неожиданная ошибка (500, детали только в лог, §13).
+func serverInitErrorMap(lang string, err error) (map[string]string, bool) {
+	var verrs server.ValidationErrors
+	switch {
+	case errors.As(err, &verrs):
+		out := map[string]string{}
+		for _, fe := range verrs {
+			out[fe.Field] = i18n.T(lang, fe.Code)
+		}
+		if len(out) == 0 {
+			out["_form"] = tText(lang, "err.init_failed")
+		}
+		return out, true
+	case errors.Is(err, server.ErrInitInconsistent):
+		return map[string]string{"_form": tText(lang, "err.init_inconsistent")}, true
+	default:
+		key := envErrorKey(err)
+		if key == "" && (errors.Is(err, server.ErrInitFailed) ||
+			errors.Is(err, server.ErrMutationFailed)) {
+			key = "err.init_failed"
+		}
+		if key == "" {
+			return nil, false
+		}
+		return map[string]string{"_form": tText(lang, key)}, true
 	}
 }
 

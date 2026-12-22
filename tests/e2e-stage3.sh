@@ -202,7 +202,7 @@ PEER
 awg syncconf awg0 <(awg-quick strip /opt/amnezia/awg/awg0.conf)
 EOF
 code=$(post "/clients/reconcile"); [ "$code" = 303 ] || fail "reconcile = $code"
-get /dashboard | grep -q "Peer в конфиге без записи панели" || fail "orphan event not shown"
+get /dashboard | grep -q "Peer в конфиге без записи клиента панели" || fail "orphan event not shown"
 
 step "16. удалённая из конфига секция enabled-клиента → событие missing + ремонт enable"
 # Удаляем ЦЕЛУЮ секцию bravo (10.8.1.2): строки n-3..n+1 = [Peer]…AllowedIPs+пустая.

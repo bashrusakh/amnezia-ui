@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -260,43 +259,8 @@ func (c *Conf) RemovePeer(publicKey string) error {
 }
 
 // Save атомарно записывает конфиг: tmp-файл (0600) в том же каталоге →
-// fsync → rename. Читатель никогда не видит наполовину записанный файл.
+// fsync → rename (общий SaveStateFile). Читатель никогда не видит
+// наполовину записанный файл.
 func (c *Conf) Save(path string) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp*")
-	if err != nil {
-		return fmt.Errorf("awg: temp file in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		tmp.Close()
-		os.Remove(tmpName)
-	}
-	if err := tmp.Chmod(filePerm); err != nil {
-		cleanup()
-		return fmt.Errorf("awg: chmod %s: %w", tmpName, err)
-	}
-	if _, err := tmp.Write(c.Bytes()); err != nil {
-		cleanup()
-		return fmt.Errorf("awg: write %s: %w", tmpName, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return fmt.Errorf("awg: sync %s: %w", tmpName, err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("awg: close %s: %w", tmpName, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("awg: rename %s: %w", path, err)
-	}
-	// fsync каталога — чтобы rename пережил сбой питания; невозможность
-	// открыть каталог не критична (f_sync уже выполнен), поэтому best-effort.
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
+	return SaveStateFile(path, c.Bytes())
 }
