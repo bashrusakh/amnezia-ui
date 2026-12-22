@@ -12,6 +12,7 @@ check() {
 }
 check false README.md docs/integration-decisions.md renovate.json
 check false tests/ui.test.cjs .node-version .github/workflows/merge-readiness.yml
+check false .github/workflows/upstream-sync.yml .github/scripts/upstream-sync.sh .github/scripts/upstream-sync.test.sh
 check false compose.yaml env.example scripts/init-container.sh scripts/run-container.sh
 check true tests/ui.test.cjs internal/web/static/js/app.js
 check true Dockerfile

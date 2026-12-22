@@ -1,0 +1,205 @@
+name: Upstream sync
+
+# Weekly drift detection for the vendored AmneziaWG runtime files.
+# The bot PR is created with the default GITHUB_TOKEN, so GitHub suppresses
+# pull_request and merge-readiness workflow runs for it; this workflow
+# dispatches CI on the sync branch itself instead.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  SYNC_BRANCH: ci/upstream-sync-auto
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a clean checkout
+        run: test -z "$(git status --porcelain)"
+
+      - name: Resolve upstream revisions
+        id: upstream
+        run: |
+          set -euo pipefail
+          old=$(bash .github/scripts/upstream-sync.sh pinned-sha)
+          new=$(bash .github/scripts/upstream-sync.sh remote-sha)
+          printf 'old=%s\nnew=%s\n' "$old" "$new" >> "$GITHUB_OUTPUT"
+
+      - name: Sync vendored files and references
+        id: sync
+        run: |
+          set -euo pipefail
+          bash .github/scripts/upstream-sync.sh sync "${{ steps.upstream.outputs.new }}"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo changed=true >> "$GITHUB_OUTPUT"
+          else
+            echo changed=false >> "$GITHUB_OUTPUT"
+            echo 'Upstream is already in sync; nothing to do.'
+          fi
+
+      # Runs even when the pin did not move: a failure is the drift signal.
+      # Must follow the sync so the Dockerfile digest is already propagated.
+      - name: Verify vendored files against the pinned upstream
+        id: verify
+        run: bash .github/scripts/upstream-sync.sh check
+
+      - uses: actions/setup-go@v7
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run vendored runtime tests
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: go test ./internal/awg
+
+      - name: Run sync helper tests
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: bash .github/scripts/upstream-sync.test.sh
+
+      - name: Commit sync result
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        env:
+          OLD_SHA: ${{ steps.upstream.outputs.old }}
+          NEW_SHA: ${{ steps.upstream.outputs.new }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$SYNC_BRANCH"
+          git add -A
+          if [ "$OLD_SHA" = "$NEW_SHA" ]; then
+            message='ci: refresh stale base-image digest references'
+          else
+            message="ci: sync vendored upstream files to $NEW_SHA"
+          fi
+          git commit -m "$message"
+
+      - name: Push sync branch
+        id: push
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          # The branch belongs to this bot PR. The helper refuses to overwrite
+          # commits from other authors and returns the fetched tip (empty when
+          # the branch is absent) so the lease closes the fetch/push race.
+          expected=$(bash .github/scripts/upstream-sync.sh branch-ownership "$SYNC_BRANCH")
+          git push --force-with-lease="refs/heads/$SYNC_BRANCH:$expected" origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+      - name: Open or update pull request
+        id: pr
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        env:
+          OLD_SHA: ${{ steps.upstream.outputs.old }}
+          NEW_SHA: ${{ steps.upstream.outputs.new }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/upstream-sync-pr.md"
+          title='ci: sync vendored AmneziaWG runtime with amnezia-client dev'
+          {
+            echo '## Upstream sync'
+            echo
+            if [ "$OLD_SHA" != "$NEW_SHA" ]; then
+              echo "amnezia-vpn/amnezia-client \`dev\`: \`$OLD_SHA\` -> \`$NEW_SHA\`"
+              echo
+              echo "[Upstream compare](https://github.com/amnezia-vpn/amnezia-client/compare/$OLD_SHA...$NEW_SHA)"
+            else
+              echo 'The pinned upstream commit did not change; only stale base-image digest references in documentation were refreshed.'
+            fi
+            echo
+            echo '### Changed files'
+            echo
+            echo '```'
+            git diff --name-only HEAD^ HEAD
+            echo '```'
+            echo
+            echo '### Upstream `Dockerfile` diff (old -> new)'
+            echo
+            echo 'The upstream-marked block in the root `Dockerfile` is adapted by hand; reconcile it from this diff.'
+            echo
+            echo '````diff'
+            dockerfile_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" Dockerfile)
+            if [ -n "$dockerfile_diff" ]; then printf '%s\n' "$dockerfile_diff"; else echo '# no upstream changes'; fi
+            echo '````'
+            echo
+            echo '### Upstream `run_container.sh` diff (old -> new)'
+            echo
+            echo '`scripts/run-container.sh` is adapted; update it by hand if the upstream flags or comments changed.'
+            echo
+            echo '````diff'
+            run_container_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" run_container.sh)
+            if [ -n "$run_container_diff" ]; then printf '%s\n' "$run_container_diff"; else echo '# no upstream changes'; fi
+            echo '````'
+            echo
+            echo '### Checklist'
+            echo
+            echo '- [ ] Review the upstream diffs above; the adapted files are not updated automatically.'
+            echo '- [ ] Reconcile the `Dockerfile` upstream-marked block and `scripts/run-container.sh` when needed.'
+            echo '- [ ] Confirm the upstream line numbers quoted in `docs/integration-decisions.md`.'
+            echo
+            echo '### CI and merge readiness'
+            echo
+            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer-triggered event: close and reopen the PR, or submit a review. Do not push to this branch: it is bot-owned and the next sync refuses to overwrite commits by other authors. Re-running the sync workflow when nothing changed dispatches no CI, so it is not a trigger either.'
+          } > "$body"
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file "$body"
+          else
+            gh pr create --base "$BASE_BRANCH" --head "$SYNC_BRANCH" --title "$title" --body-file "$body"
+          fi
+
+      - name: Dispatch CI on the sync branch
+        id: dispatch
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: |
+          if gh workflow run ci.yml --ref "$SYNC_BRANCH"; then
+            echo dispatched=true >> "$GITHUB_OUTPUT"
+          else
+            echo dispatched=false >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not dispatch CI on $SYNC_BRANCH; run it manually."
+          fi
+
+      - name: Summarize
+        if: ${{ always() }}
+        env:
+          CHANGED: ${{ steps.sync.outputs.changed }}
+          SYNC_OUTCOME: ${{ steps.sync.outcome }}
+          CHECK_OUTCOME: ${{ steps.verify.outcome }}
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
+          DISPATCHED: ${{ steps.dispatch.outputs.dispatched }}
+        run: |
+          if [ "$SYNC_OUTCOME" != success ]; then
+            echo 'Upstream sync failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHECK_OUTCOME" != success ]; then
+            echo 'The upstream consistency check failed; see its output (it verifies vendored files, documented sha256 prefixes and digest copies).' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHANGED" != true ]; then
+            echo 'No upstream changes; vendored files match the pinned upstream.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$PUSH_OUTCOME" != success ] || [ "$PR_OUTCOME" != success ]; then
+            echo 'Changes were found, but updating the sync branch or pull request failed; see the job log.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DISPATCHED" != true ]; then
+            echo 'The sync pull request was updated, but CI dispatch failed; run CI manually on the branch.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Updated `%s`: %s -> %s\n' "$SYNC_BRANCH" "${{ steps.upstream.outputs.old }}" "${{ steps.upstream.outputs.new }}" >> "$GITHUB_STEP_SUMMARY"
+          fi
