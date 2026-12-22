@@ -32,42 +32,52 @@
     <fieldset class="form-group">
       <legend class="group-legend">{{t "server.group.publish"}}</legend>
       <div class="form-grid">
-        <label class="field field-wide" id="endpoint-field">
-          <span class="field-label">{{t "awg.endpoint"}}</span>
-          <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off" aria-label="{{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint{{if fieldError .Basic.Errors "endpoint"}} err-basic-endpoint{{end}}"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true"{{end}}>
-          <span class="field-hint" id="hint-basic-endpoint">{{t "server.hint.endpoint"}}</span>
-          {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
-        </label>
-        <label class="field">
+        <div class="field field-wide" id="endpoint-field">
+          <span class="field-label">{{t "awg.endpoint"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint"></button></span>
+          <label class="field-control">
+            <input class="input mono" type="text" name="endpoint" value="{{.Basic.Endpoint}}" autocomplete="off" aria-label="{{t "awg.endpoint"}}" aria-describedby="hint-basic-endpoint{{if fieldError .Basic.Errors "endpoint"}} err-basic-endpoint{{end}}"{{if fieldError .Basic.Errors "endpoint"}} aria-invalid="true"{{end}}>
+            <span class="field-hint" id="hint-basic-endpoint">{{t "server.hint.endpoint"}}</span>
+            {{with fieldError .Basic.Errors "endpoint"}}<span class="field-error" id="err-basic-endpoint">{{.}}</span>{{end}}
+          </label>
+        </div>
+        <div class="field">
           <span class="field-label">{{t "server.field.listen_port"}}</span>
-          <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}}>
-          <span class="field-hint" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
-          {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
-        </label>
-        <label class="field">
-          <span class="field-label">DNS</span>
-          <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off" aria-label="DNS" aria-describedby="hint-basic-dns{{if fieldError .Basic.Errors "dns"}} err-basic-dns{{end}}"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true"{{end}}>
-          <span class="field-hint" id="hint-basic-dns">{{t "server.hint.dns"}}</span>
-          {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
-        </label>
+          <label class="field-control">
+            <input class="input mono" type="text" inputmode="numeric" name="listen_port" value="{{.Basic.ListenPort}}" autocomplete="off" required aria-label="{{t "server.field.listen_port"}}" aria-describedby="hint-basic-listen_port{{if fieldError .Basic.Errors "listen_port"}} err-basic-listen_port{{end}}"{{if fieldError .Basic.Errors "listen_port"}} aria-invalid="true"{{end}}>
+            <span class="field-hint" id="hint-basic-listen_port">{{t "server.hint.listen_port"}}</span>
+            {{with fieldError .Basic.Errors "listen_port"}}<span class="field-error" id="err-basic-listen_port">{{.}}</span>{{end}}
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">DNS<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: DNS" aria-describedby="hint-basic-dns"></button></span>
+          <label class="field-control">
+            <input class="input mono" type="text" name="dns" value="{{.Basic.DNS}}" autocomplete="off" aria-label="DNS" aria-describedby="hint-basic-dns{{if fieldError .Basic.Errors "dns"}} err-basic-dns{{end}}"{{if fieldError .Basic.Errors "dns"}} aria-invalid="true"{{end}}>
+            <span class="field-hint" id="hint-basic-dns">{{t "server.hint.dns"}}</span>
+            {{with fieldError .Basic.Errors "dns"}}<span class="field-error" id="err-basic-dns">{{.}}</span>{{end}}
+          </label>
+        </div>
       </div>
     </fieldset>
 
     <fieldset class="form-group">
       <legend class="group-legend">{{t "awg.interface"}}</legend>
       <div class="form-grid">
-        <label class="field">
+        <div class="field">
           <span class="field-label">{{t "server.field.address"}}</span>
-          <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required aria-label="{{t "server.field.address"}}" aria-describedby="hint-basic-address{{if fieldError .Basic.Errors "address"}} err-basic-address{{end}}"{{if fieldError .Basic.Errors "address"}} aria-invalid="true"{{end}}>
-          <span class="field-hint" id="hint-basic-address">{{t "server.hint.address"}}</span>
-          {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
-        </label>
-        <label class="field">
-          <span class="field-label">MTU</span>
-          <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off" aria-label="MTU" aria-describedby="hint-basic-mtu{{if fieldError .Basic.Errors "mtu"}} err-basic-mtu{{end}}"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true"{{end}}>
-          <span class="field-hint" id="hint-basic-mtu">{{t "server.hint.mtu"}}</span>
-          {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
-        </label>
+          <label class="field-control">
+            <input class="input mono" type="text" name="address" value="{{.Basic.Address}}" autocomplete="off" required aria-label="{{t "server.field.address"}}" aria-describedby="hint-basic-address{{if fieldError .Basic.Errors "address"}} err-basic-address{{end}}"{{if fieldError .Basic.Errors "address"}} aria-invalid="true"{{end}}>
+            <span class="field-hint" id="hint-basic-address">{{t "server.hint.address"}}</span>
+            {{with fieldError .Basic.Errors "address"}}<span class="field-error" id="err-basic-address">{{.}}</span>{{end}}
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">MTU<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: MTU" aria-describedby="hint-basic-mtu"></button></span>
+          <label class="field-control">
+            <input class="input mono" type="text" inputmode="numeric" name="mtu" value="{{.Basic.MTU}}" autocomplete="off" aria-label="MTU" aria-describedby="hint-basic-mtu{{if fieldError .Basic.Errors "mtu"}} err-basic-mtu{{end}}"{{if fieldError .Basic.Errors "mtu"}} aria-invalid="true"{{end}}>
+            <span class="field-hint" id="hint-basic-mtu">{{t "server.hint.mtu"}}</span>
+            {{with fieldError .Basic.Errors "mtu"}}<span class="field-error" id="err-basic-mtu">{{.}}</span>{{end}}
+          </label>
+        </div>
       </div>
     </fieldset>
 
@@ -82,7 +92,9 @@
       {{with fieldError .Basic.Errors "restart_ack"}}<span class="field-error" id="err-basic-restart_ack">{{.}}</span>{{end}}
     </div>
 
-    <button class="btn btn-primary btn-sm" type="submit">{{t "server.apply_basic"}}</button>
+    <div class="form-actions server-apply">
+      <button class="btn btn-primary" type="submit">{{t "server.apply_basic"}}</button>
+    </div>
   </form>
 </section>
 
@@ -94,8 +106,7 @@
     {{with fieldError .Advanced.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
 
     <fieldset class="adv-group">
-      <legend>{{t "server.group.junk"}}</legend>
-      <p class="field-hint">{{t "server.hint.junk"}}</p>
+      <legend class="hint-host">{{t "server.group.junk"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "server.group.junk"}}" aria-describedby="hint-adv-junk"></button><span class="field-hint" id="hint-adv-junk">{{t "server.hint.junk"}}</span></legend>
       <div class="adv-grid">
         <label class="field">
           <span class="field-label mono">Jc</span>
@@ -143,8 +154,7 @@
     </fieldset>
 
     <fieldset class="adv-group">
-      <legend>{{t "server.group.headers"}}</legend>
-      <p class="field-hint">{{t "server.hint.headers"}}</p>
+      <legend class="hint-host">{{t "server.group.headers"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "server.group.headers"}}" aria-describedby="hint-adv-headers"></button><span class="field-hint" id="hint-adv-headers">{{t "server.hint.headers"}}</span></legend>
       <div class="adv-grid">
         <label class="field">
           <span class="field-label mono">H1</span>
@@ -170,8 +180,7 @@
     </fieldset>
 
     <fieldset class="adv-group">
-      <legend>{{t "server.group.cps"}}</legend>
-      <p class="field-hint">{{t "server.hint.cps"}}</p>
+      <legend class="hint-host">{{t "server.group.cps"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "server.group.cps"}}" aria-describedby="hint-adv-cps"></button><span class="field-hint" id="hint-adv-cps">{{t "server.hint.cps"}}</span></legend>
       <div class="adv-grid">
         <label class="field">
           <span class="field-label mono">I1</span>
@@ -202,8 +211,7 @@
     </fieldset>
 
     <fieldset class="adv-group">
-      <legend>{{t "server.group.timing"}}</legend>
-      <p class="field-hint">{{t "server.hint.range"}}</p>
+      <legend class="hint-host">{{t "server.group.timing"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "server.group.timing"}}" aria-describedby="hint-adv-timing"></button><span class="field-hint" id="hint-adv-timing">{{t "server.hint.range"}}</span></legend>
       <div class="adv-grid">
         <label class="field">
           <span class="field-label mono">RekeyAfterTime</span>
@@ -234,8 +242,7 @@
     </fieldset>
 
     <fieldset class="adv-group">
-      <legend>{{t "server.group.toggles"}}</legend>
-      <p class="field-hint">{{t "server.hint.toggle"}}</p>
+      <legend class="hint-host">{{t "server.group.toggles"}}<button type="button" class="info-hint" aria-label="{{t "hint.more"}}: {{t "server.group.toggles"}}" aria-describedby="hint-adv-toggles"></button><span class="field-hint" id="hint-adv-toggles">{{t "server.hint.toggle"}}</span></legend>
       <div class="adv-grid">
         <label class="field">
           <span class="field-label mono">RandomTrailers</span>
@@ -263,7 +270,9 @@
       <span>{{t "server.advanced.compatibility_ack"}}</span>
     </label>
     {{with fieldError .Advanced.Errors "compatibility_ack"}}<span class="field-error" id="err-adv-compatibility_ack">{{.}}</span>{{end}}
-    <button class="btn btn-primary btn-sm" type="submit">{{t "server.apply_advanced"}}</button>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">{{t "server.apply_advanced"}}</button>
+    </div>
   </form>
 </details>
 

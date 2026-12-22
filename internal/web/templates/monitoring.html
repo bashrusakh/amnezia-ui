@@ -3,7 +3,12 @@
 {{range $i, $p := .History}}{{if eq $i 0}}{{$rangeFrom = clockShort $p.Ts}}{{$rangeFromISO = $p.Ts.Format "2006-01-02T15:04:05Z07:00"}}{{end}}{{$rangeTo = clockShort $p.Ts}}{{$rangeToISO = $p.Ts.Format "2006-01-02T15:04:05Z07:00"}}{{end}}
 <header class="page-head mon-head">
   <h1>{{t "monitoring.title"}}</h1>
-  <div class="page-actions">
+  <div class="mon-head-meta">
+    <span class="mon-updated">
+      <span class="mon-updated-label">{{t "monitoring.updated"}}</span>
+      <span class="mon-updated-clock" id="mon-updated" data-none="—" data-clock="hms" data-local-hint="{{t "time.local_hint"}}"
+            {{if not .GeneratedAt.IsZero}}data-clock-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{t "time.server_hint"}}"{{end}}>{{clock .GeneratedAt}}</span>
+    </span>
     <a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
   </div>
 </header>
@@ -14,7 +19,7 @@
 <section class="card chart-panel" aria-labelledby="mon-trend-title">
   <div class="block-head">
     <h2 class="block-title" id="mon-trend-title">{{t "monitoring.history"}}</h2>
-    <span class="block-meta mono" id="mon-range"
+    <span class="block-meta" id="mon-range"
           data-range="{{t "monitoring.range" "%s" "%s"}}"
           data-range-last="{{t "monitoring.range_last" "%s"}}"
           data-local-hint="{{t "time.local_hint"}}" title="{{t "time.server_hint"}}"
@@ -24,7 +29,8 @@
        aria-label="{{if .History}}{{t "monitoring.chart_aria" $rangeFrom $rangeTo}} ({{serverZone}}){{else}}{{t "monitoring.history_empty"}}{{end}}"
        data-interval="{{printf "%.0f" .HistoryInterval.Seconds}}"
        data-empty="{{t "monitoring.history_empty"}}"
-       data-aria="{{t "monitoring.chart_aria" "%s" "%s"}}">
+       data-aria="{{t "monitoring.chart_aria" "%s" "%s"}}"
+       {{if .History}}data-clock-aria-range data-range-from="{{$rangeFromISO}}" data-range-to="{{$rangeToISO}}"{{end}}>
     <p class="empty" id="mon-chart-msg" data-empty="{{t "monitoring.history_empty"}}">{{if .History}}{{t "monitoring.chart_js"}}{{else}}{{t "monitoring.history_empty"}}{{end}}</p>
   </div>
   <div class="chart-legend">
@@ -35,11 +41,11 @@
 {{if .History}}
   {{$peak := (index .History 0).RxBps}}{{$lastRx := (index .History 0).RxBps}}{{$lastTx := (index .History 0).TxBps}}
   {{range .History}}{{if gt .RxBps $peak}}{{$peak = .RxBps}}{{end}}{{if gt .TxBps $peak}}{{$peak = .TxBps}}{{end}}{{$lastRx = .RxBps}}{{$lastTx = .TxBps}}{{end}}
-  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mono" id="mon-peak">{{speed $peak}}</span></span>
-  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mono" id="mon-latest">↑ {{speed $lastRx}} · ↓ {{speed $lastTx}}</span></span>
+  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mon-num" id="mon-peak">{{speed $peak}}</span></span>
+  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mon-num" id="mon-latest">↑ {{speed $lastRx}} · ↓ {{speed $lastTx}}</span></span>
 {{else}}
-  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mono" id="mon-peak">—</span></span>
-  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mono" id="mon-latest">—</span></span>
+  <span><span class="summary-label">{{t "monitoring.peak"}}</span> <span class="mon-num" id="mon-peak">—</span></span>
+  <span><span class="summary-label">{{t "monitoring.latest"}}</span> <span class="mon-num" id="mon-latest">—</span></span>
 {{end}}
 </div>
   <details class="chart-details">

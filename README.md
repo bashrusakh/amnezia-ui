@@ -239,6 +239,7 @@ Back up `./amnezia-data` before updating. It is a bind-mounted host directory, n
 
 | Document | Contents |
 |---|---|
+| [Documentation rules](AGENTS.md#markdown-documentation) | Writing and reviewing repository Markdown. |
 | [`env.example`](env.example) | All environment variables with comments. |
 | [`docs/operations.md`](docs/operations.md) | Persistence, backup/restore, endpoint, and manual peer operations. |
 | [`docs/integration-decisions.md`](docs/integration-decisions.md) | How the panel integrates with the official upstream runtime. |

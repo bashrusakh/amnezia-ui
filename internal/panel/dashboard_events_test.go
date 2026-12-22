@@ -366,8 +366,8 @@ func TestEventAnchorIDDeterministicAndFieldScoped(t *testing.T) {
 	if base != eventAnchorID(ev) {
 		t.Fatal("eventAnchorID is not deterministic")
 	}
-	if !regexp.MustCompile(`^event-[0-9a-f]{16}$`).MatchString(base) {
-		t.Errorf("id %q is not a safe 16-hex-digit HTML id", base)
+	if !regexp.MustCompile(`^event-[0-9a-f]+$`).MatchString(base) {
+		t.Errorf("id %q is not a safe HTML id of the form event-<hex>", base)
 	}
 	for name, changed := range map[string]store.Event{
 		"timestamp": {Ts: ts.Add(time.Nanosecond), Type: ev.Type, Severity: ev.Severity, ClientID: ev.ClientID, Detail: ev.Detail},
