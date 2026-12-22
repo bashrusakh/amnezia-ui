@@ -1,0 +1,169 @@
+name: Upstream sync
+
+# Weekly drift detection for the vendored AmneziaWG runtime files.
+# The bot PR is created with the default GITHUB_TOKEN, so GitHub suppresses
+# pull_request and merge-readiness workflow runs for it; this workflow
+# dispatches CI on the sync branch itself instead.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  SYNC_BRANCH: ci/upstream-sync-auto
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a clean checkout
+        run: test -z "$(git status --porcelain)"
+
+      - name: Resolve upstream revisions
+        id: upstream
+        run: |
+          set -euo pipefail
+          old=$(bash .github/scripts/upstream-sync.sh pinned-sha)
+          new=$(bash .github/scripts/upstream-sync.sh remote-sha)
+          printf 'old=%s\nnew=%s\n' "$old" "$new" >> "$GITHUB_OUTPUT"
+
+      - name: Sync vendored files and references
+        id: sync
+        run: |
+          set -euo pipefail
+          bash .github/scripts/upstream-sync.sh sync "${{ steps.upstream.outputs.new }}"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo changed=true >> "$GITHUB_OUTPUT"
+          else
+            echo changed=false >> "$GITHUB_OUTPUT"
+            echo 'Upstream is already in sync; nothing to do.'
+          fi
+
+      - uses: actions/setup-go@v7
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run vendored runtime tests
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: go test ./internal/awg
+
+      - name: Run sync helper tests
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: bash .github/scripts/upstream-sync.test.sh
+
+      - name: Commit sync result
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        env:
+          NEW_SHA: ${{ steps.upstream.outputs.new }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$SYNC_BRANCH"
+          git add -A
+          git commit -m "ci: sync vendored upstream files to $NEW_SHA"
+
+      - name: Push sync branch
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          # The branch is dedicated to this bot PR; force-updating it while the
+          # PR is open is intended.
+          git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+
+      - name: Open or update pull request
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        env:
+          OLD_SHA: ${{ steps.upstream.outputs.old }}
+          NEW_SHA: ${{ steps.upstream.outputs.new }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/upstream-sync-pr.md"
+          title='ci: sync vendored AmneziaWG runtime with amnezia-client dev'
+          {
+            echo '## Upstream sync'
+            echo
+            if [ "$OLD_SHA" != "$NEW_SHA" ]; then
+              echo "amnezia-vpn/amnezia-client \`dev\`: \`$OLD_SHA\` -> \`$NEW_SHA\`"
+              echo
+              echo "[Upstream compare](https://github.com/amnezia-vpn/amnezia-client/compare/$OLD_SHA...$NEW_SHA)"
+            else
+              echo 'The pinned upstream commit did not change; only stale base-image digest references in documentation were refreshed.'
+            fi
+            echo
+            echo '### Changed files'
+            echo
+            echo '```'
+            git diff --name-only HEAD^ HEAD
+            echo '```'
+            echo
+            echo '### Upstream `Dockerfile` diff (old -> new)'
+            echo
+            echo 'The upstream-marked block in the root `Dockerfile` is adapted by hand; reconcile it from this diff.'
+            echo
+            echo '````diff'
+            dockerfile_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" Dockerfile)
+            if [ -n "$dockerfile_diff" ]; then printf '%s\n' "$dockerfile_diff"; else echo '# no upstream changes'; fi
+            echo '````'
+            echo
+            echo '### Upstream `run_container.sh` diff (old -> new)'
+            echo
+            echo '`scripts/run-container.sh` is adapted; update it by hand if the upstream flags or comments changed.'
+            echo
+            echo '````diff'
+            run_container_diff=$(bash .github/scripts/upstream-sync.sh upstream-diff "$OLD_SHA" "$NEW_SHA" run_container.sh)
+            if [ -n "$run_container_diff" ]; then printf '%s\n' "$run_container_diff"; else echo '# no upstream changes'; fi
+            echo '````'
+            echo
+            echo '### Checklist'
+            echo
+            echo '- [ ] Review the upstream diffs above; the adapted files are not updated automatically.'
+            echo '- [ ] Reconcile the `Dockerfile` upstream-marked block and `scripts/run-container.sh` when needed.'
+            echo '- [ ] Confirm the upstream line numbers quoted in `docs/integration-decisions.md`.'
+            echo
+            echo '### CI and merge readiness'
+            echo
+            echo 'This PR is created with the default `GITHUB_TOKEN`, so GitHub does not start `pull_request` or merge-readiness workflows for it. This workflow dispatches `CI` on the branch after opening or updating the PR. Merge-readiness status labels need a maintainer interaction: push to the branch, close/reopen the PR, or re-run the workflow manually.'
+          } > "$body"
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file "$body"
+          else
+            gh pr create --base "$BASE_BRANCH" --head "$SYNC_BRANCH" --title "$title" --body-file "$body"
+          fi
+
+      - name: Dispatch CI on the sync branch
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        run: |
+          if ! gh workflow run ci.yml --ref "$SYNC_BRANCH"; then
+            echo "::warning::Could not dispatch CI on $SYNC_BRANCH; run it manually."
+          fi
+
+      - name: Summarize
+        run: |
+          if [ "${{ steps.sync.outputs.changed }}" = true ]; then
+            printf 'Updated `%s`: %s -> %s\n' "$SYNC_BRANCH" "${{ steps.upstream.outputs.old }}" "${{ steps.upstream.outputs.new }}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No upstream changes.' >> "$GITHUB_STEP_SUMMARY"
+          fi

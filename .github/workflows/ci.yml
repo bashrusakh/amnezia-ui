@@ -42,6 +42,7 @@ jobs:
           bash .github/scripts/go-docker-cache.test.sh
           bash .github/scripts/image-inputs.test.sh
           bash .github/scripts/release-tag.test.sh
+          bash .github/scripts/upstream-sync.test.sh
       - name: Classify changes
         id: diff
         shell: bash
