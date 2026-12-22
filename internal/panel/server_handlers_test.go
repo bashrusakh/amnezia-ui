@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"amnezia-ui/internal/awg"
 	"amnezia-ui/internal/awg/awgtest"
 	"amnezia-ui/internal/i18n"
 	"amnezia-ui/internal/server"
@@ -121,7 +123,7 @@ func TestServerDataMapsDomainToPage(t *testing.T) {
 func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
 	for _, tc := range []struct {
 		name, addr, link string
-		known, required bool
+		known, required  bool
 	}{
 		{"matching", "3: awg0 inet 10.8.1.0/24 scope global awg0\n", "3: awg0: <UP> mtu 1420 qdisc fq_codel\n", true, false},
 		{"probe-failed", "3: awg0 inet 10.8.1.0/24 scope global awg0\n", "", false, false},
@@ -152,7 +154,11 @@ func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
 				rec := e.do("GET", "/server", nil, sess, &http.Cookie{Name: CookieLang, Value: lang})
 				body := rec.Body.String()
 				key := "server.ready.restart_unknown"
-				if tc.required { key = "server.ready.restart_required" } else if tc.known { key = "server.ready.restart_not_required" }
+				if tc.required {
+					key = "server.ready.restart_required"
+				} else if tc.known {
+					key = "server.ready.restart_not_required"
+				}
 				if !strings.Contains(body, i18n.T(lang, key)) {
 					t.Errorf("%s page does not show %s", lang, key)
 				}
@@ -823,18 +829,226 @@ func TestServerMissingConfigClass(t *testing.T) {
 		t.Fatalf("remove conf: %v", err)
 	}
 
-	if rec := e.do("GET", "/server", nil, sess); rec.Code != http.StatusOK {
-		t.Fatalf("GET /server without conf = %d, want 200", rec.Code)
+	getRec := e.do("GET", "/server", nil, sess)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /server without conf = %d, want 200", getRec.Code)
+	}
+	// При !ConfigOK единственная поверхность — секция инициализации:
+	// GET-time инъекции err.no_config в Basic больше нет.
+	if bodyContains(getRec.Body.String(), i18n.T(i18n.LangRU, "err.no_config")) {
+		t.Error("GET /server without conf still injects err.no_config into Basic")
+	}
+	if !strings.Contains(getRec.Body.String(), `action="/server/init"`) {
+		t.Error("GET /server without conf lacks the init section")
 	}
 	form := url.Values{
 		"listen_port": {"55424"}, "address": {"10.8.1.0/24"},
 		"mtu": {""}, "dns": {""}, "endpoint": {"vpn.example.test"},
 	}
-	if rec := e.do("POST", "/server/basic", form, sess); rec.Code != http.StatusOK {
-		t.Errorf("POST /server/basic without conf = %d, want 200 (ErrNoConfig class)", rec.Code)
+	postRec := e.do("POST", "/server/basic", form, sess)
+	if postRec.Code != http.StatusOK {
+		t.Errorf("POST /server/basic without conf = %d, want 200 (ErrNoConfig class)", postRec.Code)
+	}
+	// Сохранённый явный маппинг: POST basic при ErrNoConfig → _form err.no_config.
+	if !bodyContains(postRec.Body.String(), i18n.T(i18n.LangRU, "err.no_config")) {
+		t.Error("POST /server/basic without conf lacks _form err.no_config")
 	}
 	if len(e.fakeAWG.SyncConfCalls()) != 0 {
 		t.Error("syncconf called without a config")
+	}
+}
+
+// serverDefaultsEnv — зеркало deploy/awg-defaults.env для тестовой среды
+// (baked-файл пишется в temp и передаётся в server.Options через env).
+func serverDefaultsEnv() string {
+	return `AWG_SUBNET_IP='10.8.1.0'
+WIREGUARD_SUBNET_CIDR='24'
+AWG_SERVER_PORT='55424'
+JUNK_PACKET_COUNT='3'
+JUNK_PACKET_MIN_SIZE='10'
+JUNK_PACKET_MAX_SIZE='30'
+INIT_PACKET_JUNK_SIZE='12'
+RESPONSE_PACKET_JUNK_SIZE='12'
+COOKIE_REPLY_PACKET_JUNK_SIZE='12'
+TRANSPORT_PACKET_JUNK_SIZE='12'
+INIT_PACKET_MAGIC_HEADER='1'
+RESPONSE_PACKET_MAGIC_HEADER='2'
+UNDERLOAD_PACKET_MAGIC_HEADER='3'
+TRANSPORT_PACKET_MAGIC_HEADER='4'
+SPECIAL_JUNK_1='<r 2><b 0x858000010001000000000669636c6f756403636f6d0000010001c00c000100010000105a00044d583737>'
+SPECIAL_JUNK_2=''
+SPECIAL_JUNK_3=''
+SPECIAL_JUNK_4=''
+SPECIAL_JUNK_5=''
+CONTENT_PADDING_ADDITION='10-100'
+REKEY_AFTER_TIME='100-120'
+REKEY_TIMEOUT='3-7'
+REJECT_AFTER_TIME='150-180'
+KEEPALIVE_TIMEOUT='5-15'
+MAX_HANDSHAKE_ATTEMPTS='15-20'
+RANDOM_TRAILERS='on'
+DISABLE_COOKIES='on'
+`
+}
+
+// removeServerState удаляет конфиг и серверные ключи из каталога состояния:
+// модель чистой Docker-установки образом без конфига.
+func removeServerState(t *testing.T, e *env) {
+	t.Helper()
+	for _, name := range []string{
+		"awg0.conf",
+		awg.ServerPrivateKeyFile, awg.ServerPublicKeyFile, awg.ServerPSKFile,
+	} {
+		if err := os.Remove(filepath.Join(e.dataRoot, name)); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("remove %s: %v", name, err)
+		}
+	}
+}
+
+// TestPostServerInitRejectsAnonAndCrossOrigin — роут за requireAuth и
+// глобальным CrossOriginProtection: аноним → 303 login, cross-origin → 403.
+func TestPostServerInitRejectsAnonAndCrossOrigin(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	form := url.Values{"listen_port": {"55424"}}
+	if rec := e.do("POST", "/server/init", form); rec.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+		t.Errorf("anon POST /server/init = %d loc %q, want 303 /login", rec.Code, rec.Header().Get("Location"))
+	}
+
+	req := httptest.NewRequest("POST", "/server/init", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.AddCookie(sess)
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cross-origin POST /server/init = %d, want 403", rec.Code)
+	}
+}
+
+// TestPostServerInitSuccess — успешная инициализация кнопкой: 303 + flash,
+// конфиг создан, интерфейс поднят; повтор на живом конфиге — interface_up flash.
+func TestPostServerInitSuccess(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	removeServerState(t, e)
+
+	form := url.Values{"listen_port": {"55424"}}
+	if rec := e.do("POST", "/server/init", form, sess); rec.Code != http.StatusSeeOther ||
+		rec.Header().Get("Location") != "/server" {
+		t.Fatalf("POST /server/init = %d loc %q, want 303 /server", rec.Code, rec.Header().Get("Location"))
+	}
+	if want := "ListenPort = 55424"; !strings.Contains(e.confText(t), want) {
+		t.Errorf("generated conf lacks %q:\n%s", want, e.confText(t))
+	}
+	up := 0
+	for _, c := range e.fakeAWG.Calls {
+		if c.Name == "awg-quick" && len(c.Args) > 0 && c.Args[0] == "up" {
+			up++
+		}
+	}
+	if up != 1 {
+		t.Errorf("awg-quick up calls = %d, want 1", up)
+	}
+	if evs := e.events(t, store.EventServerInitialized); len(evs) != 1 {
+		t.Errorf("server_initialized events = %+v", evs)
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_initialized")) {
+		t.Error("flash.server_initialized missing after init")
+	}
+
+	// Конфиг валиден, фейк интерфейс не показывает поднятым (пустой ip-вывод):
+	// повтор только поднимает интерфейс и показывает interface_up flash.
+	if rec := e.do("POST", "/server/init", form, sess); rec.Code != http.StatusSeeOther {
+		t.Fatalf("repeat POST /server/init = %d, want 303", rec.Code)
+	}
+	body = e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_initialized_interface_up")) {
+		t.Error("flash.server_initialized_interface_up missing after repeat")
+	}
+}
+
+// TestPostServerInitKeygenFailure — сбой генерации: 200 с _form err.keygen
+// именно в init-форме (GET-time инъекция err.no_config в Basic убрана,
+// секция инициализации — единственная поверхность при !ConfigOK),
+// файлов не создано.
+func TestPostServerInitKeygenFailure(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	removeServerState(t, e)
+	e.fakeAWG.Fail[awgtest.KeyOf("awg", "genpsk")] = errors.New("simulated genpsk failure")
+
+	form := url.Values{"listen_port": {"55424"}}
+	rec := e.do("POST", "/server/init", form, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /server/init with keygen failure = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "err.keygen")) {
+		t.Error("200 page lacks err.keygen in the init form")
+	}
+	if bodyContains(body, i18n.T(i18n.LangRU, "err.no_config")) {
+		t.Error("err.no_config must not be injected into Basic on init failure")
+	}
+	// err.keygen рендерится именно в init-форме, а не в Basic.
+	initAt := strings.Index(body, `action="/server/init"`)
+	basicAt := strings.Index(body, `id="server-basic"`)
+	if initAt < 0 || basicAt < 0 || initAt > basicAt {
+		t.Fatalf("init/basic form order broken: init=%d basic=%d", initAt, basicAt)
+	}
+	if !bodyContains(body[initAt:basicAt], i18n.T(i18n.LangRU, "err.keygen")) {
+		t.Error("err.keygen missing from the init form segment")
+	}
+	if bodyContains(body[basicAt:], i18n.T(i18n.LangRU, "err.keygen")) {
+		t.Error("err.keygen must render in the init form, not Basic")
+	}
+	if _, err := os.Stat(filepath.Join(e.dataRoot, "awg0.conf")); !os.IsNotExist(err) {
+		t.Error("config created despite keygen failure")
+	}
+
+	_, err := e.srv.Initialize(context.Background(), "55424")
+	if err == nil {
+		t.Fatal("Initialize with failing genpsk must error")
+	}
+	m, ok := serverInitErrorMap(i18n.LangRU, err)
+	if !ok || m["_form"] != i18n.T(i18n.LangRU, "err.keygen") {
+		t.Errorf("init error map = %v ok=%v, want _form err.keygen", m, ok)
+	}
+}
+
+// TestServerInitErrorMapClasses — маппинг init-ошибок: валидация по полю,
+// inconsistent, keygen, generic init_failed; неожиданные — не-OK (500 путь).
+func TestServerInitErrorMapClasses(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		want   map[string]string
+		wantOK bool
+	}{
+		{"validation port", server.ValidationErrors{{Field: server.FieldListenPort, Code: server.CodePort}}, map[string]string{server.FieldListenPort: i18n.T(i18n.LangEN, server.CodePort)}, true},
+		{"inconsistent", server.ErrInitInconsistent, map[string]string{"_form": i18n.T(i18n.LangEN, "err.init_inconsistent")}, true},
+		{"keygen", awg.ErrKeygen, map[string]string{"_form": i18n.T(i18n.LangEN, "err.keygen")}, true},
+		{"init failed", server.ErrInitFailed, map[string]string{"_form": i18n.T(i18n.LangEN, "err.init_failed")}, true},
+		{"unexpected", errors.New("boom"), nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := serverInitErrorMap(i18n.LangEN, tc.err)
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v (map=%v)", ok, tc.wantOK, got)
+			}
+			if tc.want == nil && got != nil {
+				t.Errorf("map = %v, want nil", got)
+			}
+			for k, wv := range tc.want {
+				if got[k] != wv {
+					t.Errorf("map[%q] = %q, want %q", k, got[k], wv)
+				}
+			}
+		})
 	}
 }
 

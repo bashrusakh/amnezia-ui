@@ -457,6 +457,14 @@ type ServerAdvancedForm struct {
 	Errors                 map[string]string
 }
 
+// ServerInitForm — форма первичной инициализации /server (WP1, контракт
+// для WP2): предзаполнение ListenPort из baked-дефолтов при отсутствии
+// awg0.conf; Errors — ключи полей ЭТОЙ формы (listen_port, "_form").
+type ServerInitForm struct {
+	ListenPort string
+	Errors     map[string]string
+}
+
 // ServerHPKForm — форма регенерации HeaderProtectionKey: подтверждение
 // (Confirm = "regenerate") обязательно (контракт §12).
 type ServerHPKForm struct {
@@ -479,6 +487,7 @@ type ServerData struct {
 	Basic             ServerBasicForm
 	Advanced          ServerAdvancedForm
 	HPK               ServerHPKForm
+	Init              ServerInitForm
 	RestartRequired   bool
 	RestartKnown      bool
 	RuntimeOK         bool

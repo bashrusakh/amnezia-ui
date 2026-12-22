@@ -123,7 +123,7 @@ echo "before: ifindex=$IFINDEX_BEFORE fw=[$FW_BEFORE] conf=$CONF_BEFORE"
 
 step "8. класс (а): Jc/S1–S4/тоглы применяются живьём (awg show)"
 ADV=$(get /server)  # страница рендерится (200)
-echo "$ADV" | grep -q "Advanced AWG 3.x" || fail "server page does not render advanced section"
+echo "$ADV" | grep -Eq "Advanced AWG 3.x|Дополнительные параметры AWG 3.x" || fail "server page does not render advanced section"
 
 advanced_post() { # advanced_post <Jc> <S1> <RandomTrailers> [extra...]
   local jc=$1 s1=$2 rt=$3; shift 3

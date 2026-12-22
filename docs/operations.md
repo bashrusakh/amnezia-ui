@@ -11,12 +11,19 @@ The state directory inside the container is `/opt/amnezia/awg`. Its host side de
 | panel store (`panel/panel.db`): clients, settings, quotas/limits, event log | panel HTTP sessions (in-memory) — sign in again after recreation |
 | `awg0.conf` and server key files (`*.key`) | `tc` rules and the awg0 interface itself — restored **automatically** on startup (`awg-quick` → interface, `RestoreAfterRestart`/`ReconcileTC` tick → limit chain) |
 
+## Initial setup (clean container)
+
+- **Main path (button):** issue the bootstrap token, create the administrator account, then open **Server → Initial server setup**, enter the UDP port **published in Docker** (`55424` in the bundled Compose/`run-container.sh` defaults — the field must equal the `-p …/udp` mapping), and click **Initialize**. The panel creates the server keys and `awg0.conf` (0600) from the baked image defaults and brings `awg0` up in place — no host script and no container restart.
+- **Fallback (host script):** `./scripts/init-container.sh` from a host account with Docker access creates the same initial state via the upstream `configure_container.sh` and restarts the container so `start.sh` raises the interface.
+- **One channel per fresh install:** do not run the host script and the button concurrently for the same state. Once a valid `awg0.conf` exists (created by either channel), pressing Initialize again is harmless — it is a no-op when the interface is up, or brings the interface up only; it never regenerates keys/config. A wrong port in the field is not corrected by this: the interface will listen on the entered port while Docker publishes another one (deviation #10 in `docs/integration-decisions.md`).
+- End-to-end proof for both paths (fresh volume, custom UDP mapping, no-op on the host-created config, 0600, restart survival, no keys in logs): `tests/e2e-stage7.sh`.
+
 ## Backup archive
 
 - The archive contains **the server and client private keys and the PSK** — treat it as a secret: permissions 0600, never publish it.
 - The bootstrap token and metrics history are not included in the archive; archive error messages are generic and do not describe the contents.
 - Restore terminates **all** panel sessions — sign in again.
-- On a new (clean) container: complete the initial panel setup first, then upload the archive — the state is reproduced without manually moving files.
+- On a new (clean) container: complete the initial setup first (button or host fallback — see "Initial setup" above; this creates the initial `awg0.conf`/keys state), then upload the archive — the archived state replaces it without manually moving files.
 
 ## Manual peers outside the panel config
 

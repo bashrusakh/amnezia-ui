@@ -19,8 +19,9 @@ const filePerm os.FileMode = 0600
 
 // Имена файлов ключей сервера в каталоге состояния (configure_container.sh:4-10).
 const (
-	ServerPublicKeyFile = "wireguard_server_public_key.key"
-	ServerPSKFile       = "wireguard_psk.key"
+	ServerPrivateKeyFile = "wireguard_server_private_key.key"
+	ServerPublicKeyFile  = "wireguard_server_public_key.key"
+	ServerPSKFile        = "wireguard_psk.key"
 )
 
 // keyLen — длина base64-представления 32-байтового X25519-ключа/PSK (44 символа).

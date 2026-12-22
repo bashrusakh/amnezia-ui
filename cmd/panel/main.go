@@ -172,6 +172,9 @@ func serve() int {
 		EndpointDefault: cfg.ServerEndpoint,
 		ConfLock:        confLock,
 		AfterRestart:    trafficSvc.RestoreAfterRestart,
+		// Baked-дефолты первичной инициализации из образа; стартового
+		// авто-вызова Initialize нет — инициализация только кнопкой в UI.
+		DefaultsPath: server.DefaultDefaultsPath,
 	})
 	if err != nil {
 		log.Error("server service init failed",

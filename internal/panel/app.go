@@ -249,6 +249,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	// Server (Этап 4, контракт §Server): просмотр — GET, мутации — только POST,
 	// всё за requireAuth. GET ничего не меняет (ТЗ §7.3).
 	mux.Handle("GET /server", a.page(a.handleServer, true))
+	mux.Handle("POST /server/init", a.page(a.handleServerInit, true))
 	mux.Handle("POST /server/basic", a.page(a.handleServerBasic, true))
 	mux.Handle("POST /server/advanced", a.page(a.handleServerAdvanced, true))
 	mux.Handle("POST /server/hpk", a.page(a.handleServerHPK, true))

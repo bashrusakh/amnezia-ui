@@ -5229,6 +5229,104 @@ func TestServerErrorsAndHPK(t *testing.T) {
 	})
 }
 
+// TestServerInitSection — WP2: секция первичной инициализации видна при
+// отсутствии awg0.conf (предзаполнение порта берётся из Init, Basic при
+// этом пуст) и при ошибках Init даже при существующем конфиге (сбой подъёма
+// интерфейса после создания конфига не должен терять ошибку из рендера);
+// при ConfigOK без ошибок Init секция отсутствует.
+func TestServerInitSection(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run("no-config/"+lang, func(t *testing.T) {
+			data := sampleServer(lang)
+			data.ConfigOK = false
+			data.Basic = ServerBasicForm{} // View при !ConfigOK: Basic пуст
+			data.Init.ListenPort = "55424"
+			html := renderServerPage(t, lang, data)
+			mustContain(t, "server/init-form-tag/"+lang, html, []string{
+				`<form class="form" method="post" action="/server/init" data-submit-pending="` +
+					i18n.T(lang, "action.pending") + `">`,
+			})
+			initForm := extractForm(t, html, "/server/init")
+			mustContain(t, "server/init-title/"+lang, html, []string{
+				`id="server-init-title">` + i18n.T(lang, "server.init.title"),
+			})
+			mustContain(t, "server/init-no-config/"+lang, initForm, []string{
+				i18n.T(lang, "server.init.hint"),
+				`id="hint-init-listen_port"`,
+				`name="listen_port" value="55424" autocomplete="off" required`,
+				`aria-label="` + i18n.T(lang, "server.init.listen_port") + `"`,
+				`aria-describedby="hint-init-listen_port"`,
+				`class="btn btn-primary" type="submit">` + i18n.T(lang, "server.init.submit"),
+			})
+			// Секция стоит между шапкой страницы и формой Basic.
+			initAt := strings.Index(html, `id="server-init"`)
+			basicAt := strings.Index(html, `id="server-basic"`)
+			if initAt < 0 || basicAt < 0 || initAt > basicAt {
+				t.Errorf("init section must precede Basic (init=%d, basic=%d)", initAt, basicAt)
+			}
+			// Предзаполнение живёт только в init-форме: Basic остаётся пустым,
+			// а diag при !ConfigOK — пустой (сохранённое поведение).
+			basicForm := extractForm(t, html, "/server/basic")
+			if strings.Contains(basicForm, `value="55424"`) {
+				t.Error("Basic must stay empty when the init port is prefilled")
+			}
+			mustContain(t, "server/init-no-config-diag/"+lang, html, []string{
+				`class="empty-state"`,
+				i18n.T(lang, "server.config.empty"),
+			})
+			if strings.Contains(html, `<pre class="config-pre"`) {
+				t.Error("ConfigOK=false, but the config pre is rendered")
+			}
+		})
+
+		t.Run("config-ok/"+lang, func(t *testing.T) {
+			html := renderServerPage(t, lang, sampleServer(lang))
+			if strings.Contains(html, `id="server-init"`) || strings.Contains(html, `action="/server/init"`) {
+				t.Error("init section must be absent when ConfigOK and Init has no errors")
+			}
+		})
+	}
+
+	// Ошибка уровня формы (err.keygen из карты WP1) при существующем
+	// конфиге: секция остаётся видимой, а ошибка рендерится именно в
+	// init-форме, не в Basic.
+	t.Run("form-error-with-config", func(t *testing.T) {
+		data := sampleServer(i18n.LangRU) // ConfigOK=true
+		data.Init.ListenPort = "55424"
+		data.Init.Errors = map[string]string{
+			"_form": i18n.T(i18n.LangRU, "err.keygen"),
+		}
+		html := renderServerPage(t, i18n.LangRU, data)
+		initForm := extractForm(t, html, "/server/init")
+		mustContain(t, "server/init-form-error", initForm, []string{
+			i18n.T(i18n.LangRU, "err.keygen"), `role="alert"`,
+			`name="listen_port" value="55424"`,
+		})
+		basicForm := extractForm(t, html, "/server/basic")
+		if strings.Contains(basicForm, i18n.T(i18n.LangRU, "err.keygen")) {
+			t.Error("init _form error must render in the init form, not Basic")
+		}
+	})
+
+	// Ошибка поля listen_port привязывается к полю init-формы.
+	t.Run("field-error", func(t *testing.T) {
+		data := sampleServer(i18n.LangRU)
+		data.ConfigOK = false
+		data.Init.ListenPort = "99999"
+		data.Init.Errors = map[string]string{
+			"listen_port": i18n.T(i18n.LangRU, "err.server.port"),
+		}
+		initForm := extractForm(t, renderServerPage(t, i18n.LangRU, data), "/server/init")
+		if got := tagAttr(t, initForm, `name="listen_port"`, "aria-describedby"); got != "hint-init-listen_port err-init-listen_port" {
+			t.Errorf("init listen_port aria-describedby = %q, want hint + error ids", got)
+		}
+		mustContain(t, "server/init-field-error", initForm, []string{
+			`aria-invalid="true"`, `id="err-init-listen_port"`,
+			i18n.T(i18n.LangRU, "err.server.port"),
+		})
+	})
+}
+
 // TestServerMutationFormsArePost — контракт §12/ТЗ §7.3: три мутации /server
 // идут только POST-формами; HTMX и GET-формы на странице не используются.
 func TestServerMutationFormsArePost(t *testing.T) {

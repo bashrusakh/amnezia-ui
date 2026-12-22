@@ -45,7 +45,7 @@ This panel puts that work in one place. It runs the official AmneziaWG runtime i
 | **Clients** | Search, filter, sort, bulk actions, and enable/disable without restarting the server. |
 | **Configs** | QR code, `.conf`, `vpn://` link, and a ZIP with all clients — compatible with Amnezia Client. |
 | **Limits and quotas** | Independent download/upload limits in Mbit/s; daily or monthly quota with automatic disable. |
-| **Server** | Basic and advanced AWG 3.x parameters, DNS and endpoint, validation, and rollback on failed apply. |
+| **Server** | First-time server initialization right in the panel, plus basic and advanced AWG 3.x parameters, DNS and endpoint, validation, and rollback on failed apply. |
 | **Monitoring** | Current speeds, total RX/TX, and a short history chart with real timestamps. |
 | **Dashboard** | CPU, RAM, and network cards; disk usage; CPU/RAM/network history; server-rendered dashboard charts that do not need JavaScript. |
 | **Backup / restore** | Download a state archive and restore it on a clean container without copying files by hand. |
@@ -104,9 +104,9 @@ These screenshots use synthetic data and QR payloads rendered by the real UI. Th
 
 - **Linux `amd64`.** The published image targets `linux/amd64`.
 - Docker Engine, and Docker Compose v2 if you use the bundled `compose.yaml`.
-- Host access to `docker` for the first-run helper scripts.
+- Host access to `docker` only if you use the fallback host script (see below); the main clean-install path needs no host script.
 - `--privileged`, `NET_ADMIN`, `SYS_MODULE`, and `/lib/modules` — AWG needs kernel/network access.
-- UDP port `55424` reachable from VPN clients. If using a different port, update the Docker port mapping and initialize with `AWG_SERVER_PORT=<port> ./scripts/init-container.sh` (or configure the server listen port for an existing installation).
+- UDP port `55424` reachable from VPN clients. If using a different port, update the Docker port mapping and enter the same published port in the panel's **Initialize** button on the Server page (or, for an existing installation, configure the server listen port in the panel).
 - A TLS reverse proxy if the panel must be reachable beyond loopback. The panel itself serves HTTP.
 
 If the host has no AmneziaWG kernel module, the runtime falls back to userspace mode: the panel still works, but throughput is lower.
@@ -157,10 +157,9 @@ docker compose up -d
 
 The bundled [`compose.yaml`](compose.yaml) uses the public image, persists state in `./amnezia-data`, publishes the panel only on `127.0.0.1:8080`, and exposes AWG on `55424/udp`.
 
-Initialize the server configuration once, then issue the bootstrap token:
+Issue the bootstrap token, then create the administrator account in the panel:
 
 ```bash
-./scripts/init-container.sh
 docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
 ```
 
@@ -170,7 +169,9 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the token, and create
 ssh -N -L 8080:127.0.0.1:8080 user@server
 ```
 
-Then use the same local URL in your browser. The initialization script is safe to rerun: if `awg0.conf` already exists, it exits without changes.
+Then use the same local URL in your browser. On a clean install, initialize the server from the panel: open **Server → Initial server setup**, enter the UDP port published in Docker (`55424` in the bundled Compose file — the field must match the `-p` mapping), and click **Initialize**. The panel creates the server keys and `awg0.conf` from the image defaults and brings the `awg0` interface up; no container restart and no host script are needed.
+
+Use exactly **one** initialization channel per fresh install. As a fallback, `./scripts/init-container.sh` run from the host creates the same initial state (via the upstream `configure_container.sh`) and restarts the container. Never run the host script and the button concurrently for the same fresh state. The script is safe to rerun: if `awg0.conf` already exists, it exits without changes.
 
 After the first login, set **Server → Endpoint** to the public address clients use. Without an endpoint, config export is disabled.
 
@@ -194,12 +195,7 @@ docker run -d \
   ghcr.io/bashrusakh/amnezia-ui:latest
 ```
 
-Then run the same first-run steps:
-
-```bash
-./scripts/init-container.sh
-docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token
-```
+Then run the same first-run steps: issue the bootstrap token (`docker exec amnezia-ui /opt/amnezia/bin/awg-panel bootstrap-token`), create the administrator account in the panel, and initialize the server from **Server → Initial server setup** with the published UDP port (`55424` above). The host fallback `./scripts/init-container.sh` remains available instead of the button — use one channel per fresh install, never both at the same time.
 
 `/lib/modules` is the one intentional host-system path beyond the data directory. The container always writes state to `/opt/amnezia/awg`; on the host that is `./amnezia-data` here (`$(pwd)/amnezia-data` in the plain command).
 
@@ -227,7 +223,7 @@ Back up `./amnezia-data` before updating. It is a bind-mounted host directory, n
 > **Privileged container.** The AWG runtime needs `--privileged`, `NET_ADMIN`, `SYS_MODULE`, and `/lib/modules`. That gives the container broad access to host networking and kernel facilities, and the image runs as root inside the container. Treat it as a host-level component and run it only on a host you trust.
 
 - **Keep the panel on loopback.** The Compose file and plain Docker command bind `127.0.0.1:8080`. For remote access, put a TLS reverse proxy in front of it; do not expose plain HTTP on a public interface.
-- **Do not mount the Docker socket into the panel.** The panel does not need it. Run `scripts/init-container.sh` from a host account that has Docker access.
+- **Do not mount the Docker socket into the panel.** The panel does not need it — including for initial server setup, which the panel performs itself. If you use the fallback `scripts/init-container.sh`, run it from a host account that has Docker access, and never together with the panel's Initialize button for the same fresh install (one initialization channel).
 - **Bootstrap token.** The token is generated for first-run setup. The store keeps only its SHA-256; the token itself is delivered in a `0600` file in the data directory for the `bootstrap-token` CLI, is never logged, and is removed after the administrator account is created. Treat the printed value as a secret and complete setup promptly.
 - **Passwords.** Accounts use Argon2id password hashes and login rate limiting.
 - **Backups contain keys.** A backup archive includes client private keys and preshared keys. Store it encrypted, restrict access, and treat it like the server's private key.
