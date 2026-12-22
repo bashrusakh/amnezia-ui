@@ -192,7 +192,7 @@
     <form class="form" method="post" action="/settings/restore" enctype="multipart/form-data" data-submit-pending="{{t "action.pending"}}">
       {{with fieldError .Backup.Restore.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
       <label class="ack-row">
-        <input type="checkbox" name="confirm" value="restore">
+        <input type="checkbox" name="confirm" value="restore" required>
         <span>{{t "settings.backup_confirm"}}</span>
       </label>
       <p class="field-hint">{{t "settings.restore_detail"}}</p>

@@ -50,6 +50,15 @@
   function set(node, text) { if (node && node.textContent !== text) node.textContent = text; }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
 
+  // #live-status is the page's only polite live region; reset first so an
+  // identical repeated message is announced again.
+  function announce(msg) {
+    var live = document.getElementById('live-status');
+    if (!live) return;
+    live.textContent = '';
+    if (msg) live.textContent = msg;
+  }
+
   /* ---------- formats (mirror humanBytes/humanSpeed/humanUptime) ---------- */
 
   // Kept in parity with the server humanBytes volume formatting.
@@ -528,6 +537,7 @@
         var inProgress = atCap ? refreshStatus.getAttribute('data-in-progress') : null;
         refreshStatus.textContent = inProgress || refreshPendingText;
         refreshStatus.hidden = false;
+        announce(refreshStatus.textContent);
       }
       fetchData();
     });

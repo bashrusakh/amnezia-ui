@@ -36,6 +36,13 @@ function harness() {
     getAttribute(k) { return k === 'data-in-progress' ? 'INPROGRESS' : null; },
   };
   const refresh = { listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+  // Persistent announcer: record every assignment so reset-then-set is visible.
+  const announcements = [];
+  const live = { _text: '' };
+  Object.defineProperty(live, 'textContent', {
+    get() { return this._text; },
+    set(value) { announcements.push(value); this._text = value; },
+  });
   const nodes = {
     'mon-chart': chart,
     'mon-updated': updated,
@@ -45,6 +52,7 @@ function harness() {
     'mon-age': { hidden: true, textContent: '' },
     'mon-refresh': refresh,
     'mon-refresh-status': refreshStatus,
+    'live-status': live,
   };
   const document = {
     getElementById: (id) => nodes[id] || null,
@@ -85,7 +93,7 @@ function harness() {
     for (let i = 0; i < 15; i++) await Promise.resolve();
   }
   return {
-    requests, assigned, refreshStatus, flush, response,
+    requests, assigned, refreshStatus, announcements, live, flush, response,
     clickRefresh() { refresh.listeners.click({ preventDefault() {} }); },
   };
 }
@@ -282,12 +290,15 @@ test('manual refresh: below-cap click shows pending text; at-cap click shows in-
   assert.equal(h.requests.length, 2, 'below-cap click must start a request');
   assert.equal(h.refreshStatus.textContent, 'PENDING');
   assert.equal(h.refreshStatus.hidden, false);
+  assert.equal(h.live.textContent, 'PENDING', 'pending refresh is announced');
+  assert.deepEqual(h.announcements, ['', 'PENDING'], 'announcer resets before the message');
 
   // At cap (2 of 2 in flight): in-progress label, no third request.
   h.clickRefresh();
   assert.equal(h.requests.length, 2, 'at-cap click must not start a third request');
   assert.equal(h.refreshStatus.textContent, 'INPROGRESS');
   assert.equal(h.refreshStatus.hidden, false);
+  assert.equal(h.live.textContent, 'INPROGRESS', 'in-progress refresh is announced');
 
   // One drain keeps the note visible; the last drain hides it.
   h.requests[0].reject(new Error('network failure'));

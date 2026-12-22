@@ -38,6 +38,15 @@
   function attr(el, name) { return el && el.getAttribute ? el.getAttribute(name) : null; }
   function on(el, type, fn) { if (el) el.addEventListener(type, fn); }
 
+  // #live-status is the page's only polite live region; reset first so an
+  // identical repeated message is announced again.
+  function announce(msg) {
+    var live = document.getElementById('live-status');
+    if (!live) return;
+    live.textContent = '';
+    if (msg) live.textContent = msg;
+  }
+
   function fallbackText(el) { return (el && attr(el, 'data-fallback')) || ''; }
 
   function responseType(res) {
@@ -528,7 +537,10 @@
     if (activeExports.has(a)) return;
     activeExports.add(a);
     a.setAttribute('aria-busy', 'true');
-    if (exportStatus) exportStatus.hidden = false;
+    if (exportStatus) {
+      exportStatus.hidden = false;
+      announce(exportStatus.textContent);
+    }
     if (exportError) exportError.hidden = true;
     requestExport(attr(a, 'href'), function (res) {
         requireSession(res);
@@ -555,7 +567,11 @@
       .finally(function () {
         activeExports.delete(a);
         a.removeAttribute('aria-busy');
-        if (exportStatus) exportStatus.hidden = activeExports.size === 0;
+        if (!exportStatus) return;
+        exportStatus.hidden = activeExports.size === 0;
+        // A visible error has role=alert and announces itself: only clear the
+        // start message from the announcer instead of echoing the error.
+        if (exportStatus.hidden) announce('');
       });
   });
 
@@ -614,7 +630,10 @@
     var opening = ++qrOpening;
     var name = attr(link, 'data-client-name');
     if (qrName) qrName.textContent = name ? ' — ' + name : '';
-    if (qrLoading) qrLoading.hidden = false;
+    if (qrLoading) {
+      qrLoading.hidden = false;
+      announce(qrLoading.textContent);
+    }
     if (qrRetry) qrRetry.hidden = true;
     if (typeof window.setTimeout === 'function') {
       qrTimer = window.setTimeout(function () {

@@ -334,10 +334,12 @@ body.is-minimal .app { grid-template-columns: minmax(0, 1fr); }
 }
 
 .app-main { min-width: 0; }
+/* The authenticated column starts at the main area's left edge under the
+   1240px cap; the minimal auth/error shell is centered by .app-main's flex. */
 .page-container {
   width: 100%;
   max-width: var(--content-max);
-  margin: 0 auto;
+  margin: 0;
   padding: 24px 28px 44px;
   display: flex; flex-direction: column; gap: 14px;
 }
@@ -438,7 +440,6 @@ body.is-minimal .page-container {
   flex: none;
 }
 .status-ok::before { background: var(--ok); }
-.status-enabled::before { background: var(--ok); }
 .status-degraded::before { background: var(--warn); }
 .status-warn::before { background: var(--warn); }
 .status-error::before { background: var(--err); }
@@ -677,7 +678,7 @@ input[type='checkbox'], input[type='radio'] {
   font: 400 var(--type-sm)/1.4 var(--font-sans);
   white-space: normal;
   text-align: left;
-  pointer-events: none;
+  pointer-events: auto;
   opacity: 0;
   visibility: hidden;
 }
@@ -696,7 +697,9 @@ input[type='checkbox'], input[type='radio'] {
    :hover after the tap, which would defeat the second-tap close and Escape. */
 @media (hover: hover) {
   .field:has(.info-hint:hover) > .field-control > .field-hint,
-  .hint-host:has(.info-hint:hover) > .field-hint { opacity: 1; visibility: visible; }
+  .field:has(.info-hint) > .field-control > .field-hint:hover,
+  .hint-host:has(.info-hint:hover) > .field-hint,
+  .hint-host > .field-hint:hover { opacity: 1; visibility: visible; }
 }
 /* Escape (JS) dismisses a tooltip until the pointer or focus returns. */
 .field:has(.info-hint.is-dismissed) > .field-control > .field-hint,
@@ -2207,9 +2210,10 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 @media (min-width: 768px) {
   .manage-panel {
     position: fixed; top: 0; bottom: 0; z-index: 40;
-    /* The right edge follows the centered content column, not the viewport
-       edge on ultra-wide screens: rail + (viewport − rail − content)/2 + pad. */
-    right: calc(max(0px, (100% - var(--manage-sidebar) - var(--content-max)) / 2) + var(--manage-pad));
+    /* The right edge follows the left-aligned content column, not the
+       viewport edge on ultra-wide screens: viewport − (rail + content-max)
+       + pad, clamped to pad while the main area is narrower than the cap. */
+    right: calc(var(--manage-pad) + max(0px, 100% - var(--manage-sidebar) - var(--content-max)));
     width: min(400px, calc(100% - 16px));
     border-left: 1px solid var(--border);
     box-shadow: -12px 0 32px color-mix(in srgb, var(--text) 18%, transparent);
@@ -2526,6 +2530,7 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 /* Числа полосы (скорости) несут Inter с tabular-nums: JetBrains Mono
    остаётся идентификаторам (имя интерфейса, порт, IP). */
 .mon-rate {
+  color: var(--text-2);
   font-size: var(--type-sm); white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -2651,9 +2656,19 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
     padding: 16px 0;
     align-items: start;
   }
+  /* The card has no column header: each cell's existing sr-only label becomes
+     its visible field label. No ::before duplicate, so AT hears it once. */
+  .row-handshake > .sr-only:first-child,
+  .row-traffic > .sr-only:first-child,
+  .row-limits > .sr-only:first-child {
+    position: static; width: auto; height: auto; margin: 0; padding: 0;
+    overflow: visible; clip: auto; white-space: normal;
+    color: var(--text-2); font-size: var(--type-xs);
+  }
   .row-check {
     grid-area: check; align-self: start; justify-self: start;
-    justify-content: flex-start; min-height: 0; height: 20px; padding: 0;
+    justify-content: flex-start; min-width: 24px; min-height: 24px;
+    height: 24px; padding: 0;
   }
   .row-identity { grid-area: identity; gap: 2px; }
   .row-status {

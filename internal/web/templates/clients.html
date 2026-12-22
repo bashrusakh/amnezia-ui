@@ -7,6 +7,7 @@
 <header class="page-head">
   <h1>{{t "clients.title"}}</h1>
 </header>
+<p class="sr-only" id="live-status" role="status" aria-live="polite"></p>
 
 {{if not $rt}}<div class="callout">{{t "clients.runtime_off"}}</div>{{end}}
 
@@ -54,7 +55,7 @@
   </dialog>
   {{end}}
 
-  <p class="state-note" id="export-status" role="status" hidden>{{t "clients.export_loading"}}</p>
+  <p class="state-note" id="export-status" hidden>{{t "clients.export_loading"}}</p>
   <div class="form-error" id="export-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></div>
 
 {{if $hasClients}}
@@ -286,7 +287,7 @@
               <input type="hidden" name="q" value="{{$.Search}}"><input type="hidden" name="f" value="{{$.Filter}}"><input type="hidden" name="s" value="{{$.Sort}}">
             </form>
             <details class="delete-disclosure">
-              <summary class="btn btn-sm btn-destructive row-delete" aria-label="{{t "clients.delete"}} {{.Name}}" title="{{t "clients.delete"}} {{.Name}}"><span class="ic ic-trash" aria-hidden="true"></span><span>{{t "clients.delete"}}</span></summary>
+              <summary class="btn btn-sm btn-destructive row-delete" aria-label="{{t "clients.delete_options" .Name}}" title="{{t "clients.delete_options" .Name}}"><span class="ic ic-trash" aria-hidden="true"></span><span>{{t "clients.delete"}}</span></summary>
               <p class="field-hint">{{t "clients.delete_confirm" .Name}}</p>
               <button class="btn btn-sm btn-destructive delete-dialog-open" type="button" commandfor="delete-{{.ID}}" command="show-modal">{{t "clients.delete"}}…<span class="sr-only"> {{.Name}}</span></button>
               <noscript><button class="btn btn-sm btn-destructive row-delete-confirm" type="submit" form="delete-form-{{.ID}}">{{t "clients.delete"}} {{.Name}}</button></noscript>
@@ -320,7 +321,7 @@
 
 <dialog class="modal qr-dialog" id="qr-dialog" aria-labelledby="qr-dialog-title">
   <h2 class="card-title" id="qr-dialog-title">{{t "clients.export_qr"}}<span id="qr-client-name"></span></h2>
-  <p class="state-note" id="qr-loading" role="status" hidden>{{t "clients.export_loading"}}</p>
+  <p class="state-note" id="qr-loading" hidden>{{t "clients.export_loading"}}</p>
   <img id="qr-dialog-img" alt="{{t "clients.export_qr"}}">
   <p class="form-error" id="qr-error" role="alert" hidden data-fallback="{{t "clients.export_failed"}}"></p>
   <p class="hint">{{t "clients.qr_hint"}}</p>

@@ -251,6 +251,7 @@ var catalogEN = map[string]string{
 	"clients.enable":             "Enable",
 	"clients.disable":            "Disable",
 	"clients.delete":             "Delete",
+	"clients.delete_options":     "Delete options for %s",
 	"clients.delete_confirm":     "Delete client “%s”? This cannot be undone.",
 	"clients.bulk_confirm":       "Delete the selected clients? This cannot be undone.",
 	"clients.bulk_confirm_count": "Delete %s selected clients? This cannot be undone.",

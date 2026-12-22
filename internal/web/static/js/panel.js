@@ -20,6 +20,15 @@
     }
   }
 
+  // #live-status is the page's only polite live region; reset first so an
+  // identical repeated message is announced again.
+  function announce(msg) {
+    var live = document.getElementById('live-status');
+    if (!live) return;
+    live.textContent = '';
+    if (msg) live.textContent = msg;
+  }
+
   document.addEventListener('click', function (ev) {
     var target = ev.target;
     if (!target || !target.closest) return;
@@ -81,7 +90,6 @@
     for (var i = 0; i < shown.length; i++) {
       shown[i].classList.add('is-dismissed');
       shown[i].classList.remove('is-open');
-      if (shown[i] === document.activeElement) shown[i].blur();
     }
   });
 
@@ -119,7 +127,13 @@
 
     function setDashboardStale(stale) {
       var notice = document.querySelector('[data-dash-refresh-error]');
-      if (notice) notice.hidden = !stale;
+      if (!notice) return;
+      // Announce only the transition: the interval re-asserts the same state
+      // every second and must not repeat the message.
+      var wasHidden = notice.hidden;
+      notice.hidden = !stale;
+      if (stale && wasHidden) announce(notice.textContent);
+      else if (!stale && !wasHidden) announce('');
     }
 
     function dashboardResponseInvalid(ctx) {
