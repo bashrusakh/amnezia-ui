@@ -135,11 +135,22 @@ type View struct {
 	// HeaderProtectionKey (ТЗ §5 «просмотр актуальной конфигурации», §13).
 	Config string
 	HPKSet bool
-	// RuntimeOK — опрос `ip` доступен; без него выводы о runtime не делаются
-	// (отсутствие опроса ≠ отсутствие состояния, §3.4).
+	// RuntimeOK — опрос `ip` вернул живые значения (интерфейс присутствует);
+	// без него выводы о runtime не делаются (отсутствие опроса ≠ отсутствие
+	// состояния, §3.4).
 	RuntimeOK bool
+	// InterfaceKnown/InterfacePresent разделяют подтверждённое отсутствие
+	// интерфейса и недоступный опрос: known absent → Present=false, а сбой
+	// опроса → Known=false («нет опроса», не «не обнаружен»).
+	InterfaceKnown   bool
+	InterfacePresent bool
+	// InterfaceName — имя управляемого интерфейса (awg0), известное всегда;
+	// InterfaceAddr — живой IPv4-адрес из успешного опроса (пусто, когда
+	// опрос не дал адреса: интерфейс отсутствует, недоступен или без IPv4).
+	InterfaceName string
+	InterfaceAddr string
 	// RestartKnown — можно ли подтвердить отсутствие drift: конфиг, probe и
-	// оба сравниваемых значения Address/MTU доступны.
+	// сравниваемые значения Address/MTU доступны.
 	RestartKnown bool
 	// RestartRequired — действующий конфиг и живой интерфейс разошлись по
 	// параметрам класса (б) (Address/MTU): интерфейс требует перезапуска.
@@ -158,6 +169,7 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	s.confMu.Lock()
 	defer s.confMu.Unlock()
 
+	v := View{InterfaceName: s.rt.Iface}
 	conf, params, err := s.loadConf()
 	if err != nil {
 		if errors.Is(err, ErrNoConfig) {
@@ -165,7 +177,6 @@ func (s *Service) View(ctx context.Context) (View, error) {
 			// остаётся пустым. Сбой чтения baked-дефолтов не превращает
 			// страницу в 500: поле остаётся пустым, а сама инициализация
 			// откажет типизированно при попытке.
-			v := View{ConfigOK: false}
 			if port, derr := s.defaultListenPort(); derr != nil {
 				s.log.Warn("init defaults unavailable for listen port prefill",
 					"component", "server", "operation", "view", "result", "warn",
@@ -181,18 +192,25 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{
-		Basic:    basic,
-		Advanced: advancedFrom(params),
-		ConfigOK: true,
-		Config:   conf.RedactedInterface(),
-		HPKSet:   strings.TrimSpace(params["HeaderProtectionKey"]) != "",
-	}
+	v.Basic = basic
+	v.Advanced = advancedFrom(params)
+	v.ConfigOK = true
+	v.Config = conf.RedactedInterface()
+	v.HPKSet = strings.TrimSpace(params["HeaderProtectionKey"]) != ""
 	if link, lerr := s.rt.LinkState(ctx); lerr == nil {
 		v.RuntimeOK = true
+		v.InterfaceKnown = true
+		v.InterfacePresent = true
+		v.InterfaceAddr = link.Addr
 		v.RestartRequired = linkDrift(basic, link)
-		v.RestartKnown = basic.Address != "" && link.Addr != "" &&
-			basic.MTU != "" && link.MTU != ""
+		// MTU живого интерфейса iproute2 сообщает всегда; MTU конфига
+		// необязателен (awg-quick default не выводится), поэтому отсутствие
+		// MTU в конфиге не делает состояние неизвестным.
+		v.RestartKnown = basic.Address != "" && link.Addr != "" && link.MTU != ""
+	} else if errors.Is(lerr, awg.ErrInterfaceAbsent) {
+		// Интерфейса нет: это известное состояние (absent), а не «нет опроса»;
+		// сравнивать для restart нечего, чип рестарта остаётся unknown.
+		v.InterfaceKnown = true
 	} else {
 		s.log.Warn("link state probe failed",
 			"component", "server", "operation", "view", "result", "warn",

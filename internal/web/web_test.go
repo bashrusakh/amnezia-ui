@@ -239,7 +239,9 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
-		RestartRequired: true, RestartKnown: true, RuntimeOK: true, ConfigOK: true,
+		Interface:       ServerInterfaceForm{Name: "awg0", Address: "10.8.1.1/24", Port: "55424"},
+		RestartRequired: true, RestartKnown: true, RuntimeOK: true,
+		InterfaceKnown: true, InterfacePresent: true, ConfigOK: true,
 		ExportEndpointSet: true, HPKSet: true,
 		AWGVersion: "1.0.20261101",
 		Config: "[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = (hidden)\n" +
@@ -5352,9 +5354,10 @@ func TestServerMutationFormsArePost(t *testing.T) {
 
 	actions := map[string]int{}
 	tags := formTagRe.FindAllString(html, -1)
-	// 4 формы страницы + logout в layout (base.html).
-	if len(tags) != 5 {
-		t.Fatalf("forms rendered = %d, want 5 (basic, advanced, hpk, dialog close, logout)", len(tags))
+	// 5 форм страницы (basic, advanced, hpk, interface stop, dialog close) +
+	// logout в layout (base.html).
+	if len(tags) != 6 {
+		t.Fatalf("forms rendered = %d, want 6 (basic, advanced, hpk, interface stop, dialog close, logout)", len(tags))
 	}
 	for _, tag := range tags {
 		if strings.Contains(tag, `method="dialog"`) {
@@ -5370,12 +5373,12 @@ func TestServerMutationFormsArePost(t *testing.T) {
 			actions[m[1]]++
 		}
 	}
-	for _, want := range []string{"/server/basic", "/server/advanced", "/server/hpk"} {
+	for _, want := range []string{"/server/basic", "/server/advanced", "/server/hpk", "/server/interface/stop"} {
 		if actions[want] != 1 {
 			t.Errorf("form action %s rendered %d times, want 1", want, actions[want])
 		}
 	}
-	if len(actions) != 3 {
+	if len(actions) != 4 {
 		t.Errorf("unexpected form actions: %v", actions)
 	}
 	if strings.Contains(html, `method="get"`) {
@@ -5454,6 +5457,7 @@ func TestServerReadinessStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := sampleServer(i18n.LangRU)
 			data.ConfigOK, data.RuntimeOK = tc.config, tc.runtime
+			data.InterfaceKnown, data.InterfacePresent = tc.runtime, tc.runtime
 			data.Basic.Endpoint, data.RestartRequired = tc.endp, tc.restart
 			data.ExportEndpointSet = tc.endp != ""
 			html := renderServerPage(t, i18n.LangRU, data)
@@ -5464,6 +5468,47 @@ func TestServerReadinessStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestServerInterfaceChipStates — чип интерфейса различает состояния §5:
+// доступен (ok), подтверждённо отсутствует (absent) и опрос недоступен
+// (unknown). Отсутствие не выдаётся за «нет опроса» и наоборот; тексты
+// локализованы в обоих языках.
+func TestServerInterfaceChipStates(t *testing.T) {
+	cases := []struct {
+		name    string
+		known   bool
+		present bool
+		class   string
+		text    string
+	}{
+		{"present", true, true, "status-ok", "server.ready.iface_ok"},
+		{"absent", true, false, "status-absent", "monitoring.iface_absent"},
+		{"unknown", false, false, "status-unknown", "monitoring.no_poll"},
+	}
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		for _, tc := range cases {
+			t.Run(lang+"/"+tc.name, func(t *testing.T) {
+				data := sampleServer(lang)
+				data.InterfaceKnown, data.InterfacePresent = tc.known, tc.present
+				html := renderServerPage(t, lang, data)
+
+				want := `<span class="status ` + tc.class + `">` + i18n.T(lang, tc.text) + `</span>`
+				if !strings.Contains(html, want) {
+					t.Errorf("interface chip = %q missing", want)
+				}
+				for _, other := range cases {
+					if other.text == tc.text {
+						continue
+					}
+					bad := `<span class="status ` + other.class + `">` + i18n.T(lang, other.text) + `</span>`
+					if strings.Contains(html, bad) {
+						t.Errorf("interface chip also renders %q", bad)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -7623,6 +7668,59 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
+// TestPanelCSSServerInterfaceStopButton: the interface stop control is a
+// button inside a disclosure. The shared .disclosure > summary rules turn it
+// into a full-width flex row and push the chevron to the far edge, so the
+// control is scoped back to a content-width button with the chevron right
+// after the label. The shared rules stay untouched for the other disclosures
+// (HPK, diagnostics, traffic, quota, settings).
+func TestPanelCSSServerInterfaceStopButton(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	mustContain(t, "server/iface-stop-button", css, []string{
+		".iface-disclosure > summary {\n  display: inline-flex;\n  width: fit-content;\n  justify-content: center;\n  padding: 0 var(--space-2);\n  font-weight: 550;\n}",
+		".iface-disclosure > summary::after {\n  margin-left: 0;\n}",
+	})
+	// The shared disclosure rules keep the full-width row and the far-edge
+	// chevron for every other disclosure; only .iface-disclosure is narrowed.
+	for _, tc := range []struct {
+		selector string
+		want     []string
+	}{
+		{".disclosure > summary {", []string{"display: flex;", "gap: 8px;", "padding: 4px 0;"}},
+		{".disclosure > summary::after {", []string{"margin-left: auto;", "transform: rotate(45deg);"}},
+	} {
+		at := strings.Index(css, tc.selector)
+		if at < 0 {
+			t.Fatalf("shared disclosure rule %q missing", tc.selector)
+		}
+		block := css[at:]
+		if end := strings.Index(block, "}"); end >= 0 {
+			block = block[:end]
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("shared disclosure rule %q must keep %q", tc.selector, want)
+			}
+		}
+	}
+	// Equal specificity: the scoped rule only wins because it comes later.
+	if scoped, shared := strings.Index(css, ".iface-disclosure > summary {"), strings.Index(css, ".disclosure > summary {"); scoped < 0 || shared < 0 || scoped < shared {
+		t.Error("the scoped .iface-disclosure summary rule must follow the shared .disclosure rule")
+	}
+	// The scoped rule styles this control only: a .btn summary inside the
+	// .iface-disclosure details.
+	card := extractTagBlock(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), `id="server-interface"`, "</section>")
+	mustContain(t, "server/iface-stop-summary", card, []string{
+		`<details class="iface-disclosure disclosure" id="iface-stop-disclosure">`,
+		`<summary class="iface-action btn btn-sm btn-destructive">`,
+	})
+}
+
 // TestPanelCSSServerChipNarrowBand: at 768–800px the four readiness pills are
 // the widest fixed row in the narrowest tablet content box. Only the
 // pill-internal spacing may shrink there; the §4.1 pill format (1px border,
@@ -8304,5 +8402,106 @@ func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
 	}
 	if strings.Contains(monoRule, "input-numeric") {
 		t.Error(".input-numeric must not join the mono selector")
+	}
+}
+
+// TestServerInterfaceCardStates pins the server state card (§6.3): the state
+// text follows the probe truthfully (present / confirmed absent / unknown),
+// the facts sit beside it, exactly one action follows the state and an unknown
+// probe offers none. Both languages.
+func TestServerInterfaceCardStates(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang+"/present", func(t *testing.T) {
+			html := renderServerPage(t, lang, sampleServer(lang))
+			card := extractTagBlock(t, html, `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-present/"+lang, card, []string{
+				i18n.T(lang, "server.iface.title"),
+				`<span class="status status-ok">` + i18n.T(lang, "server.iface.running") + `</span>`,
+				`<dt>` + i18n.T(lang, "awg.interface") + `</dt>`,
+				`<dd class="mono">awg0</dd>`,
+				`<dt>` + i18n.T(lang, "awg.address") + `</dt>`,
+				`<dd class="mono">10.8.1.1/24</dd>`,
+				`<dt>` + i18n.T(lang, "awg.port") + `</dt>`,
+				`<dd class="mono">55424</dd>`,
+				`action="/server/interface/stop"`,
+				`id="iface-stop-dialog"`,
+				i18n.T(lang, "server.iface.stop_dialog_title"),
+				i18n.T(lang, "server.iface.stop_consequence"),
+			})
+			if strings.Contains(card, `action="/server/interface/start"`) {
+				t.Error("a present interface must not offer start")
+			}
+			if strings.Contains(card, i18n.T(lang, "server.iface.stopped")) {
+				t.Error("a present interface is not reported as stopped")
+			}
+			if n := strings.Count(card, i18n.T(lang, "server.iface.stop_consequence")); n < 2 {
+				t.Errorf("consequence rendered %d times, want the disclosure and the dialog", n)
+			}
+		})
+
+		t.Run(lang+"/absent", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.InterfaceKnown, data.InterfacePresent = true, false
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-absent/"+lang, card, []string{
+				`<span class="status status-absent">` + i18n.T(lang, "server.iface.stopped") + `</span>`,
+				`action="/server/interface/start"`,
+				i18n.T(lang, "server.iface.start"),
+			})
+			for _, bad := range []string{
+				`action="/server/interface/stop"`,
+				`id="iface-stop-dialog"`,
+				i18n.T(lang, "server.iface.running"),
+			} {
+				if strings.Contains(card, bad) {
+					t.Errorf("confirmed absence must not render %q", bad)
+				}
+			}
+		})
+
+		t.Run(lang+"/unknown", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.InterfaceKnown, data.InterfacePresent = false, false
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-unknown/"+lang, card, []string{
+				`<span class="status status-unknown">` + i18n.T(lang, "server.iface.unknown") + `</span>`,
+				i18n.T(lang, "server.iface.unknown_hint"),
+			})
+			for _, bad := range []string{
+				`action="/server/interface/`,
+				i18n.T(lang, "server.iface.running"),
+				i18n.T(lang, "server.iface.stopped"),
+			} {
+				if strings.Contains(card, bad) {
+					t.Errorf("unknown probe must not render %q", bad)
+				}
+			}
+		})
+
+		t.Run(lang+"/facts-when-known", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.Interface.Address, data.Interface.Port = "", ""
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			if strings.Contains(card, i18n.T(lang, "awg.address")) ||
+				strings.Contains(card, i18n.T(lang, "awg.port")) {
+				t.Error("unknown address/port facts must not be rendered")
+			}
+			if !strings.Contains(card, `<dd class="mono">awg0</dd>`) {
+				t.Error("the interface name is always known")
+			}
+		})
+
+		t.Run(lang+"/no-js", func(t *testing.T) {
+			card := extractTagBlock(t, renderServerPage(t, lang, sampleServer(lang)), `id="server-interface"`, "</section>")
+			// Без JS: раскрытие с тем же видимым последствием и именованной
+			// отправкой в общую форму; диалог — усиление, не единственный путь.
+			mustContain(t, "server/iface-no-js/"+lang, card, []string{
+				`<details class="iface-disclosure disclosure" id="iface-stop-disclosure">`,
+				i18n.T(lang, "server.iface.stop_consequence"),
+				`<form id="iface-stop-form" method="post" action="/server/interface/stop"`,
+				`<noscript><button class="btn btn-sm btn-destructive" type="submit" form="iface-stop-form">` +
+					i18n.T(lang, "server.iface.stop_confirm") + `</button></noscript>`,
+			})
+		})
 	}
 }

@@ -53,10 +53,34 @@ func (ExecRunner) Output(ctx context.Context, stdin, name string, args ...string
 	if err != nil {
 		// stderr утилит awg не содержит ключей (ключи идут в stdout), поэтому
 		// первая строка безопасна и нужна для диагностики (ТЗ §13).
-		return nil, fmt.Errorf("%s %s: %s: %w", name, strings.Join(args, " "), firstLine(stderr.String()), err)
+		return nil, &CommandError{
+			Command: name + " " + strings.Join(args, " "),
+			Stderr:  firstLine(stderr.String()),
+			Err:     err,
+		}
 	}
 	return out, nil
 }
+
+// CommandError is a failed runner command with the command identity and stderr
+// kept separately from the formatted message: callers classify known
+// environment states (e.g. a confirmed absent interface) without parsing text.
+// Secrets never enter Stderr: awg keys go to stdout.
+type CommandError struct {
+	Command string // command name and arguments, space-joined
+	Stderr  string // first stderr line, trimmed and truncated
+	Err     error  // underlying failure (exit status, context error)
+}
+
+func (e *CommandError) Error() string {
+	if e.Stderr == "" {
+		return fmt.Sprintf("%s: %v", e.Command, e.Err)
+	}
+	return fmt.Sprintf("%s: %s: %v", e.Command, e.Stderr, e.Err)
+}
+
+// Unwrap exposes the underlying exit/context error.
+func (e *CommandError) Unwrap() error { return e.Err }
 
 // firstLine — первая строка stderr, усечённая (без переводов строк).
 func firstLine(s string) string {

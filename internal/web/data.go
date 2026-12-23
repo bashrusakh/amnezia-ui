@@ -484,18 +484,34 @@ type ServerHPKForm struct {
 // PrivateKey и HeaderProtectionKey (§13).
 type ServerData struct {
 	Base
-	Basic             ServerBasicForm
-	Advanced          ServerAdvancedForm
-	HPK               ServerHPKForm
-	Init              ServerInitForm
-	RestartRequired   bool
-	RestartKnown      bool
-	RuntimeOK         bool
+	Basic           ServerBasicForm
+	Advanced        ServerAdvancedForm
+	HPK             ServerHPKForm
+	Init            ServerInitForm
+	Interface       ServerInterfaceForm
+	RestartRequired bool
+	RestartKnown    bool
+	RuntimeOK       bool
+	// InterfaceKnown/InterfacePresent: подтверждённое отсутствие интерфейса
+	// отличается от недоступного опроса («нет опроса»).
+	InterfaceKnown    bool
+	InterfacePresent  bool
 	ConfigOK          bool
 	ExportEndpointSet bool
 	AWGVersion        string
 	Config            string
 	HPKSet            bool
+}
+
+// ServerInterfaceForm — карточка «Состояние сервера»: факты интерфейса и
+// ошибки действия stop/start (своя карта, контракт §5: "_form" — сообщение
+// над действием). Name всегда известно; Address/Port пусты, когда факт не
+// известен (нет конфига или успешного опроса) — шаблон их тогда не рендерит.
+type ServerInterfaceForm struct {
+	Name    string
+	Address string
+	Port    string
+	Errors  map[string]string
 }
 
 // ErrorData — страница ошибки (404/500): в шаблон уходит только код; текст —

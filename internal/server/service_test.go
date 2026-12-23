@@ -865,6 +865,10 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	if v.RestartRequired {
 		t.Error("no drift expected for matching link state")
 	}
+	// Stock-конфиг без MTU: живой MTU есть → отсутствие drift подтверждаемо.
+	if !v.RestartKnown {
+		t.Errorf("stock config without MTU must be known when the live MTU is available: %+v", v)
+	}
 	if strings.Contains(v.Config, awgtest.Key(11)) || strings.Contains(v.Config, awgtest.Key(12)) {
 		t.Error("secrets leaked into the config view")
 	}
@@ -916,8 +920,11 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	if v4.RuntimeOK || v4.RestartRequired || v4.RestartKnown {
 		t.Errorf("unavailable probe must not claim drift: %+v", v4)
 	}
-	// Успешный probe без одного из сравниваемых полей не подтверждает
-	// отсутствие drift (в частности, конфигурационный MTU может быть optional).
+	if v4.InterfaceKnown || v4.InterfacePresent {
+		t.Errorf("unavailable probe must not claim presence or absence: %+v", v4)
+	}
+	// Успешный probe без live MTU не подтверждает отсутствие drift: MTU живого
+	// интерфейса обязателен (конфигурационный MTU, напротив, необязателен).
 	h.fake.Fail = nil
 	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> qdisc fq_codel\n"
 	v5, err := h.svc.View(context.Background())
@@ -926,6 +933,72 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	}
 	if !v5.RuntimeOK || v5.RestartKnown {
 		t.Errorf("partial link state must remain unknown: %+v", v5)
+	}
+}
+
+// TestViewStockConfigMTUKnownAndUndetectedDrift — MTU-семантика (контракт
+// §12.1): конфиг без MTU (awgtest.SampleConf) + живой MTU → отсутствие drift
+// подтверждаемо. Задокументированный компромисс: ручное изменение живого MTU
+// при отсутствии MTU в конфиге не детектируется (дефолт awg-quick не
+// выводится), но и ложного «неизвестно» больше нет.
+func TestViewStockConfigMTUKnownAndUndetectedDrift(t *testing.T) {
+	h := newHarness(t, nil) // SampleConf: строки MTU нет
+	h.fake.IPAddr = "3: awg0    inet 10.8.1.0/24 scope global awg0\\  valid_lft forever\n"
+	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> mtu 1420 qdisc fq_codel\n"
+
+	v, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v.RuntimeOK || !v.InterfaceKnown || !v.InterfacePresent || !v.RestartKnown || v.RestartRequired {
+		t.Fatalf("stock config with live MTU = %+v, want known without drift", v)
+	}
+
+	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> mtu 1300 qdisc fq_codel\n"
+	v2, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v2.RestartKnown || v2.RestartRequired {
+		t.Errorf("live MTU change without a configured MTU = %+v, want known and not claimed as drift", v2)
+	}
+}
+
+// TestViewInterfaceAbsenceIsKnownNotUnknown — подтверждённое отсутствие awg0
+// (ErrInterfaceAbsent) отличается от сбоя опроса: чип интерфейса показывает
+// «не обнаружен», а не «нет опроса»; чип рестарта остаётся unknown, потому что
+// сравнивать нечего (контракт §12.1, presentation §5).
+func TestViewInterfaceAbsenceIsKnownNotUnknown(t *testing.T) {
+	h := newHarness(t, nil)
+	key := awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)
+	h.fake.Fail[key] = &awg.CommandError{
+		Command: key,
+		Stderr:  `Device "awg0" does not exist.`,
+		Err:     errors.New("exit status 1"),
+	}
+
+	v, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v.ConfigOK {
+		t.Fatalf("config must stay readable: %+v", v)
+	}
+	if !v.InterfaceKnown || v.InterfacePresent || v.RuntimeOK {
+		t.Errorf("confirmed absence = %+v, want known and not present", v)
+	}
+	if v.RestartKnown || v.RestartRequired {
+		t.Errorf("absence must leave the restart state unknown, not claimed: %+v", v)
+	}
+
+	// Обычный сбой опроса (не канонический stderr) остаётся неизвестным.
+	h.fake.Fail[key] = errors.New("permission denied")
+	v2, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if v2.InterfaceKnown || v2.InterfacePresent {
+		t.Errorf("probe failure = %+v, want unknown interface state", v2)
 	}
 }
 
@@ -1310,4 +1383,113 @@ func TestAfterRestartHookFailureKeepsSettings(t *testing.T) {
 	if !down || !up {
 		t.Errorf("awg-quick down/up calls: down=%v up=%v, want both", down, up)
 	}
+}
+
+// TestSetInterfaceLifecycle pins the lifecycle owner of the interface card:
+// the official awg-quick down/up path, a no-op when the target state is
+// already confirmed, a refusal on an unknown probe, and the operational error
+// class (with its event) when the command fails.
+func TestSetInterfaceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	absent := func(h *harness) {
+		h.fake.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+			&awg.CommandError{
+				Command: "ip -o addr show dev awg0",
+				Stderr:  `Device "awg0" does not exist.`,
+				Err:     errors.New("exit status 1"),
+			}
+	}
+	quickCalls := func(h *harness, verb string) int {
+		n := 0
+		for _, c := range h.fake.Calls {
+			if c.Name == "awg-quick" && len(c.Args) == 2 && c.Args[0] == verb {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("stop a present interface", func(t *testing.T) {
+		h := newHarness(t, nil)
+		if err := h.svc.SetInterface(ctx, InterfaceStop); err != nil {
+			t.Fatalf("SetInterface(stop): %v", err)
+		}
+		if down, up := quickCalls(h, "down"), quickCalls(h, "up"); down != 1 || up != 0 {
+			t.Errorf("awg-quick calls down=%d up=%d, want 1/0", down, up)
+		}
+		for _, c := range h.fake.Calls {
+			joined := c.Name + " " + strings.Join(c.Args, " ")
+			if strings.Contains(joined, "iptables") || strings.Contains(joined, "start.sh") {
+				t.Errorf("interface stop touched the firewall path: %q", joined)
+			}
+		}
+	})
+
+	t.Run("stop an absent interface is a no-op", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		if err := h.svc.SetInterface(ctx, InterfaceStop); err != nil {
+			t.Fatalf("SetInterface(stop): %v", err)
+		}
+		if n := quickCalls(h, "down") + quickCalls(h, "up"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none for an already stopped interface", n)
+		}
+	})
+
+	t.Run("start an absent interface", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		if err := h.svc.SetInterface(ctx, InterfaceStart); err != nil {
+			t.Fatalf("SetInterface(start): %v", err)
+		}
+		if up, down := quickCalls(h, "up"), quickCalls(h, "down"); up != 1 || down != 0 {
+			t.Errorf("awg-quick calls up=%d down=%d, want 1/0", up, down)
+		}
+	})
+
+	t.Run("start a present interface is a no-op", func(t *testing.T) {
+		h := newHarness(t, nil)
+		if err := h.svc.SetInterface(ctx, InterfaceStart); err != nil {
+			t.Fatalf("SetInterface(start): %v", err)
+		}
+		if n := quickCalls(h, "up") + quickCalls(h, "down"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none for an already running interface", n)
+		}
+	})
+
+	t.Run("unknown probe refuses without acting", func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.fake.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+			errors.New("probe unavailable")
+		err := h.svc.SetInterface(ctx, InterfaceStop)
+		if !errors.Is(err, ErrInterfaceStateUnknown) {
+			t.Fatalf("err = %v, want ErrInterfaceStateUnknown", err)
+		}
+		if n := quickCalls(h, "down") + quickCalls(h, "up"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none on an unknown probe", n)
+		}
+	})
+
+	t.Run("failed start is an operational error with its event", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		h.fake.Fail[awgtest.KeyOf("awg-quick", "up", h.confPath)] = errors.New("simulated up failure")
+		err := h.svc.SetInterface(ctx, InterfaceStart)
+		if !errors.Is(err, ErrMutationFailed) {
+			t.Fatalf("err = %v, want ErrMutationFailed", err)
+		}
+		events, lerr := h.st.ListEvents(0)
+		if lerr != nil {
+			t.Fatalf("ListEvents: %v", lerr)
+		}
+		var seen bool
+		for _, ev := range events {
+			if ev.Type == store.EventServerApplyFailed && ev.Detail == "interface_start" {
+				seen = true
+			}
+		}
+		if !seen {
+			t.Error("server_apply_failed/interface_start event missing")
+		}
+	})
 }

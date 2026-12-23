@@ -131,10 +131,18 @@ func buildServerDataWithInit(
 			DisableCookies:         adv.DisableCookies,
 			Errors:                 advErrs,
 		},
-		HPK:       web.ServerHPKForm{Errors: hpkErrs},
-		Init:      web.ServerInitForm{ListenPort: view.InitListenPort, Errors: initErrs},
+		HPK:  web.ServerHPKForm{Errors: hpkErrs},
+		Init: web.ServerInitForm{ListenPort: view.InitListenPort, Errors: initErrs},
+		Interface: web.ServerInterfaceForm{
+			Name:    view.InterfaceName,
+			Address: serverInterfaceAddr(view),
+			Port:    b.ListenPort,
+		},
 		RuntimeOK: view.RuntimeOK,
-		ConfigOK:  view.ConfigOK,
+		// Интерфейс: подтверждённое отсутствие отдельно от сбоя опроса.
+		InterfaceKnown:   view.InterfaceKnown,
+		InterfacePresent: view.InterfacePresent,
+		ConfigOK:         view.ConfigOK,
 		// Вычисляется по снимку действующих настроек, до echo pending-значений
 		// в форме после неудачного POST.
 		ExportEndpointSet: strings.TrimSpace(b.Endpoint) != "",
@@ -336,6 +344,74 @@ func (a *App) handleServerHPK(w http.ResponseWriter, r *http.Request) {
 	}
 	a.setFlash(r, "warning", tText(lang, "flash.hpk_regenerated"))
 	http.Redirect(w, r, "/server", http.StatusSeeOther)
+}
+
+// serverInterfaceAddr — факт адреса для карточки состояния: у присутствующего
+// интерфейса только живой адрес из успешного опроса (пусто — адрес неизвестен,
+// конфиг его не подменяет); у отсутствующего/неизвестного — действующий адрес
+// конфига, пока конфиг есть. Пусто: шаблон факт не рендерит.
+func serverInterfaceAddr(view server.View) string {
+	if view.InterfacePresent {
+		return view.InterfaceAddr
+	}
+	if view.ConfigOK {
+		return view.Basic.Address
+	}
+	return ""
+}
+
+// handleServerInterfaceStop/Start — POST /server/interface/stop|start:
+// остановка и запуск awg0 из карточки состояния сервера. Действие идёт через
+// server.Service.SetInterface под общим confMu (тем же, что у перезапуска и
+// записи конфига): второй механизм блокировки не заводится. Успех — flash +
+// 303 на /server; отказ остаётся видимым в карточке (200).
+func (a *App) handleServerInterfaceStop(w http.ResponseWriter, r *http.Request) {
+	a.handleServerInterface(w, r, server.InterfaceStop)
+}
+
+func (a *App) handleServerInterfaceStart(w http.ResponseWriter, r *http.Request) {
+	a.handleServerInterface(w, r, server.InterfaceStart)
+}
+
+func (a *App) handleServerInterface(w http.ResponseWriter, r *http.Request, action server.InterfaceAction) {
+	lang := a.lang(r)
+	if err := a.server.SetInterface(r.Context(), action); err != nil {
+		a.serverInterfaceError(w, r, err)
+		return
+	}
+	key := "flash.server_interface_stopped"
+	if action == server.InterfaceStart {
+		key = "flash.server_interface_started"
+	}
+	a.setFlash(r, "success", tText(lang, key))
+	http.Redirect(w, r, "/server", http.StatusSeeOther)
+}
+
+// serverInterfaceError — классы отказа действия над интерфейсом: неизвестное
+// состояние опроса → собственное сообщение (действие не выполнено), сбой
+// применения → err.apply_failed (как у прочих мутаций), неожиданное → 500.
+// Ошибка рендерится в карточке состояния, а не теряется в редиректе.
+func (a *App) serverInterfaceError(w http.ResponseWriter, r *http.Request, err error) {
+	lang := a.lang(r)
+	var msg string
+	switch {
+	case errors.Is(err, server.ErrInterfaceStateUnknown):
+		msg = tText(lang, "err.server.interface_unknown")
+	case errors.Is(err, server.ErrMutationFailed):
+		msg = tText(lang, "err.apply_failed")
+	default:
+		a.internalError(w, r, err)
+		return
+	}
+	data, derr := a.serverData(r, nil, nil, nil, nil)
+	if derr != nil {
+		a.internalError(w, r, derr)
+		return
+	}
+	data.Interface.Errors = map[string]string{"_form": msg}
+	if rerr := a.site.RenderPage(w, http.StatusOK, web.PageServer, lang, data); rerr != nil {
+		a.internalError(w, r, rerr)
+	}
 }
 
 // serverMutationError — классы ошибок мутаций настроек (контракт §12, §11.2):

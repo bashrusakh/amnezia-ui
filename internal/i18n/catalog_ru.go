@@ -98,6 +98,8 @@ var catalogRU = map[string]string{
 	"flash.server_initialized":                         "Сервер инициализирован, интерфейс awg0 поднят.",
 	"flash.server_initialized_already":                 "Сервер уже инициализирован, интерфейс awg0 поднят — действий не требуется.",
 	"flash.server_initialized_interface_up":            "Конфигурация сервера уже существует; интерфейс awg0 поднят.",
+	"flash.server_interface_stopped":                   "Интерфейс awg0 остановлен: VPN не принимает подключения, панель работает.",
+	"flash.server_interface_started":                   "Интерфейс awg0 запущен.",
 
 	"err.no_config":           "awg0.conf не найден — сначала инициализируйте сервер на странице «Сервер»; scripts/init-container.sh на хосте — запасной вариант.",
 	"err.init_inconsistent":   "Несогласованное состояние: файлы серверных ключей существуют, но awg0.conf отсутствует. Инициализация отклонена — восстановите ключи и конфиг из резервной копии или исправьте состояние вручную.",
@@ -135,6 +137,7 @@ var catalogRU = map[string]string{
 	"err.server.range":             "Диапазон: a или a-b, значения от 0 до 65535, a ≤ b.",
 	"err.server.toggle":            "Допустимы только значения on и off.",
 	"err.server.cps":               "I1–I5: последовательность тегов вида <b 0x…>, <r N>, <rd N>, <rc N>, <t>; суммарно до 65535 байт.",
+	"err.server.interface_unknown": "Состояние интерфейса awg0 неизвестно: опрос недоступен, действие не выполнено.",
 	"err.hpk_confirm":              "Подтвердите регенерацию: после смены HeaderProtectionKey все выданные клиентские конфиги, QR и ссылки устаревают — клиенты должны переполучить конфигурацию.",
 
 	// Backup/restore (Этап 6, пакет 6.1c, контракт §15): сообщения формы
@@ -152,6 +155,7 @@ var catalogRU = map[string]string{
 	"awg.version":                   "Версия AWG",
 	"awg.uptime":                    "Время работы",
 	"awg.endpoint":                  "Endpoint",
+	"awg.address":                   "Адрес",
 	"awg.port":                      "Порт",
 	"awg.interface":                 "Интерфейс",
 	"dash.health":                   "Состояние VPN",
@@ -402,6 +406,19 @@ var catalogRU = map[string]string{
 	"server.hpk.confirm":         "Да, регенерировать",
 	"server.hpk.manage":          "Управление ключом",
 	"server.hpk.confirm_ack":     "Подтверждаю регенерацию: ранее выданные клиентские конфигурации перестанут действовать.",
+
+	// Карточка состояния сервера: остановка/запуск awg0 (VPN перестаёт
+	// принимать подключения, панель продолжает работать, клиенты сохраняются).
+	"server.iface.title":             "Состояние сервера",
+	"server.iface.running":           "Работает",
+	"server.iface.stopped":           "Остановлен",
+	"server.iface.unknown":           "Неизвестно",
+	"server.iface.unknown_hint":      "Опрос интерфейса недоступен: состояние не определено, действия недоступны.",
+	"server.iface.stop":              "Остановить интерфейс",
+	"server.iface.stop_dialog_title": "Остановить интерфейс awg0?",
+	"server.iface.stop_consequence":  "VPN перестанет принимать подключения; панель продолжит работать. Клиенты останутся сохранены.",
+	"server.iface.stop_confirm":      "Остановить интерфейс",
+	"server.iface.start":             "Запустить интерфейс",
 
 	// P4: полоса готовности (какие изменения безопасны и что мешает экспорту).
 	"server.ready.title":                   "Готовность",

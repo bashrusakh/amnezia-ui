@@ -39,6 +39,26 @@
     });
   }
 
+  // Остановка интерфейса: с JS действие открывает диалог подтверждения, без
+  // JS остаётся нативное раскрытие с тем же видимым последствием и
+  // именованной отправкой (preventDefault не вызывается без showModal).
+  var stopDisclosure = document.getElementById('iface-stop-disclosure');
+  var stopDialog = document.getElementById('iface-stop-dialog');
+  if (stopDisclosure && stopDialog) {
+    var stopSummary = stopDisclosure.querySelector('summary');
+    if (stopSummary) {
+      stopSummary.addEventListener('click', function (ev) {
+        if (typeof stopDialog.showModal !== 'function') return;
+        ev.preventDefault();
+        stopDialog.showModal();
+      });
+    }
+    var stopClose = stopDialog.querySelector('[data-dialog-close]');
+    if (stopClose) {
+      stopClose.addEventListener('click', function () { stopDialog.close(); });
+    }
+  }
+
   // Грязное состояние Address/MTU: блок перезапуска подсвечивается, пока
   // ввод отличается от действующего значения (возврат значения снимает
   // подсветку). Визуальный акцент — не замена серверного предупреждения.

@@ -2,6 +2,7 @@ package awg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -62,24 +63,37 @@ type LinkState struct {
 	OK   bool
 }
 
-// LinkState опрашивает интерфейс r.Iface. Ошибка команд — возвращается
-// вызывающему; содержимое в логи не пишется.
+// LinkState опрашивает интерфейс r.Iface. Подтверждённое отсутствие
+// интерфейса (канонический stderr iproute2) возвращается как
+// ErrInterfaceAbsent: это известное состояние, а не недоступный опрос;
+// прочие сбои команд остаются обычными ошибками.
 func (r *Runtime) LinkState(ctx context.Context) (LinkState, error) {
 	var st LinkState
 
 	addrOut, err := r.runner().Output(ctx, "", "ip", "-o", "addr", "show", "dev", r.Iface)
 	if err != nil {
-		return LinkState{}, fmt.Errorf("ip addr %s: %w", r.Iface, err)
+		return LinkState{}, fmt.Errorf("ip addr %s: %w", r.Iface, classifyLinkProbeError(r.Iface, err))
 	}
 	st.Addr = parseIPAddr(string(addrOut))
 
 	linkOut, err := r.runner().Output(ctx, "", "ip", "-o", "link", "show", "dev", r.Iface)
 	if err != nil {
-		return LinkState{}, fmt.Errorf("ip link %s: %w", r.Iface, err)
+		return LinkState{}, fmt.Errorf("ip link %s: %w", r.Iface, classifyLinkProbeError(r.Iface, err))
 	}
 	st.MTU = parseLinkMTU(string(linkOut))
 	st.OK = true
 	return st, nil
+}
+
+// classifyLinkProbeError maps the canonical iproute2 missing-device messages to
+// ErrInterfaceAbsent; everything else (permission, exec, timeout) stays an
+// ordinary probe failure and is not claimed as absence.
+func classifyLinkProbeError(iface string, err error) error {
+	var cerr *CommandError
+	if errors.As(err, &cerr) && confirmsInterfaceAbsent(cerr.Stderr, iface) {
+		return fmt.Errorf("%w: %w", ErrInterfaceAbsent, err)
+	}
+	return err
 }
 
 // parseIPAddr — первый IPv4-адрес строки `ip -o addr`:

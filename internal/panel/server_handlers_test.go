@@ -118,6 +118,41 @@ func TestServerDataMapsDomainToPage(t *testing.T) {
 	if data.RestartRequired {
 		t.Error("no drift expected on a freshly initialized container")
 	}
+	if !data.InterfaceKnown || !data.InterfacePresent {
+		t.Errorf("interface mapping = known:%v present:%v, want a present interface",
+			data.InterfaceKnown, data.InterfacePresent)
+	}
+	if data.Interface.Name != "awg0" || data.Interface.Port != "55424" {
+		t.Errorf("interface facts = %+v, want name awg0 and port 55424", data.Interface)
+	}
+}
+
+// TestServerInterfaceFactsMapping — адрес карточки состояния: у присутствующего
+// интерфейса только живой факт (конфиг его не подменяет), у отсутствующего или
+// неизвестного — действующий адрес конфига, если конфиг есть.
+func TestServerInterfaceFactsMapping(t *testing.T) {
+	cases := []struct {
+		name string
+		view server.View
+		want string
+	}{
+		{"present-live", server.View{InterfacePresent: true, InterfaceAddr: "10.8.1.1/24", ConfigOK: true,
+			Basic: server.Basic{Address: "10.8.1.0/24"}}, "10.8.1.1/24"},
+		{"present-unreadable", server.View{InterfacePresent: true, ConfigOK: true,
+			Basic: server.Basic{Address: "10.8.1.0/24"}}, ""},
+		{"absent-config", server.View{InterfaceKnown: true, ConfigOK: true,
+			Basic: server.Basic{Address: "10.8.1.0/24"}}, "10.8.1.0/24"},
+		{"unknown-config", server.View{ConfigOK: true,
+			Basic: server.Basic{Address: "10.8.1.0/24"}}, "10.8.1.0/24"},
+		{"absent-no-config", server.View{InterfaceKnown: true}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := serverInterfaceAddr(tc.view); got != tc.want {
+				t.Errorf("serverInterfaceAddr = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
@@ -175,6 +210,38 @@ func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
 				t.Error("failed POST did not echo pending MTU")
 			}
 		})
+	}
+}
+
+// TestServerInterfaceAbsenceMapsToPage — подтверждённое отсутствие awg0 идёт
+// через View → ServerData → страницу как absent («Не обнаружен»), а не как
+// «Нет опроса»; чип рестарта при этом остаётся unknown (сравнивать нечего).
+func TestServerInterfaceAbsenceMapsToPage(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	e.fakeAWG.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+		&awg.CommandError{Command: "ip -o addr show dev awg0", Stderr: `Device "awg0" does not exist.`, Err: errors.New("exit status 1")}
+
+	v := e.view(t)
+	if !v.InterfaceKnown || v.InterfacePresent || v.RestartKnown {
+		t.Fatalf("view = known:%v present:%v restartKnown:%v",
+			v.InterfaceKnown, v.InterfacePresent, v.RestartKnown)
+	}
+	data := buildServerData(web.NewBase(web.PageServer, i18n.LangRU, web.ThemeSystem),
+		i18n.LangRU, "", v, nil, nil, nil, nil)
+	if !data.InterfaceKnown || data.InterfacePresent {
+		t.Fatalf("mapped interface = known:%v present:%v", data.InterfaceKnown, data.InterfacePresent)
+	}
+
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		rec := e.do("GET", "/server", nil, sess, &http.Cookie{Name: CookieLang, Value: lang})
+		body := rec.Body.String()
+		if !strings.Contains(body, i18n.T(lang, "monitoring.iface_absent")) {
+			t.Errorf("%s page does not show the absent interface", lang)
+		}
+		if strings.Contains(body, i18n.T(lang, "monitoring.no_poll")) {
+			t.Errorf("%s page claims no polling for a confirmed absence", lang)
+		}
 	}
 }
 
@@ -1058,4 +1125,155 @@ func bodyContains(body, want string) bool {
 		return true
 	}
 	return strings.Contains(body, strings.ReplaceAll(want, "\"", "&#34;"))
+}
+
+// ifaceCardSegment — разметка карточки состояния сервера в ответе (для
+// привязки ошибки действия именно к карточке, а не к странице целиком).
+func ifaceCardSegment(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `id="server-interface"`)
+	if start < 0 {
+		t.Fatalf("server state card not rendered")
+	}
+	end := strings.Index(body[start:], "</section>")
+	if end < 0 {
+		t.Fatalf("server state card is not closed")
+	}
+	return body[start : start+end]
+}
+
+// markInterfaceAbsent — канонический stderr iproute2: интерфейса нет
+// (подтверждённое отсутствие, а не недоступный опрос).
+func markInterfaceAbsent(e *env) {
+	e.fakeAWG.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+		&awg.CommandError{
+			Command: "ip -o addr show dev awg0",
+			Stderr:  `Device "awg0" does not exist.`,
+			Err:     errors.New("exit status 1"),
+		}
+}
+
+// countQuick — число вызовов awg-quick с указанным глаголом.
+func countQuick(e *env, verb string) int {
+	n := 0
+	for _, c := range e.fakeAWG.Calls {
+		if c.Name == "awg-quick" && len(c.Args) == 2 && c.Args[0] == verb {
+			n++
+		}
+	}
+	return n
+}
+
+// TestServerInterfaceStopPost — остановка awg0: POST → 303 /server + flash,
+// официальный awg-quick down без firewall-части; аноним уходит на логин.
+func TestServerInterfaceStopPost(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	if rec := e.do("POST", "/server/interface/stop", nil); rec.Code != http.StatusSeeOther ||
+		!strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+		t.Errorf("anon POST stop = %d loc %q, want 303 /login", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec := e.do("POST", "/server/interface/stop", nil, sess)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/server" {
+		t.Fatalf("POST stop = %d loc %q, want 303 /server", rec.Code, rec.Header().Get("Location"))
+	}
+	if down, up := countQuick(e, "down"), countQuick(e, "up"); down != 1 || up != 0 {
+		t.Errorf("awg-quick calls down=%d up=%d, want 1/0", down, up)
+	}
+	for _, c := range e.fakeAWG.Calls {
+		joined := c.Name + " " + strings.Join(c.Args, " ")
+		if strings.Contains(joined, "iptables") || strings.Contains(joined, "start.sh") {
+			t.Errorf("interface stop touched the firewall path: %q", joined)
+		}
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_interface_stopped")) {
+		t.Error("flash.server_interface_stopped missing after stop")
+	}
+}
+
+// TestServerInterfaceStartPost — запуск подтверждённо отсутствующего awg0:
+// POST → 303 /server + flash, официальный awg-quick up.
+func TestServerInterfaceStartPost(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	markInterfaceAbsent(e)
+
+	rec := e.do("POST", "/server/interface/start", nil, sess)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/server" {
+		t.Fatalf("POST start = %d loc %q, want 303 /server", rec.Code, rec.Header().Get("Location"))
+	}
+	if up, down := countQuick(e, "up"), countQuick(e, "down"); up != 1 || down != 0 {
+		t.Errorf("awg-quick calls up=%d down=%d, want 1/0", up, down)
+	}
+	body := e.do("GET", "/server", nil, sess).Body.String()
+	if !bodyContains(body, i18n.T(i18n.LangRU, "flash.server_interface_started")) {
+		t.Error("flash.server_interface_started missing after start")
+	}
+}
+
+// TestServerInterfaceStartFailureKeepsErrorOnCard — сбой запуска не
+// прячется в редиректе: 200, переводимая ошибка привязана к карточке,
+// сырые детали не выдаются (§13).
+func TestServerInterfaceStartFailureKeepsErrorOnCard(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	markInterfaceAbsent(e)
+	e.fakeAWG.Fail[awgtest.KeyOf("awg-quick", "up", filepath.Join(e.dataRoot, "awg0.conf"))] =
+		errors.New("simulated up failure")
+
+	rec := e.do("POST", "/server/interface/start", nil, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST start with failing awg-quick up = %d, want 200", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Errorf("failure must not redirect (Location=%q)", loc)
+	}
+	card := ifaceCardSegment(t, rec.Body.String())
+	if !bodyContains(card, i18n.T(i18n.LangRU, "err.apply_failed")) {
+		t.Error("translated apply error is not attached to the card")
+	}
+	if strings.Contains(card, "simulated up failure") {
+		t.Error("raw runner error leaked into the card (§13)")
+	}
+}
+
+// TestServerInterfaceUnknownStateRefused — при недоступном опросе действие не
+// выполняется: 200 с собственным сообщением в карточке, awg-quick не вызван.
+func TestServerInterfaceUnknownStateRefused(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	e.fakeAWG.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+		errors.New("probe unavailable")
+
+	rec := e.do("POST", "/server/interface/stop", nil, sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST stop on unknown probe = %d, want 200", rec.Code)
+	}
+	card := ifaceCardSegment(t, rec.Body.String())
+	if !bodyContains(card, i18n.T(i18n.LangRU, "err.server.interface_unknown")) {
+		t.Error("unknown-state message is not attached to the card")
+	}
+	if n := countQuick(e, "down") + countQuick(e, "up"); n != 0 {
+		t.Errorf("awg-quick calls = %d, want none on an unknown probe", n)
+	}
+}
+
+// TestServerInterfaceGetRejected — маршруты жизненного цикла только POST:
+// GET на них отвечает 405 (семантика mux), интерфейс не трогается.
+func TestServerInterfaceGetRejected(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+
+	for _, path := range []string{"/server/interface/stop", "/server/interface/start"} {
+		rec := e.do("GET", path, nil, sess)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("GET %s = %d, want 405", path, rec.Code)
+		}
+	}
+	if n := countQuick(e, "down") + countQuick(e, "up"); n != 0 {
+		t.Errorf("GET touched the interface: %d awg-quick calls", n)
+	}
 }
