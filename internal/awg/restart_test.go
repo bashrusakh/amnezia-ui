@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -104,6 +106,58 @@ func TestLinkStateParsesIPOutput(t *testing.T) {
 	}
 	if !st.OK || st.Addr != "10.8.1.1/24" || st.MTU != "1400" {
 		t.Errorf("LinkState = %+v", st)
+	}
+}
+
+// TestLinkStateClassifiesConfirmedAbsence — канонический stderr iproute2 об
+// отсутствующем устройстве означает известное состояние (ErrInterfaceAbsent),
+// а не обычный сбой опроса: UI обязан показать «не обнаружен», не «нет опроса»
+// (§5). Оба канонических текста классифицируются одинаково.
+func TestLinkStateClassifiesConfirmedAbsence(t *testing.T) {
+	commands := [][]string{
+		{"ip", "-o", "addr", "show", "dev", DefaultInterface},
+		{"ip", "-o", "link", "show", "dev", DefaultInterface},
+	}
+	for _, cmd := range commands {
+		for _, stderr := range []string{
+			fmt.Sprintf("Device %q does not exist.", DefaultInterface),
+			fmt.Sprintf("ip: can't find device '%s'", DefaultInterface),
+		} {
+			t.Run(strings.Join(cmd, " ")+"/"+stderr, func(t *testing.T) {
+				fake := awgtest.New()
+				fake.Fail[awgtest.KeyOf(cmd[0], cmd[1:]...)] =
+					&CommandError{Command: strings.Join(cmd, " "), Stderr: stderr, Err: errTest}
+				rt := &Runtime{Runner: fake, Iface: DefaultInterface}
+
+				if _, err := rt.LinkState(context.Background()); !errors.Is(err, ErrInterfaceAbsent) {
+					t.Fatalf("err = %v, want ErrInterfaceAbsent", err)
+				}
+			})
+		}
+	}
+}
+
+// TestLinkStateKeepsOrdinaryProbeErrors — права, exec, таймаут и чужой
+// интерфейс не выдаются за подтверждённое отсутствие: состояние остаётся
+// неизвестным, а не «absent».
+func TestLinkStateKeepsOrdinaryProbeErrors(t *testing.T) {
+	cases := map[string]error{
+		"permission":      errors.New("RTNETLINK answers: Operation not permitted"),
+		"exec":            &exec.Error{Name: "ip", Err: exec.ErrNotFound},
+		"timeout":         context.DeadlineExceeded,
+		"other interface": &CommandError{Command: "ip", Stderr: `ip: can't find device 'awg1'`, Err: errTest},
+	}
+	for name, cause := range cases {
+		t.Run(name, func(t *testing.T) {
+			fake := awgtest.New()
+			fake.Fail[awgtest.KeyOf("ip", "-o", "link", "show", "dev", DefaultInterface)] = cause
+			rt := &Runtime{Runner: fake, Iface: DefaultInterface}
+
+			_, err := rt.LinkState(context.Background())
+			if err == nil || errors.Is(err, ErrInterfaceAbsent) {
+				t.Fatalf("err = %v, want an ordinary probe failure", err)
+			}
+		})
 	}
 }
 

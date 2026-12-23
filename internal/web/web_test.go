@@ -239,7 +239,8 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
-		RestartRequired: true, RestartKnown: true, RuntimeOK: true, ConfigOK: true,
+		RestartRequired: true, RestartKnown: true, RuntimeOK: true,
+		InterfaceKnown: true, InterfacePresent: true, ConfigOK: true,
 		ExportEndpointSet: true, HPKSet: true,
 		AWGVersion: "1.0.20261101",
 		Config: "[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = (hidden)\n" +
@@ -5439,6 +5440,7 @@ func TestServerReadinessStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := sampleServer(i18n.LangRU)
 			data.ConfigOK, data.RuntimeOK = tc.config, tc.runtime
+			data.InterfaceKnown, data.InterfacePresent = tc.runtime, tc.runtime
 			data.Basic.Endpoint, data.RestartRequired = tc.endp, tc.restart
 			data.ExportEndpointSet = tc.endp != ""
 			html := renderServerPage(t, i18n.LangRU, data)
@@ -5449,6 +5451,47 @@ func TestServerReadinessStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestServerInterfaceChipStates — чип интерфейса различает состояния §5:
+// доступен (ok), подтверждённо отсутствует (absent) и опрос недоступен
+// (unknown). Отсутствие не выдаётся за «нет опроса» и наоборот; тексты
+// локализованы в обоих языках.
+func TestServerInterfaceChipStates(t *testing.T) {
+	cases := []struct {
+		name    string
+		known   bool
+		present bool
+		class   string
+		text    string
+	}{
+		{"present", true, true, "status-ok", "server.ready.iface_ok"},
+		{"absent", true, false, "status-absent", "monitoring.iface_absent"},
+		{"unknown", false, false, "status-unknown", "monitoring.no_poll"},
+	}
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		for _, tc := range cases {
+			t.Run(lang+"/"+tc.name, func(t *testing.T) {
+				data := sampleServer(lang)
+				data.InterfaceKnown, data.InterfacePresent = tc.known, tc.present
+				html := renderServerPage(t, lang, data)
+
+				want := `<span class="status ` + tc.class + `">` + i18n.T(lang, tc.text) + `</span>`
+				if !strings.Contains(html, want) {
+					t.Errorf("interface chip = %q missing", want)
+				}
+				for _, other := range cases {
+					if other.text == tc.text {
+						continue
+					}
+					bad := `<span class="status ` + other.class + `">` + i18n.T(lang, other.text) + `</span>`
+					if strings.Contains(html, bad) {
+						t.Errorf("interface chip also renders %q", bad)
+					}
+				}
+			})
+		}
 	}
 }
 

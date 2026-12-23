@@ -134,7 +134,10 @@ func buildServerDataWithInit(
 		HPK:       web.ServerHPKForm{Errors: hpkErrs},
 		Init:      web.ServerInitForm{ListenPort: view.InitListenPort, Errors: initErrs},
 		RuntimeOK: view.RuntimeOK,
-		ConfigOK:  view.ConfigOK,
+		// Интерфейс: подтверждённое отсутствие отдельно от сбоя опроса.
+		InterfaceKnown:   view.InterfaceKnown,
+		InterfacePresent: view.InterfacePresent,
+		ConfigOK:         view.ConfigOK,
 		// Вычисляется по снимку действующих настроек, до echo pending-значений
 		// в форме после неудачного POST.
 		ExportEndpointSet: strings.TrimSpace(b.Endpoint) != "",

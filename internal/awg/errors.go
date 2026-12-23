@@ -16,4 +16,9 @@ var (
 	// (создание клиента, экспорт), явно отказывают. UI: err.server_keys_missing
 	// (без имён путей и содержимого, ТЗ §13).
 	ErrServerKeysMissing = errors.New("awg: server key files missing or invalid")
+	// ErrInterfaceAbsent confirms that the interface does not exist (iproute2
+	// reported the canonical missing-device stderr). It is a known state
+	// ("absent"), not an unavailable poll ("unknown"); UI must not show it as
+	// "no polling".
+	ErrInterfaceAbsent = errors.New("awg: interface absent")
 )

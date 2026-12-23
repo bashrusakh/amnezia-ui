@@ -118,6 +118,10 @@ func TestServerDataMapsDomainToPage(t *testing.T) {
 	if data.RestartRequired {
 		t.Error("no drift expected on a freshly initialized container")
 	}
+	if !data.InterfaceKnown || !data.InterfacePresent {
+		t.Errorf("interface mapping = known:%v present:%v, want a present interface",
+			data.InterfaceKnown, data.InterfacePresent)
+	}
 }
 
 func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
@@ -175,6 +179,38 @@ func TestServerRestartKnownFlowsThroughPanelAndFailedPost(t *testing.T) {
 				t.Error("failed POST did not echo pending MTU")
 			}
 		})
+	}
+}
+
+// TestServerInterfaceAbsenceMapsToPage — подтверждённое отсутствие awg0 идёт
+// через View → ServerData → страницу как absent («Не обнаружен»), а не как
+// «Нет опроса»; чип рестарта при этом остаётся unknown (сравнивать нечего).
+func TestServerInterfaceAbsenceMapsToPage(t *testing.T) {
+	e := newEnv(t, map[string]string{"SERVER_ENDPOINT": "vpn.example.test"})
+	sess := e.completeSetup(testUser, testPass)
+	e.fakeAWG.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+		&awg.CommandError{Command: "ip -o addr show dev awg0", Stderr: `Device "awg0" does not exist.`, Err: errors.New("exit status 1")}
+
+	v := e.view(t)
+	if !v.InterfaceKnown || v.InterfacePresent || v.RestartKnown {
+		t.Fatalf("view = known:%v present:%v restartKnown:%v",
+			v.InterfaceKnown, v.InterfacePresent, v.RestartKnown)
+	}
+	data := buildServerData(web.NewBase(web.PageServer, i18n.LangRU, web.ThemeSystem),
+		i18n.LangRU, "", v, nil, nil, nil, nil)
+	if !data.InterfaceKnown || data.InterfacePresent {
+		t.Fatalf("mapped interface = known:%v present:%v", data.InterfaceKnown, data.InterfacePresent)
+	}
+
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		rec := e.do("GET", "/server", nil, sess, &http.Cookie{Name: CookieLang, Value: lang})
+		body := rec.Body.String()
+		if !strings.Contains(body, i18n.T(lang, "monitoring.iface_absent")) {
+			t.Errorf("%s page does not show the absent interface", lang)
+		}
+		if strings.Contains(body, i18n.T(lang, "monitoring.no_poll")) {
+			t.Errorf("%s page claims no polling for a confirmed absence", lang)
+		}
 	}
 }
 

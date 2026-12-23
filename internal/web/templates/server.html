@@ -9,7 +9,7 @@
     </span>
     <span class="server-chip" role="listitem">
       <span class="server-chip-label">{{t "awg.interface"}}</span>
-      <span class="status {{if .RuntimeOK}}status-ok{{else}}status-unknown{{end}}">{{if .RuntimeOK}}{{t "server.ready.iface_ok"}}{{else}}{{t "monitoring.no_poll"}}{{end}}</span>
+      <span class="status {{if .InterfacePresent}}status-ok{{else if .InterfaceKnown}}status-absent{{else}}status-unknown{{end}}">{{if .InterfacePresent}}{{t "server.ready.iface_ok"}}{{else if .InterfaceKnown}}{{t "monitoring.iface_absent"}}{{else}}{{t "monitoring.no_poll"}}{{end}}</span>
     </span>
     <span class="server-chip" role="listitem">
       <span class="server-chip-label">{{t "server.ready.export"}}</span>

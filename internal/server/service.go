@@ -135,11 +135,17 @@ type View struct {
 	// HeaderProtectionKey (ТЗ §5 «просмотр актуальной конфигурации», §13).
 	Config string
 	HPKSet bool
-	// RuntimeOK — опрос `ip` доступен; без него выводы о runtime не делаются
-	// (отсутствие опроса ≠ отсутствие состояния, §3.4).
+	// RuntimeOK — опрос `ip` вернул живые значения (интерфейс присутствует);
+	// без него выводы о runtime не делаются (отсутствие опроса ≠ отсутствие
+	// состояния, §3.4).
 	RuntimeOK bool
+	// InterfaceKnown/InterfacePresent разделяют подтверждённое отсутствие
+	// интерфейса и недоступный опрос: known absent → Present=false, а сбой
+	// опроса → Known=false («нет опроса», не «не обнаружен»).
+	InterfaceKnown   bool
+	InterfacePresent bool
 	// RestartKnown — можно ли подтвердить отсутствие drift: конфиг, probe и
-	// оба сравниваемых значения Address/MTU доступны.
+	// сравниваемые значения Address/MTU доступны.
 	RestartKnown bool
 	// RestartRequired — действующий конфиг и живой интерфейс разошлись по
 	// параметрам класса (б) (Address/MTU): интерфейс требует перезапуска.
@@ -190,9 +196,17 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	}
 	if link, lerr := s.rt.LinkState(ctx); lerr == nil {
 		v.RuntimeOK = true
+		v.InterfaceKnown = true
+		v.InterfacePresent = true
 		v.RestartRequired = linkDrift(basic, link)
-		v.RestartKnown = basic.Address != "" && link.Addr != "" &&
-			basic.MTU != "" && link.MTU != ""
+		// MTU живого интерфейса iproute2 сообщает всегда; MTU конфига
+		// необязателен (awg-quick default не выводится), поэтому отсутствие
+		// MTU в конфиге не делает состояние неизвестным.
+		v.RestartKnown = basic.Address != "" && link.Addr != "" && link.MTU != ""
+	} else if errors.Is(lerr, awg.ErrInterfaceAbsent) {
+		// Интерфейса нет: это известное состояние (absent), а не «нет опроса»;
+		// сравнивать для restart нечего, чип рестарта остаётся unknown.
+		v.InterfaceKnown = true
 	} else {
 		s.log.Warn("link state probe failed",
 			"component", "server", "operation", "view", "result", "warn",

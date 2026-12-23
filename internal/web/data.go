@@ -484,13 +484,17 @@ type ServerHPKForm struct {
 // PrivateKey и HeaderProtectionKey (§13).
 type ServerData struct {
 	Base
-	Basic             ServerBasicForm
-	Advanced          ServerAdvancedForm
-	HPK               ServerHPKForm
-	Init              ServerInitForm
-	RestartRequired   bool
-	RestartKnown      bool
-	RuntimeOK         bool
+	Basic           ServerBasicForm
+	Advanced        ServerAdvancedForm
+	HPK             ServerHPKForm
+	Init            ServerInitForm
+	RestartRequired bool
+	RestartKnown    bool
+	RuntimeOK       bool
+	// InterfaceKnown/InterfacePresent: подтверждённое отсутствие интерфейса
+	// отличается от недоступного опроса («нет опроса»).
+	InterfaceKnown    bool
+	InterfacePresent  bool
 	ConfigOK          bool
 	ExportEndpointSet bool
 	AWGVersion        string

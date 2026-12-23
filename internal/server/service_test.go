@@ -865,6 +865,10 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	if v.RestartRequired {
 		t.Error("no drift expected for matching link state")
 	}
+	// Stock-конфиг без MTU: живой MTU есть → отсутствие drift подтверждаемо.
+	if !v.RestartKnown {
+		t.Errorf("stock config without MTU must be known when the live MTU is available: %+v", v)
+	}
 	if strings.Contains(v.Config, awgtest.Key(11)) || strings.Contains(v.Config, awgtest.Key(12)) {
 		t.Error("secrets leaked into the config view")
 	}
@@ -916,8 +920,11 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	if v4.RuntimeOK || v4.RestartRequired || v4.RestartKnown {
 		t.Errorf("unavailable probe must not claim drift: %+v", v4)
 	}
-	// Успешный probe без одного из сравниваемых полей не подтверждает
-	// отсутствие drift (в частности, конфигурационный MTU может быть optional).
+	if v4.InterfaceKnown || v4.InterfacePresent {
+		t.Errorf("unavailable probe must not claim presence or absence: %+v", v4)
+	}
+	// Успешный probe без live MTU не подтверждает отсутствие drift: MTU живого
+	// интерфейса обязателен (конфигурационный MTU, напротив, необязателен).
 	h.fake.Fail = nil
 	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> qdisc fq_codel\n"
 	v5, err := h.svc.View(context.Background())
@@ -926,6 +933,72 @@ func TestViewMasksSecretsAndDetectsRestartDrift(t *testing.T) {
 	}
 	if !v5.RuntimeOK || v5.RestartKnown {
 		t.Errorf("partial link state must remain unknown: %+v", v5)
+	}
+}
+
+// TestViewStockConfigMTUKnownAndUndetectedDrift — MTU-семантика (контракт
+// §12.1): конфиг без MTU (awgtest.SampleConf) + живой MTU → отсутствие drift
+// подтверждаемо. Задокументированный компромисс: ручное изменение живого MTU
+// при отсутствии MTU в конфиге не детектируется (дефолт awg-quick не
+// выводится), но и ложного «неизвестно» больше нет.
+func TestViewStockConfigMTUKnownAndUndetectedDrift(t *testing.T) {
+	h := newHarness(t, nil) // SampleConf: строки MTU нет
+	h.fake.IPAddr = "3: awg0    inet 10.8.1.0/24 scope global awg0\\  valid_lft forever\n"
+	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> mtu 1420 qdisc fq_codel\n"
+
+	v, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v.RuntimeOK || !v.InterfaceKnown || !v.InterfacePresent || !v.RestartKnown || v.RestartRequired {
+		t.Fatalf("stock config with live MTU = %+v, want known without drift", v)
+	}
+
+	h.fake.IPLink = "3: awg0: <POINTOPOINT,UP> mtu 1300 qdisc fq_codel\n"
+	v2, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v2.RestartKnown || v2.RestartRequired {
+		t.Errorf("live MTU change without a configured MTU = %+v, want known and not claimed as drift", v2)
+	}
+}
+
+// TestViewInterfaceAbsenceIsKnownNotUnknown — подтверждённое отсутствие awg0
+// (ErrInterfaceAbsent) отличается от сбоя опроса: чип интерфейса показывает
+// «не обнаружен», а не «нет опроса»; чип рестарта остаётся unknown, потому что
+// сравнивать нечего (контракт §12.1, presentation §5).
+func TestViewInterfaceAbsenceIsKnownNotUnknown(t *testing.T) {
+	h := newHarness(t, nil)
+	key := awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)
+	h.fake.Fail[key] = &awg.CommandError{
+		Command: key,
+		Stderr:  `Device "awg0" does not exist.`,
+		Err:     errors.New("exit status 1"),
+	}
+
+	v, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if !v.ConfigOK {
+		t.Fatalf("config must stay readable: %+v", v)
+	}
+	if !v.InterfaceKnown || v.InterfacePresent || v.RuntimeOK {
+		t.Errorf("confirmed absence = %+v, want known and not present", v)
+	}
+	if v.RestartKnown || v.RestartRequired {
+		t.Errorf("absence must leave the restart state unknown, not claimed: %+v", v)
+	}
+
+	// Обычный сбой опроса (не канонический stderr) остаётся неизвестным.
+	h.fake.Fail[key] = errors.New("permission denied")
+	v2, err := h.svc.View(context.Background())
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	if v2.InterfaceKnown || v2.InterfacePresent {
+		t.Errorf("probe failure = %+v, want unknown interface state", v2)
 	}
 }
 

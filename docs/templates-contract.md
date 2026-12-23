@@ -226,7 +226,7 @@ web.ServerData{ Base;
                 Advanced web.ServerAdvancedForm; // Advanced AWG 3.x form
                 HPK      web.ServerHPKForm;      // key regeneration form
                 Init     web.ServerInitForm;     // initial server setup form
-                RestartRequired, RestartKnown, RuntimeOK, ConfigOK, ExportEndpointSet, HPKSet bool;
+                RestartRequired, RestartKnown, RuntimeOK, InterfaceKnown, InterfacePresent, ConfigOK, ExportEndpointSet, HPKSet bool;
                 AWGVersion string;               // `awg --version`, empty → "—"
                 Config string }                  // read-only [Interface] view
 
@@ -250,7 +250,7 @@ web.ServerInitForm{ ListenPort string; Errors map[string]string }
 - `Config` — the `[Interface]` section as raw bytes, but with `PrivateKey = (hidden)` and `HeaderProtectionKey = (hidden)` lines (the same mask as `awg show`); `[Peer]` sections are not included in the view.
 - `ConfigOK=false` — `awg0.conf` has not been created yet: the page is still rendered (200) and the initial-setup section (`Init`, rendered exactly when `!ConfigOK` or `Init.Errors` is non-empty) is the sole surface explaining it — the readiness chips, the init hint and the empty diagnostics state. `Basic` field values are empty and GET does **not** inject `err.no_config` into `Basic.Errors["_form"]`; that message appears in `Basic` only after a failed `POST /server/basic` (`ErrNoConfig` class, §12.2). `Init.ListenPort` is prefilled from the baked defaults (`AWG_SERVER_PORT` in `/opt/amnezia/awg-defaults.env`) only when `!ConfigOK`; `Basic` stays empty in that state.
 - **`RestartRequired`** — a confirmed mismatch of `Address`/`MTU` with the live interface or a pending edit of these fields. A pending edit is shown regardless of the runtime probe; confirmed drift requires a successful probe and at least one actual mismatch.
-- **`RestartKnown`** — the absence of drift can be confirmed only when a config exists, the probe succeeded, and the expected and actual `Address` and `MTU` are non-empty. If this basis is absent and the pending edit does not require a restart, the UI shows an unknown state, not "Not needed". An empty MTU in the config remains unknown: its awg-quick default is not inferred here.
+- **`RestartKnown`** — the absence of drift can be confirmed only when a config exists, the probe succeeded, and the configured `Address`, the live `Address` and the live `MTU` are non-empty (`ip` reports the live MTU whenever the interface exists). If this basis is absent and the pending edit does not require a restart, the UI shows an unknown state, not "Not needed". A missing `MTU` in the config does not make the state unknown: MTU drift is compared only when the config sets an MTU, so a manually changed live MTU is not detected while the config has none (its awg-quick default is not inferred here).
 - Domain: `internal/server.Service` — validation BEFORE application, then protocol A7: atomic write of `awg0.conf` → apply (`awg syncconf` or `awg-quick down/up`) → commit store (`settings`: `server.dns`, `server.endpoint`) **as one transaction for the whole batch** (A7 invariant: partial settings writes never happen); a step failure → roll back the file and compensate the runtime + event `server_apply_failed`. Config writes are serialized by a shared `sync.Locker` with the clients domain (read-modify-write of one file, §3.4).
 
 ### 12.2 Routes
