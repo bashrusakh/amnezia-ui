@@ -9,11 +9,9 @@
       <span class="mon-updated-clock" id="mon-updated" data-none="—" data-clock="hms" data-local-hint="{{t "time.local_hint"}}"
             {{if not .GeneratedAt.IsZero}}data-clock-at="{{.GeneratedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{t "time.server_hint"}}"{{end}}>{{clock .GeneratedAt}}</span>
     </span>
-    <a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a>
+    <noscript><a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">{{t "monitoring.refresh"}}</a></noscript>
   </div>
 </header>
-<p class="sr-only" id="live-status" role="status" aria-live="polite"></p>
-<p class="state-note" id="mon-refresh-status" hidden data-in-progress="{{t "monitoring.refresh_in_progress"}}">{{t "monitoring.refresh_pending"}}</p>
 {{template "monitoring-warning" .}}
 {{template "monitoring-now" .}}
 
