@@ -2474,6 +2474,21 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 .diag-details { padding: 8px 12px; }
 .diag-details > summary { font-size: var(--type-sm); }
 
+/* Кнопка остановки интерфейса: общие .disclosure > summary делают её блочным
+   flex-рядом во всю ширину карточки, а шеврон с margin-left:auto уходит на
+   дальний край и уводит подпись влево. Правило ниже возвращает кнопке вид
+   .btn: ширина по содержимому, подпись по центру, шеврон сразу за подписью. */
+.iface-disclosure > summary {
+  display: inline-flex;
+  width: fit-content;
+  justify-content: center;
+  padding: 0 var(--space-2);
+  font-weight: 550;
+}
+.iface-disclosure > summary::after {
+  margin-left: 0;
+}
+
 /* ---------- Monitoring: one top strip, compact chart and table ---------- */
 /* The heading row keeps its refresh control next to the title and the
    generated-at clock (never pinned to the right edge), matching the mockup's

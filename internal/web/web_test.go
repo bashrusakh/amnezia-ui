@@ -7653,6 +7653,59 @@ func TestPanelCSSServerSettings(t *testing.T) {
 	}
 }
 
+// TestPanelCSSServerInterfaceStopButton: the interface stop control is a
+// button inside a disclosure. The shared .disclosure > summary rules turn it
+// into a full-width flex row and push the chevron to the far edge, so the
+// control is scoped back to a content-width button with the chevron right
+// after the label. The shared rules stay untouched for the other disclosures
+// (HPK, diagnostics, traffic, quota, settings).
+func TestPanelCSSServerInterfaceStopButton(t *testing.T) {
+	raw, err := fs.ReadFile(assets, "static/css/panel.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+
+	mustContain(t, "server/iface-stop-button", css, []string{
+		".iface-disclosure > summary {\n  display: inline-flex;\n  width: fit-content;\n  justify-content: center;\n  padding: 0 var(--space-2);\n  font-weight: 550;\n}",
+		".iface-disclosure > summary::after {\n  margin-left: 0;\n}",
+	})
+	// The shared disclosure rules keep the full-width row and the far-edge
+	// chevron for every other disclosure; only .iface-disclosure is narrowed.
+	for _, tc := range []struct {
+		selector string
+		want     []string
+	}{
+		{".disclosure > summary {", []string{"display: flex;", "gap: 8px;", "padding: 4px 0;"}},
+		{".disclosure > summary::after {", []string{"margin-left: auto;", "transform: rotate(45deg);"}},
+	} {
+		at := strings.Index(css, tc.selector)
+		if at < 0 {
+			t.Fatalf("shared disclosure rule %q missing", tc.selector)
+		}
+		block := css[at:]
+		if end := strings.Index(block, "}"); end >= 0 {
+			block = block[:end]
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("shared disclosure rule %q must keep %q", tc.selector, want)
+			}
+		}
+	}
+	// Equal specificity: the scoped rule only wins because it comes later.
+	if scoped, shared := strings.Index(css, ".iface-disclosure > summary {"), strings.Index(css, ".disclosure > summary {"); scoped < 0 || shared < 0 || scoped < shared {
+		t.Error("the scoped .iface-disclosure summary rule must follow the shared .disclosure rule")
+	}
+	// The scoped rule styles this control only: a .btn summary inside the
+	// .iface-disclosure details.
+	card := extractTagBlock(t, renderServerPage(t, i18n.LangRU, sampleServer(i18n.LangRU)), `id="server-interface"`, "</section>")
+	mustContain(t, "server/iface-stop-summary", card, []string{
+		`<details class="iface-disclosure disclosure" id="iface-stop-disclosure">`,
+		`<summary class="iface-action btn btn-sm btn-destructive">`,
+	})
+}
+
 // TestPanelCSSServerChipNarrowBand: at 768–800px the four readiness pills are
 // the widest fixed row in the narrowest tablet content box. Only the
 // pill-internal spacing may shrink there; the §4.1 pill format (1px border,
