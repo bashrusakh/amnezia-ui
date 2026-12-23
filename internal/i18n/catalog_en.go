@@ -97,6 +97,8 @@ var catalogEN = map[string]string{
 	"flash.server_initialized":                         "Server initialized; the awg0 interface is up.",
 	"flash.server_initialized_already":                 "Server was already initialized and the awg0 interface is up — nothing to do.",
 	"flash.server_initialized_interface_up":            "Server configuration already exists; the awg0 interface was brought up.",
+	"flash.server_interface_stopped":                   "The awg0 interface is stopped: the VPN is not accepting connections; the panel keeps running.",
+	"flash.server_interface_started":                   "The awg0 interface is running.",
 
 	"err.no_config":           "awg0.conf not found — initialize the server on the Server page first; scripts/init-container.sh on the host is a fallback.",
 	"err.init_inconsistent":   "Inconsistent state: server key files exist, but awg0.conf does not. Initialization refused — restore the keys and config from a backup or fix the state manually.",
@@ -134,6 +136,7 @@ var catalogEN = map[string]string{
 	"err.server.range":             "Range: a or a-b, values from 0 to 65535, a ≤ b.",
 	"err.server.toggle":            "Only the values on and off are allowed.",
 	"err.server.cps":               "I1–I5: a sequence of tags like <b 0x…>, <r N>, <rd N>, <rc N>, <t>; up to 65535 bytes in total.",
+	"err.server.interface_unknown": "The state of the awg0 interface is unknown: the probe is unavailable, the action was not performed.",
 	"err.hpk_confirm":              "Confirm regeneration: after the HeaderProtectionKey changes, every issued client config, QR code and link becomes invalid — clients must fetch their configuration again.",
 
 	// Backup/restore (Stage 6, package 6.1c, contract §15): restore form
@@ -151,6 +154,7 @@ var catalogEN = map[string]string{
 	"awg.version":                   "AWG version",
 	"awg.uptime":                    "Uptime",
 	"awg.endpoint":                  "Endpoint",
+	"awg.address":                   "Address",
 	"awg.port":                      "Port",
 	"awg.interface":                 "Interface",
 	"dash.health":                   "VPN status",
@@ -401,6 +405,19 @@ var catalogEN = map[string]string{
 	"server.hpk.confirm":         "Yes, regenerate",
 	"server.hpk.manage":          "Manage key",
 	"server.hpk.confirm_ack":     "I confirm regeneration: previously issued client configurations will stop working.",
+
+	// Server state card: stop/start awg0 (the VPN stops accepting connections,
+	// the panel keeps running, clients are kept).
+	"server.iface.title":             "Server state",
+	"server.iface.running":           "Running",
+	"server.iface.stopped":           "Stopped",
+	"server.iface.unknown":           "Unknown",
+	"server.iface.unknown_hint":      "The interface probe is unavailable: the state is undetermined and actions are unavailable.",
+	"server.iface.stop":              "Stop interface",
+	"server.iface.stop_dialog_title": "Stop the awg0 interface?",
+	"server.iface.stop_consequence":  "The VPN will stop accepting connections; the panel keeps running. Clients are kept.",
+	"server.iface.stop_confirm":      "Stop interface",
+	"server.iface.start":             "Start interface",
 
 	// P4: readiness strip (what is export-ready and which changes are safe).
 	"server.ready.title":                   "Readiness",

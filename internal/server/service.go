@@ -144,6 +144,11 @@ type View struct {
 	// опроса → Known=false («нет опроса», не «не обнаружен»).
 	InterfaceKnown   bool
 	InterfacePresent bool
+	// InterfaceName — имя управляемого интерфейса (awg0), известное всегда;
+	// InterfaceAddr — живой IPv4-адрес из успешного опроса (пусто, когда
+	// опрос не дал адреса: интерфейс отсутствует, недоступен или без IPv4).
+	InterfaceName string
+	InterfaceAddr string
 	// RestartKnown — можно ли подтвердить отсутствие drift: конфиг, probe и
 	// сравниваемые значения Address/MTU доступны.
 	RestartKnown bool
@@ -164,6 +169,7 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	s.confMu.Lock()
 	defer s.confMu.Unlock()
 
+	v := View{InterfaceName: s.rt.Iface}
 	conf, params, err := s.loadConf()
 	if err != nil {
 		if errors.Is(err, ErrNoConfig) {
@@ -171,7 +177,6 @@ func (s *Service) View(ctx context.Context) (View, error) {
 			// остаётся пустым. Сбой чтения baked-дефолтов не превращает
 			// страницу в 500: поле остаётся пустым, а сама инициализация
 			// откажет типизированно при попытке.
-			v := View{ConfigOK: false}
 			if port, derr := s.defaultListenPort(); derr != nil {
 				s.log.Warn("init defaults unavailable for listen port prefill",
 					"component", "server", "operation", "view", "result", "warn",
@@ -187,17 +192,16 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{
-		Basic:    basic,
-		Advanced: advancedFrom(params),
-		ConfigOK: true,
-		Config:   conf.RedactedInterface(),
-		HPKSet:   strings.TrimSpace(params["HeaderProtectionKey"]) != "",
-	}
+	v.Basic = basic
+	v.Advanced = advancedFrom(params)
+	v.ConfigOK = true
+	v.Config = conf.RedactedInterface()
+	v.HPKSet = strings.TrimSpace(params["HeaderProtectionKey"]) != ""
 	if link, lerr := s.rt.LinkState(ctx); lerr == nil {
 		v.RuntimeOK = true
 		v.InterfaceKnown = true
 		v.InterfacePresent = true
+		v.InterfaceAddr = link.Addr
 		v.RestartRequired = linkDrift(basic, link)
 		// MTU живого интерфейса iproute2 сообщает всегда; MTU конфига
 		// необязателен (awg-quick default не выводится), поэтому отсутствие

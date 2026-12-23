@@ -239,6 +239,7 @@ func sampleServer(lang string) ServerData {
 			RandomTrailers: "off", DisableCookies: "off",
 			RekeyAfterTime: "0", KeepaliveTimeout: "120",
 		},
+		Interface:       ServerInterfaceForm{Name: "awg0", Address: "10.8.1.1/24", Port: "55424"},
 		RestartRequired: true, RestartKnown: true, RuntimeOK: true,
 		InterfaceKnown: true, InterfacePresent: true, ConfigOK: true,
 		ExportEndpointSet: true, HPKSet: true,
@@ -5338,9 +5339,10 @@ func TestServerMutationFormsArePost(t *testing.T) {
 
 	actions := map[string]int{}
 	tags := formTagRe.FindAllString(html, -1)
-	// 4 формы страницы + logout в layout (base.html).
-	if len(tags) != 5 {
-		t.Fatalf("forms rendered = %d, want 5 (basic, advanced, hpk, dialog close, logout)", len(tags))
+	// 5 форм страницы (basic, advanced, hpk, interface stop, dialog close) +
+	// logout в layout (base.html).
+	if len(tags) != 6 {
+		t.Fatalf("forms rendered = %d, want 6 (basic, advanced, hpk, interface stop, dialog close, logout)", len(tags))
 	}
 	for _, tag := range tags {
 		if strings.Contains(tag, `method="dialog"`) {
@@ -5356,12 +5358,12 @@ func TestServerMutationFormsArePost(t *testing.T) {
 			actions[m[1]]++
 		}
 	}
-	for _, want := range []string{"/server/basic", "/server/advanced", "/server/hpk"} {
+	for _, want := range []string{"/server/basic", "/server/advanced", "/server/hpk", "/server/interface/stop"} {
 		if actions[want] != 1 {
 			t.Errorf("form action %s rendered %d times, want 1", want, actions[want])
 		}
 	}
-	if len(actions) != 3 {
+	if len(actions) != 4 {
 		t.Errorf("unexpected form actions: %v", actions)
 	}
 	if strings.Contains(html, `method="get"`) {
@@ -8324,5 +8326,106 @@ func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
 	}
 	if strings.Contains(monoRule, "input-numeric") {
 		t.Error(".input-numeric must not join the mono selector")
+	}
+}
+
+// TestServerInterfaceCardStates pins the server state card (§6.3): the state
+// text follows the probe truthfully (present / confirmed absent / unknown),
+// the facts sit beside it, exactly one action follows the state and an unknown
+// probe offers none. Both languages.
+func TestServerInterfaceCardStates(t *testing.T) {
+	for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
+		t.Run(lang+"/present", func(t *testing.T) {
+			html := renderServerPage(t, lang, sampleServer(lang))
+			card := extractTagBlock(t, html, `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-present/"+lang, card, []string{
+				i18n.T(lang, "server.iface.title"),
+				`<span class="status status-ok">` + i18n.T(lang, "server.iface.running") + `</span>`,
+				`<dt>` + i18n.T(lang, "awg.interface") + `</dt>`,
+				`<dd class="mono">awg0</dd>`,
+				`<dt>` + i18n.T(lang, "awg.address") + `</dt>`,
+				`<dd class="mono">10.8.1.1/24</dd>`,
+				`<dt>` + i18n.T(lang, "awg.port") + `</dt>`,
+				`<dd class="mono">55424</dd>`,
+				`action="/server/interface/stop"`,
+				`id="iface-stop-dialog"`,
+				i18n.T(lang, "server.iface.stop_dialog_title"),
+				i18n.T(lang, "server.iface.stop_consequence"),
+			})
+			if strings.Contains(card, `action="/server/interface/start"`) {
+				t.Error("a present interface must not offer start")
+			}
+			if strings.Contains(card, i18n.T(lang, "server.iface.stopped")) {
+				t.Error("a present interface is not reported as stopped")
+			}
+			if n := strings.Count(card, i18n.T(lang, "server.iface.stop_consequence")); n < 2 {
+				t.Errorf("consequence rendered %d times, want the disclosure and the dialog", n)
+			}
+		})
+
+		t.Run(lang+"/absent", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.InterfaceKnown, data.InterfacePresent = true, false
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-absent/"+lang, card, []string{
+				`<span class="status status-absent">` + i18n.T(lang, "server.iface.stopped") + `</span>`,
+				`action="/server/interface/start"`,
+				i18n.T(lang, "server.iface.start"),
+			})
+			for _, bad := range []string{
+				`action="/server/interface/stop"`,
+				`id="iface-stop-dialog"`,
+				i18n.T(lang, "server.iface.running"),
+			} {
+				if strings.Contains(card, bad) {
+					t.Errorf("confirmed absence must not render %q", bad)
+				}
+			}
+		})
+
+		t.Run(lang+"/unknown", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.InterfaceKnown, data.InterfacePresent = false, false
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			mustContain(t, "server/iface-unknown/"+lang, card, []string{
+				`<span class="status status-unknown">` + i18n.T(lang, "server.iface.unknown") + `</span>`,
+				i18n.T(lang, "server.iface.unknown_hint"),
+			})
+			for _, bad := range []string{
+				`action="/server/interface/`,
+				i18n.T(lang, "server.iface.running"),
+				i18n.T(lang, "server.iface.stopped"),
+			} {
+				if strings.Contains(card, bad) {
+					t.Errorf("unknown probe must not render %q", bad)
+				}
+			}
+		})
+
+		t.Run(lang+"/facts-when-known", func(t *testing.T) {
+			data := sampleServer(lang)
+			data.Interface.Address, data.Interface.Port = "", ""
+			card := extractTagBlock(t, renderServerPage(t, lang, data), `id="server-interface"`, "</section>")
+			if strings.Contains(card, i18n.T(lang, "awg.address")) ||
+				strings.Contains(card, i18n.T(lang, "awg.port")) {
+				t.Error("unknown address/port facts must not be rendered")
+			}
+			if !strings.Contains(card, `<dd class="mono">awg0</dd>`) {
+				t.Error("the interface name is always known")
+			}
+		})
+
+		t.Run(lang+"/no-js", func(t *testing.T) {
+			card := extractTagBlock(t, renderServerPage(t, lang, sampleServer(lang)), `id="server-interface"`, "</section>")
+			// Без JS: раскрытие с тем же видимым последствием и именованной
+			// отправкой в общую форму; диалог — усиление, не единственный путь.
+			mustContain(t, "server/iface-no-js/"+lang, card, []string{
+				`<details class="iface-disclosure disclosure" id="iface-stop-disclosure">`,
+				i18n.T(lang, "server.iface.stop_consequence"),
+				`<form id="iface-stop-form" method="post" action="/server/interface/stop"`,
+				`<noscript><button class="btn btn-sm btn-destructive" type="submit" form="iface-stop-form">` +
+					i18n.T(lang, "server.iface.stop_confirm") + `</button></noscript>`,
+			})
+		})
 	}
 }

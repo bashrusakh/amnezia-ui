@@ -253,6 +253,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("POST /server/basic", a.page(a.handleServerBasic, true))
 	mux.Handle("POST /server/advanced", a.page(a.handleServerAdvanced, true))
 	mux.Handle("POST /server/hpk", a.page(a.handleServerHPK, true))
+	// Жизненный цикл интерфейса из карточки состояния: только POST, под общим
+	// confMu домена (тот же, что у перезапуска).
+	mux.Handle("POST /server/interface/stop", a.page(a.handleServerInterfaceStop, true))
+	mux.Handle("POST /server/interface/start", a.page(a.handleServerInterfaceStart, true))
 
 	// Ограничения и мониторинг (Этап 5, контракт §13/§14): мутации — только
 	// POST, данные Monitoring — GET (только чтение, polling-совместимо).

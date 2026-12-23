@@ -25,6 +25,44 @@
 {{if and .ConfigOK (not .ExportEndpointSet)}}  <a class="btn btn-ghost btn-sm" href="#endpoint-field" aria-label="{{t "server.ready.export_fix_aria"}}">{{t "server.ready.export_fix"}}</a>
 {{end}}</header>
 
+<section class="card server-interface" id="server-interface" aria-labelledby="server-interface-title">
+  <h2 class="card-title" id="server-interface-title">{{t "server.iface.title"}}</h2>
+  <div class="server-interface-body">
+    <p class="server-interface-state">
+      <span class="status {{if .InterfacePresent}}status-ok{{else if .InterfaceKnown}}status-absent{{else}}status-unknown{{end}}">{{if .InterfacePresent}}{{t "server.iface.running"}}{{else if .InterfaceKnown}}{{t "server.iface.stopped"}}{{else}}{{t "server.iface.unknown"}}{{end}}</span>
+    </p>
+    <dl class="kv server-interface-facts">
+      <dt>{{t "awg.interface"}}</dt>
+      <dd class="mono">{{.Interface.Name}}</dd>
+      {{if .Interface.Address}}<dt>{{t "awg.address"}}</dt>
+      <dd class="mono">{{.Interface.Address}}</dd>{{end}}
+      {{if .Interface.Port}}<dt>{{t "awg.port"}}</dt>
+      <dd class="mono">{{.Interface.Port}}</dd>{{end}}
+    </dl>
+  </div>
+  {{with fieldError .Interface.Errors "_form"}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+{{if .InterfacePresent}}  <form id="iface-stop-form" method="post" action="/server/interface/stop" data-submit-pending="{{t "action.pending"}}"></form>
+  <details class="iface-disclosure disclosure" id="iface-stop-disclosure">
+    <summary class="iface-action btn btn-sm btn-destructive">{{t "server.iface.stop"}}</summary>
+    <p class="field-hint">{{t "server.iface.stop_consequence"}}</p>
+    <noscript><button class="btn btn-sm btn-destructive" type="submit" form="iface-stop-form">{{t "server.iface.stop_confirm"}}</button></noscript>
+  </details>
+  <dialog class="modal iface-stop-dialog" id="iface-stop-dialog" aria-labelledby="iface-stop-dialog-title">
+    <h2 class="card-title" id="iface-stop-dialog-title">{{t "server.iface.stop_dialog_title"}}</h2>
+    <p class="callout">{{t "server.iface.stop_consequence"}}</p>
+    <div class="dialog-actions">
+      <button class="btn btn-destructive" type="submit" form="iface-stop-form">{{t "server.iface.stop_confirm"}}</button>
+      <button class="btn" type="button" data-dialog-close>{{t "action.cancel"}}</button>
+    </div>
+  </dialog>
+{{else if .InterfaceKnown}}  <form class="form" method="post" action="/server/interface/start" data-submit-pending="{{t "action.pending"}}">
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">{{t "server.iface.start"}}</button>
+    </div>
+  </form>
+{{else}}  <p class="field-hint">{{t "server.iface.unknown_hint"}}</p>
+{{end}}</section>
+
 {{if or (not .ConfigOK) .Init.Errors}}
 <section class="card server-init" id="server-init" aria-labelledby="server-init-title">
   <h2 class="card-title" id="server-init-title">{{t "server.init.title"}}</h2>

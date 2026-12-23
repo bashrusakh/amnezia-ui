@@ -1384,3 +1384,112 @@ func TestAfterRestartHookFailureKeepsSettings(t *testing.T) {
 		t.Errorf("awg-quick down/up calls: down=%v up=%v, want both", down, up)
 	}
 }
+
+// TestSetInterfaceLifecycle pins the lifecycle owner of the interface card:
+// the official awg-quick down/up path, a no-op when the target state is
+// already confirmed, a refusal on an unknown probe, and the operational error
+// class (with its event) when the command fails.
+func TestSetInterfaceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	absent := func(h *harness) {
+		h.fake.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+			&awg.CommandError{
+				Command: "ip -o addr show dev awg0",
+				Stderr:  `Device "awg0" does not exist.`,
+				Err:     errors.New("exit status 1"),
+			}
+	}
+	quickCalls := func(h *harness, verb string) int {
+		n := 0
+		for _, c := range h.fake.Calls {
+			if c.Name == "awg-quick" && len(c.Args) == 2 && c.Args[0] == verb {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("stop a present interface", func(t *testing.T) {
+		h := newHarness(t, nil)
+		if err := h.svc.SetInterface(ctx, InterfaceStop); err != nil {
+			t.Fatalf("SetInterface(stop): %v", err)
+		}
+		if down, up := quickCalls(h, "down"), quickCalls(h, "up"); down != 1 || up != 0 {
+			t.Errorf("awg-quick calls down=%d up=%d, want 1/0", down, up)
+		}
+		for _, c := range h.fake.Calls {
+			joined := c.Name + " " + strings.Join(c.Args, " ")
+			if strings.Contains(joined, "iptables") || strings.Contains(joined, "start.sh") {
+				t.Errorf("interface stop touched the firewall path: %q", joined)
+			}
+		}
+	})
+
+	t.Run("stop an absent interface is a no-op", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		if err := h.svc.SetInterface(ctx, InterfaceStop); err != nil {
+			t.Fatalf("SetInterface(stop): %v", err)
+		}
+		if n := quickCalls(h, "down") + quickCalls(h, "up"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none for an already stopped interface", n)
+		}
+	})
+
+	t.Run("start an absent interface", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		if err := h.svc.SetInterface(ctx, InterfaceStart); err != nil {
+			t.Fatalf("SetInterface(start): %v", err)
+		}
+		if up, down := quickCalls(h, "up"), quickCalls(h, "down"); up != 1 || down != 0 {
+			t.Errorf("awg-quick calls up=%d down=%d, want 1/0", up, down)
+		}
+	})
+
+	t.Run("start a present interface is a no-op", func(t *testing.T) {
+		h := newHarness(t, nil)
+		if err := h.svc.SetInterface(ctx, InterfaceStart); err != nil {
+			t.Fatalf("SetInterface(start): %v", err)
+		}
+		if n := quickCalls(h, "up") + quickCalls(h, "down"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none for an already running interface", n)
+		}
+	})
+
+	t.Run("unknown probe refuses without acting", func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.fake.Fail[awgtest.KeyOf("ip", "-o", "addr", "show", "dev", awg.DefaultInterface)] =
+			errors.New("probe unavailable")
+		err := h.svc.SetInterface(ctx, InterfaceStop)
+		if !errors.Is(err, ErrInterfaceStateUnknown) {
+			t.Fatalf("err = %v, want ErrInterfaceStateUnknown", err)
+		}
+		if n := quickCalls(h, "down") + quickCalls(h, "up"); n != 0 {
+			t.Errorf("awg-quick calls = %d, want none on an unknown probe", n)
+		}
+	})
+
+	t.Run("failed start is an operational error with its event", func(t *testing.T) {
+		h := newHarness(t, nil)
+		absent(h)
+		h.fake.Fail[awgtest.KeyOf("awg-quick", "up", h.confPath)] = errors.New("simulated up failure")
+		err := h.svc.SetInterface(ctx, InterfaceStart)
+		if !errors.Is(err, ErrMutationFailed) {
+			t.Fatalf("err = %v, want ErrMutationFailed", err)
+		}
+		events, lerr := h.st.ListEvents(0)
+		if lerr != nil {
+			t.Fatalf("ListEvents: %v", lerr)
+		}
+		var seen bool
+		for _, ev := range events {
+			if ev.Type == store.EventServerApplyFailed && ev.Detail == "interface_start" {
+				seen = true
+			}
+		}
+		if !seen {
+			t.Error("server_apply_failed/interface_start event missing")
+		}
+	})
+}
