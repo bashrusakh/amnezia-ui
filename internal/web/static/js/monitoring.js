@@ -3,7 +3,7 @@
    2) draw the short history as an SVG chart with real timestamps, axes and
       speed units.
    The server-rendered page remains readable without JS. On polling failure the
-   last values stay in place and only freshness changes. The response is rendered
+   last values and the header update clock stay in place. The response is rendered
    by html/template; only its fixed live-section IDs are replaced, with no
    unchecked HTML assignment. */
 (function () {
@@ -12,14 +12,6 @@
   var chart = document.getElementById('mon-chart');
   var updated = document.getElementById('mon-updated');
   if (!chart || !updated) return;
-
-  var freshness = document.getElementById('mon-freshness');
-  var freshnessStatus = document.getElementById('mon-freshness-status');
-  var freshnessLabel = document.getElementById('mon-freshness-label');
-  var ageEl = document.getElementById('mon-age');
-  var refresh = document.getElementById('mon-refresh');
-  var refreshStatus = document.getElementById('mon-refresh-status');
-  var refreshPendingText = refreshStatus ? refreshStatus.textContent : '';
 
   var rangeEl = document.getElementById('mon-range');
   var chartMsg = document.getElementById('mon-chart-msg');
@@ -32,7 +24,6 @@
   // Shared clock labeler (clock.js); the server text stays when it is absent.
   var clock = window.PanelClock || null;
   var lastSuccess = null;
-  var freshnessState = 'offline';
   var lastAcceptedRequestId = 0;
   var lastHistory = [];
   var lastInterval = parseInt(chart.getAttribute('data-interval'), 10) || 10;
@@ -45,19 +36,9 @@
   var requestTimeoutMs = 45000;
   var resizeTimer = null;
 
-  // Без перезаписи идентичного текста: role="status"-метка свежести
-  // не объявляется заново на каждом цикле опроса.
+  // Без перезаписи идентичного текста: часы не дёргаются на каждом цикле опроса.
   function set(node, text) { if (node && node.textContent !== text) node.textContent = text; }
   function p2(n) { return (n < 10 ? '0' : '') + n; }
-
-  // #live-status is the page's only polite live region; reset first so an
-  // identical repeated message is announced again.
-  function announce(msg) {
-    var live = document.getElementById('live-status');
-    if (!live) return;
-    live.textContent = '';
-    if (msg) live.textContent = msg;
-  }
 
   /* ---------- formats (mirror humanBytes/humanSpeed/humanUptime) ---------- */
 
@@ -121,43 +102,13 @@
     return tpl.replace('%s', a).replace('%s', b);
   }
 
-  /* ---------- freshness ---------- */
+  /* ---------- header update clock ---------- */
 
-  function ageText(ts) {
-    var sec = Math.max(0, Math.floor((Date.now() - ts.getTime()) / 1000));
-    if (sec < 60) {
-      return (freshness.getAttribute('data-ago-seconds') || '%s').replace('%s', sec);
-    }
-    var min = Math.floor(sec / 60);
-    if (min < 60) {
-      return (freshness.getAttribute('data-ago-minutes') || '%s').replace('%s', min);
-    }
-    return (freshness.getAttribute('data-ago-hours') || '%s').replace('%s', Math.floor(min / 60));
-  }
-
-  function setFreshness(state, ts) {
-    if (!freshness) return;
-    freshnessState = state;
-    var text = state === 'stale' ? freshness.getAttribute('data-stale')
-      : state === 'offline' ? freshness.getAttribute('data-offline')
-      : freshness.getAttribute('data-updated');
-    set(freshnessLabel, text || '');
+  // The header clock is the page's single freshness indicator: it keeps the
+  // time of the last accepted snapshot in the browser zone with its offset.
+  function setUpdated(ts) {
+    if (!updated) return;
     set(updated, ts ? fmtClock(ts) : none);
-    if (ageEl) {
-      if (ts) {
-        ageEl.hidden = false;
-        ageEl.textContent = ageText(ts);
-      } else {
-        ageEl.hidden = true;
-        ageEl.textContent = '';
-      }
-    }
-    if (freshnessStatus) {
-      freshnessStatus.className = 'status status-' +
-        (state === 'stale' ? 'stale' : state === 'offline' ? 'unknown' : 'ok');
-    }
-    freshness.classList.toggle('is-stale', state === 'stale');
-    freshness.classList.toggle('is-offline', state === 'offline');
   }
 
   /* ---------- history chart ---------- */
@@ -409,12 +360,6 @@
     }
     if (window.scrollTo) window.scrollTo(scrollX, scrollY);
 
-    freshness = document.getElementById('mon-freshness');
-    freshnessStatus = document.getElementById('mon-freshness-status');
-    freshnessLabel = document.getElementById('mon-freshness-label');
-    ageEl = document.getElementById('mon-age');
-    updated = document.getElementById('mon-updated');
-    none = updated && updated.getAttribute('data-none') || none;
     var now = document.getElementById('mon-now');
     if (clock && now) clock.localize(now);
   }
@@ -424,7 +369,7 @@
   function update(fragment) {
     replaceLive(fragment);
     lastSuccess = fragment.ts;
-    setFreshness('fresh', fragment.ts);
+    setUpdated(fragment.ts);
     updateHistory(fragment.points, fragment.interval);
   }
 
@@ -442,17 +387,12 @@
       request.released = true;
       if (request.timer !== null) clearTimeout(request.timer);
       delete activeRequests[id];
-      if (refreshStatus && Object.keys(activeRequests).length === 0) refreshStatus.hidden = true;
     }
 
     request.timer = setTimeout(function () {
       request.timedOut = true;
       if (controller) controller.abort();
       else if (xhr) xhr.abort();
-      if (id >= lastAcceptedRequestId &&
-          (!lastSuccess || Date.now() - lastSuccess.getTime() >= requestTimeoutMs)) {
-        setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
-      }
     }, requestTimeoutMs);
 
     var options = { credentials: 'same-origin', cache: 'no-store' };
@@ -488,9 +428,6 @@
           fragment = readFragment(source);
         } catch (_) {
           release();
-          if (id >= lastAcceptedRequestId) {
-            setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
-          }
           return;
         }
         release();
@@ -503,44 +440,12 @@
           return;
         }
         if (responseTs) lastAcceptedRequestId = id;
-        try { update(fragment); } catch (_) {
-          setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
-        }
+        update(fragment);
       })
       .catch(function () {
         if (request.released) return;
         release();
-        if (id >= lastAcceptedRequestId) {
-          setFreshness(lastSuccess ? 'stale' : 'offline', lastSuccess);
-        }
       });
-  }
-
-  function initFreshness() {
-    var ts = parseTs(freshness && freshness.getAttribute('data-generated-at'));
-    if (ts) {
-      lastSuccess = ts;
-      setFreshness('fresh', ts);
-    } else {
-      setFreshness('offline', null);
-    }
-  }
-
-  if (refresh) {
-    refresh.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      if (refreshStatus) {
-        // At the in-flight cap no new request starts: say so instead of
-        // implying a fresh refresh is running. The note stays visible
-        // until the in-flight requests drain (see release()).
-        var atCap = Object.keys(activeRequests).length >= maxActiveRequests;
-        var inProgress = atCap ? refreshStatus.getAttribute('data-in-progress') : null;
-        refreshStatus.textContent = inProgress || refreshPendingText;
-        refreshStatus.hidden = false;
-        announce(refreshStatus.textContent);
-      }
-      fetchData();
-    });
   }
 
   if (window.addEventListener) {
@@ -550,21 +455,9 @@
     });
   }
 
-  initFreshness();
-
   var sec = parseInt(chart.getAttribute('data-interval'), 10) || 10;
   var every = Math.min(Math.max(sec, 5), 15) * 1000;
 
   fetchData();
   setInterval(fetchData, every);
-  // A hung request must not keep an old snapshot marked fresh. Preserve
-  // explicit failure states until a successful snapshot is accepted.
-  setInterval(function () {
-    if (!lastSuccess) return;
-    if (freshnessState === 'fresh' && Date.now() - lastSuccess.getTime() >= 2 * every) {
-      setFreshness('stale', lastSuccess);
-    } else if (ageEl) {
-      set(ageEl, ageText(lastSuccess));
-    }
-  }, 1000);
 })();

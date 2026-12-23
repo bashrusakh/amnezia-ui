@@ -447,7 +447,8 @@ func TestPagesRender(t *testing.T) {
 			i18n.T(i18n.LangRU, "monitoring.online"),
 			`src="/static/js/monitoring.js"`, `data-mon-row`,
 			"10.8.1.5", "Клиенты", "Клиент", "Последнее рукопожатие", "Трафик",
-			`class="mon-strip"`, "онлайн", "Отключён", `id="mon-refresh"`, `href="/monitoring"`,
+			`class="mon-strip"`, "онлайн", "Отключён",
+			`<noscript><a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">` + i18n.T(i18n.LangRU, "monitoring.refresh") + `</a></noscript>`,
 			`href="/clients#manage-0123456789abcdef"`, `id="mon-client-0123456789abcdef"`, `class="chart-details"`,
 		}},
 		{PageSettings, func(lang string) any {
@@ -2842,9 +2843,9 @@ class AC {
   constructor() { const listeners = []; this.signal = {addEventListener: (_, fn) => listeners.push(fn)}; this.listeners = listeners; }
   abort() { this.listeners.forEach(fn => fn()); }
 }
-const fresh = {attrs: {'data-generated-at': '', 'data-stale': 'stale', 'data-offline': 'offline', 'data-updated': 'updated'},
-  classList: {toggle() {}}, getAttribute(k) { return this.attrs[k] || null; }};
-const label = {textContent: ''}, updated = {textContent: '', getAttribute() { return '—'; }};
+let updatedWrites = 0;
+const updated = {_text: '', get textContent() { return this._text; },
+  set textContent(v) { updatedWrites++; this._text = v; }, getAttribute() { return '—'; }};
 const chart = {clientWidth: 320, children: [], attrs: {},
   getAttribute(k) { return k === 'data-interval' ? '10' : 'empty'; },
   querySelector(k) { return k === 'svg' ? this.children[0] || null : null; },
@@ -2853,10 +2854,8 @@ const chart = {clientWidth: 320, children: [], attrs: {},
 const warning = {hidden: true, textContent: '', getAttribute() { return 'runtime off'; },
   replaceWith(replacement) { nodes['mon-runtime-warning'] = replacement; }};
 const online = {textContent: '', getAttribute(k) { return k === 'data-no-poll' ? 'no poll' : null; }};
-const button = {addEventListener(_, fn) { this.click = fn; }};
-const nodes = {'mon-chart': chart, 'mon-updated': updated, 'mon-freshness': fresh,
-  'mon-freshness-label': label, 'mon-freshness-status': {}, 'mon-age': {hidden: true},
-  'mon-runtime-warning': warning, 'mon-online': online, 'mon-refresh': button};
+const nodes = {'mon-chart': chart, 'mon-updated': updated,
+  'mon-runtime-warning': warning, 'mon-online': online};
 function liveNode(id, data, existingRegion) {
   const region = id === 'mon-clients-panel' ? (existingRegion || {
     classList: {contains(k) { return k === 'mon-table-wrap'; }},
@@ -2949,7 +2948,7 @@ function fetch(path, options) {
 const windowState = {scrollX: 7, scrollY: 11, addEventListener(event, fn) { if (event === 'resize') this.resize = fn; },
   scrollTo(x, y) { this.lastScroll = [x, y]; }};
 new Function('document','window','fetch','setInterval','AbortController','setTimeout','clearTimeout','XMLHttpRequest',src)(
-  document, windowState, fetch, (fn, ms) => {if (ms !== 1000) {tick = fn; intervalMs = ms;}},
+  document, windowState, fetch, (fn, ms) => { tick = fn; intervalMs = ms; },
   abort ? AC : undefined, global.setTimeout, global.clearTimeout, XHR);
 const flush = async () => { for (let i=0;i<8;i++) await Promise.resolve(); };
 const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00:00:' + String(second).padStart(2, '0') + 'Z',
@@ -2959,7 +2958,6 @@ const data = (second, runtime=true, marker='') => ({generated_at: '2099-01-01T00
     {ts: '2099-01-01T00:00:05Z', rx_bps: 1000000, tx_bps: 0}
   ]});
 function check(ok, message) { if (!ok) throw Error(message); }
-function gotFresh() { return label.textContent === 'updated'; }
 (async () => {
   check(intervalMs === 10000, 'default polling cadence changed');
   if (!abort) {
@@ -2972,14 +2970,14 @@ function gotFresh() { return label.textContent === 'updated'; }
     requests[2].resolve(data(2)); await flush();
     tick(); check(requests.length === 4, 'manual/timer polling did not resume after successful recovery');
     requests[3].resolve(data(3)); await flush();
-    check(gotFresh(), 'no-AbortController successful response was not applied');
+    check(updated.textContent !== '', 'no-AbortController successful response was not applied');
     return;
   }
-  // Initial success, then concurrent later poll/manual requests. Manual is useful
-  // with one active poll; a full pool remains strictly capped.
+  // Initial success, then concurrent later polls. The pool remains strictly capped.
   requests[0].resolve({runtime_ok:false, clients:[]}); await flush();
-  check(label.textContent === 'offline' && warning.hidden, 'missing generated_at was accepted as a fragment');
-  tick(); requests[1].resolve(data(0)); await flush(); check(gotFresh(), 'initial timestamped success not fresh: ' + JSON.stringify({label:label.textContent, warning:nodes['mon-runtime-warning'].hidden, now:nodes['mon-now'].textContent, pending:requests[1].settled}));
+  check(updated.textContent === '' && warning.hidden, 'missing generated_at was accepted as a fragment');
+  tick(); requests[1].resolve(data(0)); await flush();
+  check(updated.textContent !== '', 'initial timestamped success was not applied: ' + JSON.stringify({clock:updated.textContent, warning:nodes['mon-runtime-warning'].hidden, now:nodes['mon-now'].textContent, pending:requests[1].settled}));
   check(document.activeElement.classList.contains('mon-table-wrap'), 'table focus was lost during fragment replacement');
   check(document.activeElement.scrollLeft === 17 && document.activeElement.scrollTop === 23,
     'table scroll position was lost during fragment replacement');
@@ -2990,47 +2988,53 @@ function gotFresh() { return label.textContent === 'updated'; }
   windowState.resize();
   fireTimer([...timers.keys()].slice(-1)[0]);
   check(chart.children.length === 1, 'resize lost or duplicated the chart');
-  tick(); button.click({preventDefault(){}}); check(requests.length === 4, 'manual request did not use free slot');
-  button.click({preventDefault(){}}); check(requests.length === 4, 'manual requests exceeded concurrency cap');
+  tick(); tick(); check(requests.length === 4, 'second concurrent poll did not use the free slot');
+  tick(); check(requests.length === 4, 'polling exceeded the concurrency cap');
 
-  // Newer success followed by the older request's failure must retain freshness.
+  // Newer success followed by the older request's failure must keep the
+  // accepted snapshot and its clock.
+  let writes = updatedWrites;
   requests[3].resolve(data(2, false, 'newest')); await flush();
-  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'newer runtime state was not displayed');
+  check(!nodes['mon-runtime-warning'].hidden && updatedWrites === writes + 1, 'newer runtime state was not displayed');
   check(nodes['mon-now'].textContent === 'newest', 'newer fragment state was not applied');
   requests[2].reject(); await flush();
-  check(gotFresh() && !nodes['mon-runtime-warning'].hidden && nodes['mon-now'].textContent === 'newest',
-    'older failure invalidated accepted newer success or changed displayed data');
+  check(updatedWrites === writes + 1 && !nodes['mon-runtime-warning'].hidden && nodes['mon-now'].textContent === 'newest',
+    'older failure changed the accepted newer snapshot or displayed data');
 
   // A later-started request can read newer facts but finish earlier; its
   // completion timestamp can tie the delayed earlier request's timestamp.
-  tick(); button.click({preventDefault(){}}); check(requests.length === 6, 'second concurrent pair missing');
+  tick(); tick(); check(requests.length === 6, 'second concurrent pair missing');
   requests[5].resolve(data(4, true, 'newer')); await flush();
+  writes = updatedWrites;
   requests[4].resolve(data(4, false, 'older-same-time')); await flush();
-  check(nodes['mon-runtime-warning'].hidden && gotFresh() && nodes['mon-now'].textContent === 'newer',
+  check(nodes['mon-runtime-warning'].hidden && updatedWrites === writes && nodes['mon-now'].textContent === 'newer',
     'older success replaced newer runtime/data state');
 
   // A newer failure does not invalidate a still-pending older request; its
   // timestamp may still be newer than the last displayed snapshot.
-  tick(); button.click({preventDefault(){}}); check(requests.length === 8, 'failure/old-success pair missing');
+  tick(); tick(); check(requests.length === 8, 'failure/old-success pair missing');
+  writes = updatedWrites;
   requests[7].reject(); await flush();
-  check(!gotFresh(), 'newer failure did not mark freshness stale');
+  check(updatedWrites === writes, 'newer failure changed the accepted snapshot clock');
   requests[6].resolve(data(5, true, 'older-but-newer-data')); await flush();
-  check(gotFresh() && nodes['mon-runtime-warning'].hidden, 'pending older success was incorrectly invalidated by newer failure');
+  check(updatedWrites === writes + 1 && nodes['mon-runtime-warning'].hidden, 'pending older success was incorrectly invalidated by newer failure');
 
   // A timestampless response can initialize an empty page but must not overwrite
   // an already accepted timestamped state.
-  tick(); requests[8].resolve({runtime_ok:false, clients:[]}); await flush();
-  check(nodes['mon-runtime-warning'].hidden && !gotFresh(), 'malformed fragment must not replace data and must mark it stale');
+  tick(); writes = updatedWrites;
+  requests[8].resolve({runtime_ok:false, clients:[]}); await flush();
+  check(nodes['mon-runtime-warning'].hidden && updatedWrites === writes, 'malformed fragment must not replace data or the snapshot clock');
 
   // A late resolution/rejection after timeout is ignored; the slot is retained
   // until the underlying request settles, so physical fetches remain bounded.
   ignoreAbort = true; tick(); check(requests.length === 10, 'timed request not started');
+  writes = updatedWrites;
   const timeoutID = [...timers.keys()][0]; fireTimer(timeoutID); await flush();
-  check(!gotFresh(), 'timeout incorrectly cleared an already stale fragment');
+  check(updatedWrites === writes, 'timeout changed the accepted snapshot clock');
   for (let i=0;i<5;i++) tick();
   check(requests.length === 11, 'timed-out unresolved fetch slot was released prematurely');
   requests[9].resolve(data(8, false, 'late')); await flush();
-  check(nodes['mon-runtime-warning'].hidden && !gotFresh() &&
+  check(nodes['mon-runtime-warning'].hidden && updatedWrites === writes &&
     nodes['mon-now'].textContent === 'older-but-newer-data',
     'late post-timeout response changed displayed state');
   requests[10].resolve(data(9)); await flush();
@@ -3040,12 +3044,14 @@ function gotFresh() { return label.textContent === 'updated'; }
   fireTimer([...timers.keys()][0]);
   tick(); check(requests.length === 14, 'new request did not start alongside timed-out request');
   requests[13].resolve(data(12, false)); await flush();
+  writes = updatedWrites;
   requests[12].reject(); await flush();
-  check(!nodes['mon-runtime-warning'].hidden && gotFresh(), 'late post-timeout rejection invalidated newer success');
+  check(!nodes['mon-runtime-warning'].hidden && updatedWrites === writes, 'late post-timeout rejection changed the newer success');
   ignoreAbort = false;
   tick(); check(requests.length === 15, 'latest failure probe request missing');
+  writes = updatedWrites;
   requests[14].httpError(); await flush();
-  check(!gotFresh() && !nodes['mon-runtime-warning'].hidden, 'latest HTTP failure did not mark freshness stale or changed runtime state');
+  check(updatedWrites === writes && !nodes['mon-runtime-warning'].hidden, 'latest HTTP failure changed the snapshot clock or runtime state');
 
   // Repeated hangs: the cap is physical while abort is honored; aborted
   // requests reject, release slots and allow subsequent polling.
@@ -3086,8 +3092,13 @@ func TestMonitoringPageStates(t *testing.T) {
 			"No clients yet.",
 			`<td class="empty" colspan="5">`,
 			`id="mon-updated"`, `id="mon-chart"`, `id="mon-refresh"`,
-			"No connection",
+			"Updated",
 		})
+		for _, gone := range []string{`id="mon-freshness"`, `id="mon-age"`, `class="freshness`} {
+			if strings.Contains(html, gone) {
+				t.Errorf("empty monitoring page must not render the removed freshness pill (%s)", gone)
+			}
+		}
 		for _, zero := range []string{"0 bps", ">0 MB<", "0 / 0", "Enabled ·"} {
 			if strings.Contains(html, zero) {
 				t.Errorf("unpolled %q must not render as a fabricated value", zero)
@@ -3208,14 +3219,18 @@ func TestMonitoringPageStates(t *testing.T) {
 		}
 	})
 
-	t.Run("refresh-in-progress-attr", func(t *testing.T) {
+	t.Run("refresh-link-is-no-js-only", func(t *testing.T) {
 		for _, lang := range []string{i18n.LangRU, i18n.LangEN} {
 			html := renderMonitoringPage(t, sampleMonitoring(lang))
-			mustContain(t, "monitoring/refresh-in-progress/"+lang, html, []string{
-				`id="live-status" role="status" aria-live="polite"`,
-				`id="mon-refresh-status" hidden data-in-progress="` +
-					i18n.T(lang, "monitoring.refresh_in_progress") + `"`,
+			mustContain(t, "monitoring/refresh-noscript/"+lang, html, []string{
+				`<noscript><a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">` +
+					i18n.T(lang, "monitoring.refresh") + `</a></noscript>`,
 			})
+			for _, gone := range []string{`id="mon-refresh-status"`, `id="live-status"`} {
+				if strings.Contains(html, gone) {
+					t.Errorf("%s: JS-only refresh state must be gone (%s)", lang, gone)
+				}
+			}
 		}
 	})
 }
@@ -7662,7 +7677,7 @@ func TestPanelCSSServerChipNarrowBand(t *testing.T) {
 
 	// The format owner is unchanged: one pill format for chips and badges.
 	mustContain(t, "server/chip-format", css, []string{
-		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+		".server-chip, .badge {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
 	})
 }
 
@@ -7900,7 +7915,7 @@ func TestPanelCSSCompactRailAndFieldErgonomics(t *testing.T) {
 // TestPanelCSSFramedTextFormat — binding-правила пользователя 2026-12-08
 // (docs §4.1): два класса framed text, в каждом единый формат (карточка «Единый
 // формат рамок: область», выбор «1: два класса, единый формат в каждом»):
-// «пилюли» (.server-chip/.badge/.freshness) — 2px 8px / 1px / 999px / 24px /
+// «пилюли» (.server-chip/.badge) — 2px 8px / 1px / 999px / 24px /
 // --type-xs (решение «Д»: без отступления 0 2px; бюджет полосы готовности держат
 // сокращённые подписи чипов в i18n); «сообщения» (.form-error/.flash/.callout/
 // .empty-state) — 1px solid + 3px акцентная полоса слева, радиус --radius-sm,
@@ -7916,7 +7931,7 @@ func TestPanelCSSFramedTextFormat(t *testing.T) {
 	}
 	css := string(raw)
 	mustContain(t, "framed-text-format", css, []string{
-		".server-chip, .badge, .freshness {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
+		".server-chip, .badge {\n  border-width: 1px;\n  border-style: solid;\n  border-radius: 999px;\n  padding: 2px 8px;\n  min-height: 24px;\n  font-size: var(--type-xs);\n}",
 		".form-error, .flash, .callout, .empty-state {\n  border-width: 1px;\n  border-left-width: 3px;\n  border-style: solid;\n  border-radius: var(--radius-sm);\n  padding: 7px 10px;\n}",
 		".empty-state {\n  border: 1px solid var(--border);\n  border-left: 3px solid var(--accent);",
 		".server-chips {\n  grid-column: 1; display: grid;\n  grid-template-columns: repeat(4, max-content);\n  justify-content: start;\n  align-items: center; gap: 8px;\n}",
@@ -8065,13 +8080,13 @@ func TestAccessibilityFixes(t *testing.T) {
 			`<noscript><style>.flash-close,.dash-online-link{display:none}</style></noscript>`,
 		})
 		html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
-		mustContain(t, "a11y/freshness", html, []string{
-			// N2: live-region только на метке — переходы объявляются,
-			// а возраст/time не шумят на каждом цикле опроса.
-			`<span id="mon-freshness-label" role="status" aria-live="polite">`,
-		})
-		if strings.Contains(html, `id="mon-age" role=`) || strings.Contains(html, `id="mon-updated" role=`) {
-			t.Error("age/time cells must not be live regions (polling noise)")
+		// N2: the single update clock is not a live region (polling noise), and
+		// the separate freshness pill is gone.
+		mustContain(t, "a11y/updated", html, []string{`id="mon-updated"`})
+		for _, gone := range []string{`id="mon-freshness"`, `id="mon-age"`, `id="mon-updated" role=`} {
+			if strings.Contains(html, gone) {
+				t.Errorf("monitoring must not render %s", gone)
+			}
 		}
 		raw, err := fs.ReadFile(assets, "static/css/panel.css")
 		if err != nil {
@@ -8132,29 +8147,38 @@ func TestDashboardEventActionInlineAfterMessage(t *testing.T) {
 	}
 }
 
-// TestMonitoringHeaderClockAndRefreshOrder (PR4-B): the generated-at clock and
-// the refresh control sit together next to the h1 in the page header (never
-// pinned to the right edge), and the freshness strip no longer duplicates the
-// clock.
+// TestMonitoringHeaderClockAndRefreshOrder (PR4-B, redefined): the header
+// carries exactly one update indicator, the generated-at clock next to the h1
+// (never pinned to the right edge); the refresh link exists only in the no-JS
+// path, and the status strip has no separate freshness pill.
 func TestMonitoringHeaderClockAndRefreshOrder(t *testing.T) {
 	html := renderMonitoringPage(t, sampleMonitoring(i18n.LangRU))
 	header := extractTagBlock(t, html, `<header class="page-head mon-head">`, "</header>")
 	h1 := strings.Index(header, "<h1>")
 	updated := strings.Index(header, `id="mon-updated"`)
+	noscript := strings.Index(header, "<noscript>")
 	refresh := strings.Index(header, `id="mon-refresh"`)
-	if h1 < 0 || updated < h1 || refresh < updated {
-		t.Errorf("header order must be h1, updated clock, refresh; got h1=%d updated=%d refresh=%d", h1, updated, refresh)
+	if h1 < 0 || updated < h1 {
+		t.Errorf("header order must be h1 then the updated clock; got h1=%d updated=%d", h1, updated)
+	}
+	if noscript < updated || refresh < noscript {
+		t.Errorf("refresh link must follow the clock inside <noscript>; got updated=%d noscript=%d refresh=%d",
+			updated, noscript, refresh)
 	}
 	meta := extractTagBlock(t, header, `<div class="mon-head-meta">`, "</div>")
 	mustContain(t, "monitoring/header/meta", meta, []string{
-		`id="mon-updated"`, `id="mon-refresh"`, i18n.T(i18n.LangRU, "monitoring.refresh"),
+		`id="mon-updated"`,
+		`<noscript><a class="btn btn-secondary btn-sm" id="mon-refresh" href="/monitoring">` +
+			i18n.T(i18n.LangRU, "monitoring.refresh") + `</a></noscript>`,
 	})
 	if strings.Contains(header, "page-actions") {
 		t.Error("monitoring header must not reuse the right-aligned page-actions row")
 	}
 	strip := extractTagBlock(t, html, `<section class="mon-strip" id="mon-now"`, "</section>")
-	if strings.Contains(strip, `id="mon-updated"`) {
-		t.Error("freshness strip must not duplicate the header clock")
+	for _, gone := range []string{`id="mon-updated"`, `id="mon-freshness"`, `id="mon-age"`, `class="freshness`} {
+		if strings.Contains(strip, gone) {
+			t.Errorf("status strip must not carry a separate freshness indicator (%s)", gone)
+		}
 	}
 
 	raw, err := fs.ReadFile(assets, "static/css/panel.css")
@@ -8212,7 +8236,6 @@ func TestSansNumbersKeepMonoIdentifiers(t *testing.T) {
 		{`id="mon-tx"`, "download total"},
 		{`id="mon-peak"`, "chart peak"},
 		{`id="mon-latest"`, "chart latest"},
-		{`id="mon-age"`, "freshness age"},
 	} {
 		if hasClass(t, mon, tc.marker, "mono") {
 			t.Errorf("monitoring %s must not use mono", tc.name)

@@ -26,33 +26,9 @@ function harness() {
     setAttribute(k, v) { this.attrs[k] = v; },
   };
   const updated = { textContent: '', getAttribute(k) { return k === 'data-none' ? '—' : null; } };
-  const freshness = {
-    attrs: { 'data-generated-at': '', 'data-stale': 'STALE', 'data-offline': 'OFFLINE', 'data-updated': 'UPDATED' },
-    classList: { toggle() {} },
-    getAttribute(k) { return this.attrs[k] ?? null; },
-  };
-  const refreshStatus = {
-    textContent: 'PENDING', hidden: true,
-    getAttribute(k) { return k === 'data-in-progress' ? 'INPROGRESS' : null; },
-  };
-  const refresh = { listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
-  // Persistent announcer: record every assignment so reset-then-set is visible.
-  const announcements = [];
-  const live = { _text: '' };
-  Object.defineProperty(live, 'textContent', {
-    get() { return this._text; },
-    set(value) { announcements.push(value); this._text = value; },
-  });
   const nodes = {
     'mon-chart': chart,
     'mon-updated': updated,
-    'mon-freshness': freshness,
-    'mon-freshness-label': { textContent: '' },
-    'mon-freshness-status': {},
-    'mon-age': { hidden: true, textContent: '' },
-    'mon-refresh': refresh,
-    'mon-refresh-status': refreshStatus,
-    'live-status': live,
   };
   const document = {
     getElementById: (id) => nodes[id] || null,
@@ -92,10 +68,7 @@ function harness() {
     await new Promise((r) => setImmediate(r));
     for (let i = 0; i < 15; i++) await Promise.resolve();
   }
-  return {
-    requests, assigned, refreshStatus, announcements, live, flush, response,
-    clickRefresh() { refresh.listeners.click({ preventDefault() {} }); },
-  };
+  return { requests, assigned, flush, response };
 }
 
 // Drives the real monitoring.js poller together with the real clock.js in one
@@ -141,11 +114,7 @@ function pollHarness() {
   nodes['mon-range'] = range;
   const updated = makeNode('mon-updated', { 'data-none': '—' });
   nodes['mon-updated'] = updated;
-  nodes['mon-freshness'] = makeNode('mon-freshness', {
-    'data-stale': 'STALE', 'data-offline': 'OFFLINE', 'data-updated': 'UPDATED',
-  });
-  for (const id of ['mon-freshness-label', 'mon-freshness-status', 'mon-age',
-    'mon-now', 'mon-clients-panel', 'mon-runtime-warning']) {
+  for (const id of ['mon-now', 'mon-clients-panel', 'mon-runtime-warning']) {
     nodes[id] = makeNode(id);
   }
 
@@ -278,43 +247,4 @@ test('session expiry redirects for login-shaped, setup-shaped and 401 responses;
     await h.flush();
     assert.deepEqual(h.assigned, want, name);
   }
-});
-
-test('manual refresh: below-cap click shows pending text; at-cap click shows in-progress text, starts nothing, hides on drain', async () => {
-  const h = harness();
-  assert.equal(h.requests.length, 1, 'initial poll is the one in-flight request');
-  assert.equal(h.refreshStatus.hidden, true);
-
-  // Below cap (1 of 2 in flight): pending text, request starts.
-  h.clickRefresh();
-  assert.equal(h.requests.length, 2, 'below-cap click must start a request');
-  assert.equal(h.refreshStatus.textContent, 'PENDING');
-  assert.equal(h.refreshStatus.hidden, false);
-  assert.equal(h.live.textContent, 'PENDING', 'pending refresh is announced');
-  assert.deepEqual(h.announcements, ['', 'PENDING'], 'announcer resets before the message');
-
-  // At cap (2 of 2 in flight): in-progress label, no third request.
-  h.clickRefresh();
-  assert.equal(h.requests.length, 2, 'at-cap click must not start a third request');
-  assert.equal(h.refreshStatus.textContent, 'INPROGRESS');
-  assert.equal(h.refreshStatus.hidden, false);
-  assert.equal(h.live.textContent, 'INPROGRESS', 'in-progress refresh is announced');
-
-  // One drain keeps the note visible; the last drain hides it.
-  h.requests[0].reject(new Error('network failure'));
-  await h.flush();
-  assert.equal(h.refreshStatus.hidden, false, 'note stays while a request is still in flight');
-  h.requests[1].reject(new Error('network failure'));
-  await h.flush();
-  assert.equal(h.refreshStatus.hidden, true, 'note hides when in-flight requests drain');
-  assert.deepEqual(h.assigned, [], 'rejections must not redirect');
-
-  // After draining, refresh works again with the pending label.
-  h.clickRefresh();
-  assert.equal(h.requests.length, 3);
-  assert.equal(h.refreshStatus.textContent, 'PENDING');
-  assert.equal(h.refreshStatus.hidden, false);
-  h.requests[2].reject(new Error('network failure'));
-  await h.flush();
-  assert.equal(h.refreshStatus.hidden, true);
 });

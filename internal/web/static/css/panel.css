@@ -1462,22 +1462,8 @@ summary.btn::-webkit-details-marker { display: none; }
 .system-hint { color: var(--text-2); font-size: var(--type-sm); }
 .system-edit { font-size: var(--type-sm); white-space: nowrap; font-family: var(--font-sans); }
 
-/* ---------- Monitoring (P2): freshness, now, trend, per-client ---------- */
+/* ---------- Monitoring (P2): now, trend, per-client ---------- */
 .monitoring-actions { align-items: center; }
-.freshness {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-}
-.freshness .status { flex-wrap: wrap; font-weight: 500; }
-.freshness-age { color: var(--text-2); }
-.freshness.is-stale { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
-.freshness.is-offline { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
 
 .now-panel .section-head { margin-bottom: 14px; }
 .now-grid {
@@ -1587,10 +1573,6 @@ summary.btn::-webkit-details-marker { display: none; }
   #mon-clients td.client-cell::before { content: none; }
   #mon-clients .client-name { font-size: var(--type-sm); }
   #mon-clients td.num { text-align: left; }
-}
-
-@media (max-width: 379px) {
-  .freshness { width: 100%; }
 }
 
 /* ============================================================
@@ -2475,9 +2457,9 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 .diag-details > summary { font-size: var(--type-sm); }
 
 /* ---------- Monitoring: one top strip, compact chart and table ---------- */
-/* The heading row keeps its refresh control next to the title and the
-   generated-at clock (never pinned to the right edge), matching the mockup's
-   left-aligned page header. */
+/* The heading row keeps the generated-at clock next to the title (never
+   pinned to the right edge), matching the mockup's left-aligned page header;
+   the refresh link is rendered only in the no-JS path. */
 .mon-head {
   display: flex; align-items: center; flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
@@ -2496,10 +2478,8 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
   color: var(--text); white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* ≥768px: label above the clock keeps the header in one row
-   (h1 → time → refresh) and the h1→refresh center distance ≤300px
-   (329px with the label inline). 1.15 line-height keeps the header
-   at its 30px height. */
+/* ≥768px: label above the clock keeps the header compact in one row
+   (h1 → time). 1.15 line-height keeps the header at its 30px height. */
 @media (min-width: 768px) {
   .mon-updated {
     flex-direction: column; align-items: flex-start;
@@ -2535,7 +2515,6 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
   font-variant-numeric: tabular-nums;
 }
 .mon-strip-total { color: var(--text-2); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
-.mon-strip-fresh { margin-left: auto; }
 .mon-strip-note {
   flex-basis: 100%; margin: 0; line-height: 1.2;
   color: var(--text-2); font-size: var(--type-sm);
@@ -2547,17 +2526,6 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
     padding-block: 2px;
   }
 }
-.freshness {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 2px 8px; border: 1px solid var(--border);
-  border-radius: 999px; background: var(--surface); max-width: 100%;
-}
-.freshness .status { font-size: var(--type-sm); }
-.freshness-age { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.freshness-age::before { content: '·'; margin-right: 4px; }
-.freshness.is-stale { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
-.freshness.is-offline { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
-
 .chart-panel { padding: 10px 12px; }
 .chart-panel .block-head { margin-bottom: 5px; flex-wrap: wrap; }
 .chart { min-height: 160px; }
@@ -2587,7 +2555,6 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
 /* ---------- Responsive compression ---------- */
 @media (max-width: 1100px) {
   .page-container { padding: 22px 22px 40px; }
-  .mon-strip-fresh { margin-left: 0; }
 }
 @media (min-width: 720px) {
   .server-basic .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2637,7 +2604,6 @@ body:not(:has(:target)) .client-row:has(.manage-panel.is-open) { background: var
   .dash-strip-when { margin-left: 0; }
   .hpk-row { grid-template-columns: minmax(0, 1fr); }
   .mon-strip { gap: 3px 12px; }
-  .mon-strip-fresh { margin-left: 0; }
   /* Clients: stacked card row below 768px. One grid owner for the card:
      checkbox / identity / status on the first line, the 44px action row,
      traffic and limits below; 12px between columns, 8px between blocks, and
@@ -2856,7 +2822,7 @@ h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: 
 .quota-percent, .quota-nums, .traffic-full-value, .quota-full-value,
 .system-facts, .dash-strip-label, .dash-strip-item, .dash-strip-value,
 .mon-strip-item, .mon-strip-label, .mon-strip-sub, .mon-strip-total, .mon-strip-note,
-.freshness .status, .chart-legend, .chart-summary, .chart-meta,
+.chart-legend, .chart-summary, .chart-meta,
 .mon-table td, .mon-table .client-ip,
 .server-chip, .server-chip-label, .server-chip .status,
 .server-chip a, .group-legend, .ack-row, .adv-group legend,
@@ -2875,7 +2841,7 @@ h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: 
 /* ---------- Framed text: единый формат рамки и единственная рамка ----------
    Правила пользователя 2026-12-08 по итогам live-тестирования (docs §4.1):
    1) «рамка вокруг текста должна быть единого формата во всем проекте» — один
-   владелец формата для всего framed text (.server-chip, .badge, .freshness):
+   владелец формата для всего framed text (.server-chip, .badge):
    граница 1px solid (нейтрально — --border; статусные варианты несут свой
    семантический цвет границы), радиус 999px, отступ 2px 8px, min-height 24px,
    текст — --type-xs (13px). Решение владельца (вариант «Д»): единый отступ
@@ -2883,7 +2849,7 @@ h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: 
    держат сокращённые подписи чипов (i18n; замеры — docs §4.1).
    2) «рамка внутри рамки» недопустима: у текста в рамке ровно одна рамка,
    группирующие обёртки не добавляют вторую (пример — .ack-block). */
-.server-chip, .badge, .freshness {
+.server-chip, .badge {
   border-width: 1px;
   border-style: solid;
   border-radius: 999px;
@@ -2908,7 +2874,7 @@ h2, .section-title, .card-title, .block-title, .dash-metrics-title { font-size: 
 /* ---------- Framed text: два класса, единый формат в каждом (правило
    пользователя 2026-12-08, карточка «Единый формат рамок: область», выбор
    «1: два класса, единый формат в каждом») ----------
-   Класс «пилюли» (.server-chip, .badge, .freshness) — формат выше.
+   Класс «пилюли» (.server-chip, .badge) — формат выше.
    Класс «сообщения» (.form-error, .flash, .callout, .empty-state) — свой
    единый формат: граница 1px solid, радиус --radius-sm, отступ 7px 10px,
    слева 3px акцентная полоса по семантике типа (error — --err,

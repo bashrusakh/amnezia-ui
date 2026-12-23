@@ -66,10 +66,10 @@ Preserve the two user-approved framed-text formats:
 
 | Element | Format |
 |---|---|
-| Status pill (.server-chip, .badge, .freshness) | 1 px border, 999 px radius, 2 px × 8 px padding, minimum 24 px, 13 px text |
+| Status pill (.server-chip, .badge) | 1 px border, 999 px radius, 2 px × 8 px padding, minimum 24 px, 13 px text |
 | Callout, flash, field/form error, empty state | 1 px semantic border, 3 px accent stripe, small radius token, 7 px × 10 px padding |
 
-The pill format stays with its existing owners: `.server-chip`, `.badge` (including the HPK status) and `.freshness` (monitoring). The framed-message format stays with callout/flash, empty state and field/form errors. A client status (D7) is a dot with text in §6.2 and is not a framed pill. A framed text element has one enclosing frame. Remove the external container border when it would surround an already framed message; keep surfaces, padding and section separators. Do not change the palette, pill padding or semantics to force a numeric height. The Dashboard disk row is not a framed pill.
+The pill format stays with its existing owners: `.server-chip` and `.badge` (including the HPK status). The framed-message format stays with callout/flash, empty state and field/form errors. A client status (D7) is a dot with text in §6.2 and is not a framed pill. A framed text element has one enclosing frame. Remove the external container border when it would surround an already framed message; keep surfaces, padding and section separators. Do not change the palette, pill padding or semantics to force a numeric height. The Dashboard disk row is not a framed pill.
 
 ## 5. State vocabulary and truthfulness
 
@@ -129,11 +129,11 @@ Keep a visible text label; color alone is insufficient. Saved enabled/disabled a
 
 ### 6.4 Monitoring
 
-- Current interface, online/total, rates/totals and freshness; keep counter timestamps separate from snapshot generation time.
-- Network traffic graph: visible range, peak/latest, two distinguishable series, Mbps axis and accessible text summary. Technical point count and interval live in Chart details. Refresh is a recognizable secondary button.
+- Current interface, online/total, rates/totals. The header update clock («Обновлено <time>», absolute time with its zone per §7) is the single freshness indicator: there is no separate freshness pill in the status strip. Keep counter timestamps separate from snapshot generation time.
+- Network traffic graph: visible range, peak/latest, two distinguishable series, Mbps axis and accessible text summary. Technical point count and interval live in Chart details. The page refreshes automatically while JS is enabled; without JS the header keeps a GET refresh link.
 - Client names link to their management disclosure; use stable IDs so polling preserves focused links. The server-rendered table keeps status, handshake, traffic and speed; mobile cards preserve labels. Polling replaces the same server fragment, with no separate client-side row template. 
-- Poll `GET /monitoring/fragment` at 5–15 s; at most two active requests, 45 s deadline with abort/XHR fallback. Reject old or invalid fragments, keep last good values, and mark stale independently when age reaches twice the polling interval. Age updates while a request hangs. Keep focus and both page/table scroll. Parse server HTML safely; do not inject response text with innerHTML.
-- Without JS, show the initial server snapshot and text chart summary. Refresh remains a regular GET.
+- Poll `GET /monitoring/fragment` at 5–15 s; at most two active requests, 45 s deadline with abort/XHR fallback. Reject old or invalid fragments and keep the last good values and header update clock. Keep focus and both page/table scroll. Parse server HTML safely; do not inject response text with innerHTML.
+- Without JS, show the initial server snapshot and text chart summary; the header refresh link is a regular GET.
 
 ### 6.5 Settings
 
