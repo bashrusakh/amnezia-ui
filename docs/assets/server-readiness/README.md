@@ -21,7 +21,7 @@ confirmed, and the page afterwards shows the flash `Интерфейс awg0 ос
 
 - Readiness before: image built from `a4c0673` (master at capture time);
   after: `7c0a21f`.
-- Interface control: image built from `970da26`.
+- Interface control: image built from `e3f8309` (the stop control styled as a button).
 - Viewport 1440x900, headless Chromium (Playwright), RU, light theme, fresh
   panel container with one synthetic interface (`awg0`, `Address 10.8.1.0/24`,
   no `MTU` line in `awg0.conf`, live MTU 1420).
