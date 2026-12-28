@@ -1,6 +1,6 @@
 #!/bin/bash
 # Запуск контейнера. Адаптация официального run_container.sh
-# (client/server_scripts/awg/run_container.sh @ 4f0fa344).
+# (client/server_scripts/awg/run_container.sh @ 79a8f058).
 #
 # Сохранено из upstream: --privileged, --cap-add=NET_ADMIN, --cap-add=SYS_MODULE,
 # -v /lib/modules:/lib/modules, --sysctl="net.ipv4.conf.all.src_valid_mark=1",
